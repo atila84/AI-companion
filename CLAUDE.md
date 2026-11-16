@@ -107,6 +107,23 @@ generation is single-shot while chat is streamed:
   ComfyUI's real three-step API (submit graph, poll, fetch) and runs a user-exported workflow
   with a `{prompt}` placeholder, because workflow graphs differ per model and per version.
 
+### Repository layer — the persistence seam
+
+`src/repositories/` is the only layer that knows SQL. The reasoning mirrors the
+provider seam above, applied to the database.
+
+- `repositories/base.py` defines the `Repository` protocol (what services may assume) and
+  `SQLAlchemyRepository[ModelT, SchemaT]` (the shared async implementation). A new entity is
+  a three-line subclass binding an ORM model and a Pydantic model.
+- **Repositories return Pydantic models, never ORM instances.** Handing back an ORM object
+  leaks the database in a way an import check cannot catch: it stays session-bound,
+  lazy-loads on attribute access, and raises long after the call appeared to succeed.
+- **Repositories flush, never commit.** The caller owns the transaction, so a service can
+  write through two repositories atomically.
+- `tests/unit/test_layering.py` enforces this: no module under `services/` or `api/` may
+  import sqlalchemy, asyncpg or psycopg, and repositories may not import services. It fails
+  the suite naming the offending file.
+
 ### Persona / system prompt layer
 
 `personas/base.py` is a placeholder for the full per-user/starter/custom persona system in SPEC.md §3.
