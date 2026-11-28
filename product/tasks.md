@@ -64,7 +64,7 @@ billing, age verification.
 |---|---|---|
 | S1.2.1 | As a visitor, I can register with email + password, so I have an account | `DONE` |
 | S1.2.2 | As a user, I can sign in with Google, so I skip password creation | `DONE` |
-| S1.2.3 | As a user, my session persists across browser restarts | `TODO` |
+| S1.2.3 | As a user, my session persists across browser restarts | `DONE` |
 
 **S1.2.1 tasks**
 - `users` table per `product.md` §6; Argon2id password hashing
