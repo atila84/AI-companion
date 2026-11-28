@@ -14,6 +14,7 @@ from uuid import UUID
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 Category = Literal["identity", "preference", "relationship", "event", "goal", "other"]
+Action = Literal["add", "update", "delete", "noop"]
 CATEGORIES: Final[tuple[str, ...]] = ("identity", "preference", "relationship", "event", "goal", "other")
 
 KEY_MAX = 60
@@ -21,6 +22,10 @@ VALUE_MAX = 300
 MAX_FACTS_PER_EXCHANGE = 10
 #: Below this the model is guessing; a wrong "fact" the companion then repeats is worse than a gap.
 MIN_CONFIDENCE: Final[float] = 0.5
+#: Used when the model gives no usable confidence. Above `MIN_CONFIDENCE` on purpose: a missing number is
+#: a formatting slip, not evidence the fact is shaky, and dropping it would throw away a correct fact
+#: (a real small model returned `null`, and a copied `0.0-1.0`, for a perfectly good correction).
+DEFAULT_CONFIDENCE: Final[float] = 0.6
 
 
 def _collapse(text: str) -> str:
@@ -40,13 +45,55 @@ class ExtractedFact(BaseModel):
     category: Category = Field(description="Coarse grouping for the memory UI.")
     key: str = Field(min_length=1, max_length=KEY_MAX, description="Short snake_case label, e.g. `pet_name`.")
     value: str = Field(min_length=1, max_length=VALUE_MAX, description="The fact itself, briefly.")
-    confidence: float = Field(ge=0.0, le=1.0, description="The model's certainty the user really said this.")
+    confidence: float = Field(
+        default=DEFAULT_CONFIDENCE, ge=0.0, le=1.0, description="The model's certainty the user really said this."
+    )
+    action: Action = Field(
+        default="add",
+        description="What the user's statement does to the known facts: add a new one, update a "
+        "known one they changed, or delete one that is no longer true.",
+    )
+    target: int | None = Field(
+        default=None,
+        ge=1,
+        description="The number of the known fact an update/delete refers to, as shown to the model. "
+        "A position in a list we sent, never a database id.",
+    )
 
     @field_validator("category", mode="before")
     @classmethod
     def _unknown_category_is_other(cls, value: object) -> object:
-        """Models invent categories; file those under `other` rather than losing the fact."""
+        """Models invent categories; file those under `other` rather than losing the fact.
+
+        A model that copies the prompt's `identity|preference|...` list back verbatim gets its
+        first valid option.
+        """
+        if isinstance(value, str) and "|" in value:
+            value = next((part.strip() for part in value.split("|") if part.strip() in CATEGORIES), value)
         return value if value in CATEGORIES else "other"
+
+    @field_validator("action", mode="before")
+    @classmethod
+    def _unknown_action_is_add(cls, value: object) -> object:
+        """A model that garbles the action still gave us a fact: treat it as a plain add.
+
+        Adding is the safe default: it can only create a duplicate, never lose data.
+        """
+        normalised = value.strip().lower() if isinstance(value, str) else value
+        return normalised if normalised in ("add", "update", "delete", "noop") else "add"
+
+    @field_validator("target", mode="before")
+    @classmethod
+    def _lenient_target(cls, value: object) -> object:
+        """Accept 3, "3" and "[3]"; anything else means "no target" rather than a dropped fact."""
+        if isinstance(value, bool):
+            return None
+        if isinstance(value, int):
+            return value if value >= 1 else None
+        if isinstance(value, str):
+            match = re.fullmatch(r"\s*\[?\s*(\d+)\s*\]?\s*", value)
+            return int(match.group(1)) if match and int(match.group(1)) >= 1 else None
+        return None
 
     @field_validator("key", mode="before")
     @classmethod
@@ -63,14 +110,21 @@ class ExtractedFact(BaseModel):
     @field_validator("confidence", mode="before")
     @classmethod
     def _clamp_confidence(cls, value: object) -> object:
-        """Models emit 85 meaning 85%, or 1.2 meaning "very sure"; normalise instead of discarding.
+        """Normalise whatever the model put in `confidence`; never discard a fact over it.
 
-        Above 1.5 is read as a percentage. Between 1 and 1.5 is an overshoot of
-        a 0-1 scale, so it clamps to 1.0 (reading 1.2 as 1.2% would silently
-        drop a fact the model was certain of).
+        - 85 means 85%, and 1.2 means "very sure": above 1.5 is read as a percentage, and a
+          small overshoot clamps to 1.0 (reading 1.2 as 1.2% would silently drop the fact).
+        - "0.8" and "85%" are accepted.
+        - `null`, a missing value, or junk such as a copied "0.0-1.0" falls back to the default.
         """
+        if isinstance(value, str):
+            text = value.strip().rstrip("%").strip()
+            try:
+                value = float(text)
+            except ValueError:
+                return DEFAULT_CONFIDENCE
         if isinstance(value, bool) or not isinstance(value, (int, float)):
-            return value
+            return DEFAULT_CONFIDENCE
         if 1.5 < value <= 100:
             value = value / 100
         return min(max(float(value), 0.0), 1.0)

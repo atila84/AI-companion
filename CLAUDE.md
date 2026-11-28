@@ -43,7 +43,19 @@ un-overridable persona prefix (`SPEC.md` §3), and per-user cost tracking (`VISI
 margin inverts at ~6× median usage, so anything that generates should record a usage event).
 
 ## Lessons
-[Here claude code will write learned lessons for each session if any. Lessons are things that might usefull in the feature]
+
+- **Test LLM-facing prompts against the real model, not only fakes.** A small local model copied the
+  prompt's placeholder text verbatim (`"confidence": 0.0-1.0`, `"category": "a|b"`) and returned `null`
+  for fields it was unsure of; the strict parser dropped a perfectly good correction, and 90 unit tests
+  stayed green. Show concrete examples in prompts, never `a|b` or `0.0-1.0` templates, and make parsing
+  tolerant of cosmetic fields so a formatting slip cannot discard the content.
+- **A concurrency test must be shown to fail without the thing it guards.** A fake whose methods never
+  suspend cannot interleave, so a "race" test passes with or without the lock. Give fakes real yield
+  points (`await asyncio.sleep(0)`), then remove the guard once and confirm the test fails.
+- **Postgres `now()` is frozen for the whole transaction.** Rows written in one transaction tie on it;
+  use `clock_timestamp()` for columns that order rows (`chat_sessions`, `messages`, `memory_facts`).
+- **Check what a "live" claim rests on.** "Memory works" from a model's chat reply proves nothing about
+  what was stored; read the table (decrypting) and the logs.
 
 ## Commands
 
@@ -188,8 +200,17 @@ contain user content). Rules that must hold:
 - Facts belong to the **companion** (shared across its sessions), and `key`/`value` are encrypted by
   `MemoryRepository`. Background work opens its own session (`memory_scope`); it cannot borrow the
   request's.
-- Not yet: reconciliation of changed facts (S2.1.2), use of facts in prompts (S2.1.3). Today a
-  correction adds a second fact; only exact duplicates are skipped.
+- **Reconciliation (S2.1.2)** is split on purpose. The model *proposes* (`add` / `update` / `delete` plus a
+  `target` number); `services/memory_reconciliation.py` (pure, no I/O) *decides*, so a confused model can
+  at worst create a duplicate. A target is a position in the list we showed the model, never a database
+  id. A `user_edited` fact is never changed. An update **supersedes** (old row kept, `superseded_by`
+  points at the new one; `MemoryRepository.history_of` reads it back). An unflagged correction supersedes
+  only for single-valued keys (`favourite_*`, `age`, `city`...); for anything else a second value is
+  **added**, since replacing "sister Anna" with "brother Tom" would lose a true fact.
+- **Deleting a fact must delete its history too** (`delete_with_history`): the self-referencing foreign
+  key sets `superseded_by` to NULL, which would turn old versions back into live facts.
+- Reconcile-and-write runs under a **per-companion lock** (`_lock_for`), re-reading memory inside it;
+  the model call is outside the lock. Not yet: using facts in prompts (S2.1.3).
 
 ### Safety layer
 

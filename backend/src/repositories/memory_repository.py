@@ -4,7 +4,8 @@ from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from uuid import UUID
 
-from sqlalchemy import select
+from sqlalchemy import delete, select, update
+from sqlalchemy.sql import func
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.db import get_session_factory
@@ -51,6 +52,7 @@ class MemoryRepository:
         value: str,
         confidence: float,
         source_message_id: UUID | None,
+        pinned: bool = False,
     ) -> MemoryFactRecord:
         """Store one fact.
 
@@ -61,6 +63,7 @@ class MemoryRepository:
             value: The fact; encrypted here.
             confidence: Extraction certainty, 0 to 1.
             source_message_id: The message it came from.
+            pinned: Carried over from the fact this one replaces.
 
         Returns:
             The stored fact, decrypted.
@@ -72,6 +75,7 @@ class MemoryRepository:
             value_ciphertext=self._cipher.encrypt(value),
             confidence=confidence,
             source_message_id=source_message_id,
+            pinned=pinned,
         )
         self._session.add(row)
         await self._session.flush()
@@ -86,6 +90,61 @@ class MemoryRepository:
             .order_by(MemoryFactRow.created_at, MemoryFactRow.id)
         )
         return [self._to_record(row) for row in result.scalars().all()]
+
+    async def supersede(self, old_id: UUID, by_id: UUID) -> None:
+        """Mark a fact as replaced by a newer one, keeping its value as history.
+
+        Args:
+            old_id: The fact being replaced.
+            by_id: The fact that replaces it.
+        """
+        await self._session.execute(
+            update(MemoryFactRow)
+            .where(MemoryFactRow.id == old_id)
+            .values(superseded_by=by_id, updated_at=func.clock_timestamp())
+        )
+        await self._session.flush()
+
+    async def _ancestor_ids(self, fact_id: UUID) -> list[UUID]:
+        """Ids of every earlier version of a fact, newest first (breadth-first along `superseded_by`)."""
+        found: list[UUID] = []
+        frontier = [fact_id]
+        while frontier:
+            result = await self._session.execute(
+                select(MemoryFactRow.id).where(MemoryFactRow.superseded_by.in_(frontier))
+            )
+            frontier = [row for row in result.scalars().all() if row not in found]
+            found.extend(frontier)
+        return found
+
+    async def history_of(self, fact_id: UUID) -> list[MemoryFactRecord]:
+        """Return the earlier values a fact replaced, most recent first.
+
+        This is what lets the UI say "changed from X on <date>".
+        """
+        ids = await self._ancestor_ids(fact_id)
+        if not ids:
+            return []
+        result = await self._session.execute(
+            select(MemoryFactRow).where(MemoryFactRow.id.in_(ids)).order_by(MemoryFactRow.created_at.desc())
+        )
+        return [self._to_record(row) for row in result.scalars().all()]
+
+    async def delete_with_history(self, fact_id: UUID) -> int:
+        """Forget a fact **and every earlier version of it**.
+
+        The history goes too, not just the row: the foreign key sets
+        `superseded_by` to NULL when its target is deleted, which would turn the
+        old versions back into live facts and resurrect the very thing the user
+        asked to forget.
+
+        Returns:
+            How many rows were deleted.
+        """
+        ids = [fact_id, *await self._ancestor_ids(fact_id)]
+        result = await self._session.execute(delete(MemoryFactRow).where(MemoryFactRow.id.in_(ids)))
+        await self._session.flush()
+        return int(result.rowcount)
 
 
 class MemoryUnitOfWork:

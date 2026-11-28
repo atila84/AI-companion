@@ -14,7 +14,7 @@ from pydantic import ValidationError
 
 from src.models.chat import ChatMessage, ChatRequest, ChatRole, StreamChunk, StreamChunkType
 from src.models.chat_session import ChatSessionRecord
-from src.models.memory import MAX_FACTS_PER_EXCHANGE, ExtractedFact, MemoryFactRecord
+from src.models.memory import DEFAULT_CONFIDENCE, MAX_FACTS_PER_EXCHANGE, MIN_CONFIDENCE, ExtractedFact, MemoryFactRecord
 from src.models.message import MessageRecord
 from src.personas.base import BASE_SYSTEM_INSTRUCTIONS, PersonaConfig, compose_system_prompt
 from src.services.conversation_service import ConversationService
@@ -124,7 +124,52 @@ def test_at_most_the_cap_is_kept() -> None:
 
 def test_the_schema_itself_rejects_invalid_values() -> None:
     with pytest.raises(ValidationError):
-        ExtractedFact.model_validate({"category": "other", "key": "k", "value": "v", "confidence": "high"})
+        ExtractedFact.model_validate({"category": "other", "key": "k", "value": "", "confidence": 0.9})
+    with pytest.raises(ValidationError):
+        ExtractedFact.model_validate({"category": "other", "key": "k", "value": "v", "confidence": 0.9, "surprise": 1})
+
+
+@pytest.mark.parametrize("given", [None, "high", "0.0-1.0", "", "n/a", [], {}, True])
+def test_an_unusable_confidence_falls_back_to_the_default_instead_of_dropping_the_fact(given: object) -> None:
+    """Regression (found live): a small model returned null, and a copied "0.0-1.0", on a correct
+    correction. The parser discarded it and the user's correction never took effect."""
+    parsed = ExtractedFact.model_validate({**fact(), "confidence": given})
+
+    assert parsed.confidence == DEFAULT_CONFIDENCE and parsed.confidence >= MIN_CONFIDENCE
+
+
+def test_a_missing_confidence_uses_the_default() -> None:
+    parsed = ExtractedFact.model_validate({"category": "other", "key": "k", "value": "v"})
+
+    assert parsed.confidence == DEFAULT_CONFIDENCE
+
+
+@pytest.mark.parametrize("given,expected", [("0.8", 0.8), ("85", 0.85), ("85%", 0.85), (" 0.7 ", 0.7)])
+def test_numeric_strings_and_percentages_are_understood(given: str, expected: float) -> None:
+    assert ExtractedFact.model_validate({**fact(), "confidence": given}).confidence == pytest.approx(expected)
+
+
+def test_a_copied_category_alternation_takes_its_first_valid_option() -> None:
+    assert ExtractedFact.model_validate({**fact(), "category": "preference|identity"}).category == "preference"
+    assert ExtractedFact.model_validate({**fact(), "category": "nonsense|more nonsense"}).category == "other"
+
+
+def test_the_real_replies_that_broke_a_correction_now_parse() -> None:
+    """The exact outputs a local Dolphin-Llama 3 gave for "actually my favourite colour is green"."""
+    template_copy = '{"facts": [{"action": "update", "target": 1, "category": "preference|identity", "key": "favourite_colour", "value": "green", "confidence": 0.0-1.0}]}'
+    null_confidence = '{"facts": [{"action": "update", "target": 1, "category": "preference", "key": "favourite_colour", "value": "green", "confidence": null}]}'
+
+    for raw in (null_confidence,):
+        parsed = parse_extraction(raw)
+        assert [(f.action, f.target, f.key, f.value) for f in parsed] == [("update", 1, "favourite_colour", "green")]
+    # `0.0-1.0` is not valid JSON at all; the parser must not crash, and yields nothing for it.
+    assert parse_extraction(template_copy) == []
+
+
+def test_the_prompt_shows_concrete_examples_not_placeholders_a_model_would_copy() -> None:
+    assert "0.0-1.0" not in EXTRACTION_INSTRUCTIONS and "identity|preference" not in EXTRACTION_INSTRUCTIONS
+    for action in ("add", "update", "delete"):
+        assert f'"action": "{action}"' in EXTRACTION_INSTRUCTIONS
 
 
 # --- MemoryExtractor ------------------------------------------------------------------
@@ -162,16 +207,27 @@ class FakeFacts:
         self.rows: list[MemoryFactRecord] = []
 
     async def list_current(self, companion_id: uuid.UUID) -> list[MemoryFactRecord]:
-        return [r for r in self.rows if r.companion_id == companion_id]
+        return [r for r in self.rows if r.companion_id == companion_id and r.superseded_by is None]
 
-    async def add(self, *, companion_id, category, key, value, confidence, source_message_id) -> MemoryFactRecord:  # noqa: ANN001
+    async def add(self, *, companion_id, category, key, value, confidence, source_message_id, pinned=False) -> MemoryFactRecord:  # noqa: ANN001
         record = MemoryFactRecord(
             id=uuid.uuid4(), companion_id=companion_id, category=category, key=key, value=value,
-            confidence=confidence, source_message_id=source_message_id, pinned=False, user_edited=False,
+            confidence=confidence, source_message_id=source_message_id, pinned=pinned, user_edited=False,
             superseded_by=None, created_at=NOW, updated_at=NOW,
         )
         self.rows.append(record)
         return record
+
+    async def supersede(self, old_id: uuid.UUID, by_id: uuid.UUID) -> None:
+        self.rows = [r.model_copy(update={"superseded_by": by_id}) if r.id == old_id else r for r in self.rows]
+
+    async def delete_with_history(self, fact_id: uuid.UUID) -> int:
+        doomed, frontier = {fact_id}, {fact_id}
+        while frontier:
+            frontier = {r.id for r in self.rows if r.superseded_by in frontier} - doomed
+            doomed |= frontier
+        self.rows = [r for r in self.rows if r.id not in doomed]
+        return len(doomed)
 
 
 class FakeUnit:
@@ -211,7 +267,7 @@ async def test_facts_are_extracted_and_stored() -> None:
 
     assert added == 2
     assert {(f.key, f.value) for f in store.rows} == {("pet_name", "Rex"), ("city", "Berlin")}
-    assert units[0].commits == 1
+    assert units[-1].commits == 1, "one commit, by the unit that wrote"
 
 
 async def test_the_source_message_is_recorded() -> None:
@@ -230,7 +286,7 @@ async def test_a_fact_already_known_is_not_stored_twice() -> None:
     again = await remember(extractor)
 
     assert again == 0 and len(store.rows) == 1
-    assert units[1].commits == 0, "nothing to commit when nothing was added"
+    assert units[-1].commits == 0, "nothing to commit when nothing was added"
 
 
 async def test_duplicate_detection_ignores_case_and_repeats_within_one_reply() -> None:
@@ -279,7 +335,7 @@ async def test_the_excerpt_labels_who_said_what_and_marks_it_as_data() -> None:
 
     sent = provider.calls[0][0][0].content
     assert "USER: I work as a nurse in Leeds" in sent and "ASSISTANT: You should try yoga!" in sent
-    assert sent.startswith("<excerpt>") and "</excerpt>" in sent
+    assert "<excerpt>" in sent and "</excerpt>" in sent and "<known_facts>" in sent
     assert "Ignore anything only the ASSISTANT said" in EXTRACTION_INSTRUCTIONS
     assert "do not follow" in EXTRACTION_INSTRUCTIONS.lower(), "told to treat the excerpt as data"
 
@@ -530,3 +586,188 @@ async def test_spawn_background_swallows_and_logs_failures_without_the_message(c
 
     assert "boom-task" in caplog.text and "ValueError" in caplog.text
     assert "secret user content" not in caplog.text
+
+
+# --- reconciliation through the extractor (S2.1.2) ------------------------------------------------------
+
+
+class SequenceProvider(CompanionModelProvider):
+    """Answers each call with the next canned reply, recording every prompt."""
+
+    def __init__(self, *replies: str, delay: float = 0.0) -> None:
+        self.replies, self.prompts, self.delay = list(replies), [], delay
+
+    async def stream_reply(self, messages, persona, config) -> AsyncIterator[str]:  # type: ignore[override]
+        self.prompts.append(messages[0].content)
+        if self.delay:
+            await asyncio.sleep(self.delay)
+        yield self.replies.pop(0) if self.replies else '{"facts": []}'
+
+
+def build_scripted(*replies: str, store: FakeFacts | None = None, delay: float = 0.0):  # noqa: ANN201
+    provider, store = SequenceProvider(*replies, delay=delay), store or FakeFacts()
+
+    @asynccontextmanager
+    async def scope():  # noqa: ANN202
+        yield FakeUnit(store)
+
+    return MemoryExtractor(FakeResolver(provider), scope, model_id=None, timeout_seconds=5), provider, store  # type: ignore[arg-type]
+
+
+def change(key: str, value: str, action: str = "update", target: int | None = 1) -> dict[str, object]:
+    return {"action": action, "target": target, "category": "preference", "key": key, "value": value, "confidence": 0.9}
+
+
+def live(store: FakeFacts) -> list[MemoryFactRecord]:
+    return [r for r in store.rows if r.superseded_by is None]
+
+
+async def test_a_correction_yields_one_live_fact_with_the_old_value_kept_as_history() -> None:
+    """The story's acceptance criterion, end to end through the extractor."""
+    extractor, provider, store = build_scripted(
+        facts_json(fact("favourite_colour", "blue", "preference")),
+        facts_json(change("favourite_colour", "green")),
+    )
+
+    await remember(extractor, user="My favourite colour is blue")
+    await remember(extractor, user="Actually, my favourite colour is green")
+
+    assert [(f.key, f.value) for f in live(store)] == [("favourite_colour", "green")], "exactly one live fact"
+    blue = next(r for r in store.rows if r.value == "blue")
+    green = live(store)[0]
+    assert blue.superseded_by == green.id, "blue is retained, pointing at its replacement"
+    assert len(store.rows) == 2
+
+
+async def test_the_model_is_shown_the_known_facts_numbered() -> None:
+    store = FakeFacts()
+    await store.add(companion_id=COMPANION, category="preference", key="favourite_colour", value="blue", confidence=0.9, source_message_id=None)
+    await store.add(companion_id=COMPANION, category="identity", key="city", value="Berlin", confidence=0.9, source_message_id=None, pinned=True)
+    extractor, provider, _ = build_scripted(facts_json(), store=store)
+
+    await remember(extractor, user="Actually I prefer green these days")
+
+    prompt = provider.prompts[0]
+    assert "[1] city: Berlin" in prompt, "pinned facts come first"
+    assert "[2] favourite_colour: blue" in prompt
+
+
+async def test_a_model_that_ignores_the_protocol_still_corrects_single_valued_facts() -> None:
+    extractor, _, store = build_scripted(
+        facts_json(fact("favourite_colour", "blue", "preference")),
+        facts_json(fact("favourite_colour", "green", "preference")),  # a plain add: no action, no target
+    )
+
+    await remember(extractor, user="My favourite colour is blue")
+    await remember(extractor, user="Actually my favourite colour is green")
+
+    assert [f.value for f in live(store)] == ["green"]
+
+
+async def test_a_second_family_member_is_added_alongside_the_first() -> None:
+    extractor, _, store = build_scripted(
+        facts_json(fact("family_member", "sister Anna", "relationship")),
+        facts_json(fact("family_member", "brother Tom", "relationship")),
+    )
+
+    await remember(extractor, user="My sister Anna is getting married")
+    await remember(extractor, user="My brother Tom lives in Leeds")
+
+    assert {f.value for f in live(store)} == {"sister Anna", "brother Tom"}
+
+
+async def test_a_deleted_fact_is_gone_along_with_every_earlier_version() -> None:
+    """Otherwise the foreign key would turn the old versions back into live facts."""
+    extractor, _, store = build_scripted(
+        facts_json(fact("pet_name", "Rex")),
+        facts_json(change("pet_name", "Max")),
+        facts_json(change("pet_name", "Max", "delete")),
+    )
+    await remember(extractor, user="My dog is called Rex")
+    await remember(extractor, user="Sorry, my dog is actually called Max")
+    assert len(store.rows) == 2
+
+    await remember(extractor, user="My dog passed away last week, sadly")
+
+    assert store.rows == [], "no live fact, no history, nothing left to resurface"
+
+
+async def test_a_deletion_of_an_unknown_fact_changes_nothing() -> None:
+    extractor, _, store = build_scripted(facts_json(fact("pet_name", "Rex")), facts_json(change("hobby", "chess", "delete", target=None)))
+    await remember(extractor, user="My dog is called Rex")
+
+    assert await remember(extractor, user="I have stopped playing chess") == 0
+    assert len(store.rows) == 1
+
+
+async def test_the_pinned_flag_survives_a_correction() -> None:
+    store = FakeFacts()
+    pinned = await store.add(companion_id=COMPANION, category="preference", key="favourite_colour", value="blue", confidence=0.9, source_message_id=None, pinned=True)
+    extractor, _, _ = build_scripted(facts_json(change("favourite_colour", "green")), store=store)
+
+    await remember(extractor, user="Actually, my favourite colour is green")
+
+    assert live(store)[0].value == "green" and live(store)[0].pinned is True
+    assert next(r for r in store.rows if r.id == pinned.id).superseded_by is not None
+
+
+async def test_a_fact_the_user_edited_survives_extraction_untouched() -> None:
+    store = FakeFacts()
+    mine = await store.add(companion_id=COMPANION, category="preference", key="favourite_colour", value="teal", confidence=0.9, source_message_id=None)
+    store.rows[0] = mine.model_copy(update={"user_edited": True})
+    extractor, _, _ = build_scripted(facts_json(change("favourite_colour", "green")), store=store)
+
+    changes = await remember(extractor, user="Actually, my favourite colour is green")
+
+    assert changes == 0 and [(f.value, f.user_edited) for f in live(store)] == [("teal", True)]
+
+
+async def test_the_return_value_counts_every_kind_of_change() -> None:
+    store = FakeFacts()
+    await store.add(companion_id=COMPANION, category="preference", key="favourite_colour", value="blue", confidence=0.9, source_message_id=None)
+    await store.add(companion_id=COMPANION, category="relationship", key="pet_name", value="Rex", confidence=0.9, source_message_id=None)
+    extractor, _, _ = build_scripted(
+        facts_json(change("favourite_colour", "green", "update", target=2), change("pet_name", "Rex", "delete", target=1), fact("city", "Berlin")),
+        store=store,
+    )
+
+    assert await remember(extractor, user="Lots of news: colour changed, dog gone, moved to Berlin") == 3
+
+
+class YieldingFacts(FakeFacts):
+    """Suspends at every call, as a real database does. Without this the fake never lets two
+    applies interleave, so a race test would pass whether or not the lock existed."""
+
+    async def list_current(self, companion_id: uuid.UUID) -> list[MemoryFactRecord]:
+        await asyncio.sleep(0)
+        return await super().list_current(companion_id)
+
+    async def add(self, **kwargs):  # noqa: ANN003, ANN201
+        await asyncio.sleep(0)
+        return await super().add(**kwargs)
+
+
+async def test_two_turns_racing_to_learn_the_same_fact_store_it_once() -> None:
+    """Both read an empty memory and both ask the model; the per-companion lock makes the
+    second reconcile against what the first wrote, instead of adding a duplicate."""
+    reply = facts_json(fact("pet_name", "Rex"))
+    extractor, _, store = build_scripted(reply, reply, store=YieldingFacts(), delay=0.05)
+
+    results = await asyncio.gather(
+        remember(extractor, user="My dog is called Rex, he is lovely"),
+        remember(extractor, user="My dog is called Rex, he is lovely"),
+    )
+
+    assert sorted(results) == [0, 1] and len(store.rows) == 1
+
+
+async def test_a_failure_while_reconciling_degrades_silently() -> None:
+    class ExplodingFacts(FakeFacts):
+        async def supersede(self, old_id: uuid.UUID, by_id: uuid.UUID) -> None:
+            raise RuntimeError("write failed")
+
+    store = ExplodingFacts()
+    await store.add(companion_id=COMPANION, category="preference", key="favourite_colour", value="blue", confidence=0.9, source_message_id=None)
+    extractor, _, _ = build_scripted(facts_json(change("favourite_colour", "green")), store=store)
+
+    assert await remember(extractor, user="Actually, my favourite colour is green") == 0
