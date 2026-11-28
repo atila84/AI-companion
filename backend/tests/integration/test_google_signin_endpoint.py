@@ -175,7 +175,11 @@ async def test_routes_return_503_when_google_is_not_configured(db_session: Async
     from src.main import app
 
     unconfigured = Settings(  # type: ignore[call-arg]
-        _env_file=None, anthropic_api_key="x", database_url=LOCAL_URL
+        _env_file=None,
+        anthropic_api_key="x",
+        database_url=LOCAL_URL,
+        google_client_id=None,  # explicit: init kwargs beat any GOOGLE_* in the environment
+        google_client_secret=None,
     )
     app.dependency_overrides[get_settings] = lambda: unconfigured
     try:
