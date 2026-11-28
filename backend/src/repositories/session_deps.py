@@ -7,11 +7,15 @@ therefore one transaction.
 """
 
 from collections.abc import Awaitable, Callable
+from functools import lru_cache
 
 from fastapi import Depends
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from src.config import Settings, get_settings, split_keys
 from src.db import get_session
+from src.repositories.encryption import ContentCipher, FernetCipher
+from src.repositories.message_repository import MessageRepository
 from src.repositories.chat_session_repository import ChatSessionRepository
 from src.repositories.companion_repository import CompanionRepository, PersonaRepository
 from src.repositories.session_repository import SessionRepository
@@ -46,3 +50,16 @@ async def get_persona_repository(session: AsyncSession = Depends(get_session)) -
 async def get_chat_session_repository(session: AsyncSession = Depends(get_session)) -> ChatSessionRepository:
     """Return a `ChatSessionRepository` bound to this request's session."""
     return ChatSessionRepository(session)
+
+
+@lru_cache
+def _cipher_for(keys: tuple[str, ...]) -> ContentCipher:
+    """Build (once per distinct key set) the cipher for stored chat content."""
+    return FernetCipher(list(keys))
+
+
+async def get_message_repository(
+    session: AsyncSession = Depends(get_session), settings: Settings = Depends(get_settings)
+) -> MessageRepository:
+    """Return a `MessageRepository` that encrypts with the configured keys."""
+    return MessageRepository(session, _cipher_for(tuple(split_keys(settings.message_encryption_keys))))

@@ -18,11 +18,13 @@ from src.api.cookies import ACCESS_COOKIE
 from src.models.auth import UserPublic
 from src.personas.base import PersonaConfig
 from src.repositories.chat_session_repository import ChatSessionRepository
+from src.repositories.message_repository import MessageRepository
 from src.repositories.companion_repository import CompanionRepository, PersonaRepository
 from src.repositories.session_deps import (
     get_chat_session_repository,
     get_commit,
     get_companion_repository,
+    get_message_repository,
     get_persona_repository,
     get_session_repository,
     get_user_repository,
@@ -32,6 +34,7 @@ from src.repositories.user_repository import UserRepository
 from src.services.auth_service import AuthService
 from src.services.chat_session_service import ChatSessionService
 from src.services.companion_service import CompanionService
+from src.services.conversation_service import ConversationService
 from src.services.google_identity import GoogleOAuthClient, HttpGoogleOAuthClient
 from src.services.password_hasher import Argon2PasswordHasher, PasswordHasher
 from src.services.session_service import InvalidSessionError, SessionService
@@ -205,3 +208,14 @@ def get_chat_session_service(
 ) -> ChatSessionService:
     """Return a `ChatSessionService` wired to this request's session."""
     return ChatSessionService(sessions, companions, commit)
+
+
+def get_conversation_service(
+    sessions: ChatSessionRepository = Depends(get_chat_session_repository),
+    messages: MessageRepository = Depends(get_message_repository),
+    chat: ChatService = Depends(get_chat_service),
+    commit: Callable[[], Awaitable[None]] = Depends(get_commit),
+    settings: Settings = Depends(get_settings),
+) -> ConversationService:
+    """Return a `ConversationService` wired to this request's session and history limit."""
+    return ConversationService(sessions, messages, chat, commit, settings.chat_history_limit)

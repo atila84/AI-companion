@@ -142,6 +142,11 @@ def _default_catalog() -> list[ModelCatalogEntry]:
     ]
 
 
+def split_keys(value: SecretStr) -> list[str]:
+    """Split a comma-separated key list, ignoring blanks and whitespace."""
+    return [part.strip() for part in value.get_secret_value().split(",") if part.strip()]
+
+
 class ImageCatalogEntry(BaseModel):
     """One selectable (provider, model) pair for image generation.
 
@@ -343,6 +348,14 @@ class Settings(BaseSettings):
             it is the credential sent with every request.
         refresh_token_ttl_days: Lifetime of a refresh token, which is also how
             long a user stays signed in without activity.
+        message_encryption_keys: Fernet key(s) that encrypt stored chat content
+            (SPEC.md §7), comma-separated, newest first. Required, with no
+            default: a missing key must stop startup rather than silently store
+            plaintext. To rotate, put a new key first and keep the old ones.
+            Keep it out of the database and out of git.
+        chat_history_limit: How many recent messages of a saved session are
+            sent to the model as context. Bounds cost per turn until memory
+            summarization (Epic 2) exists.
         cors_allow_origins: Origins allowed to call this API from a browser.
             Defaults to the local Vite dev server.
     """
@@ -383,9 +396,32 @@ class Settings(BaseSettings):
     access_token_ttl_minutes: int = Field(default=15, gt=0)
     refresh_token_ttl_days: int = Field(default=30, gt=0)
 
+    message_encryption_keys: SecretStr
+    chat_history_limit: int = Field(default=50, gt=0, le=200)
+
     cors_allow_origins: list[str] = ["http://localhost:5173"]
 
     model_config = SettingsConfigDict(env_file=".env", env_file_encoding="utf-8")
+
+    @field_validator("message_encryption_keys")
+    @classmethod
+    def _require_valid_fernet_keys(cls, value: SecretStr) -> SecretStr:
+        """Reject an unusable encryption key at startup, not on the first message.
+
+        Args:
+            value: The configured comma-separated keys.
+
+        Returns:
+            The keys unchanged.
+
+        Raises:
+            ValueError: No keys, or one is not a valid Fernet key.
+        """
+        # Imported here: config is imported everywhere and must stay light.
+        from src.repositories.encryption import FernetCipher
+
+        FernetCipher(split_keys(value))
+        return value
 
     @field_validator("database_url")
     @classmethod

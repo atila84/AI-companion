@@ -1,12 +1,19 @@
 """Chat API routes."""
 
-from fastapi import APIRouter, Depends
+from collections.abc import AsyncIterator
+
+from fastapi import APIRouter, Depends, HTTPException, Request, status
 from fastapi.responses import StreamingResponse
 
-from src.api.deps import get_chat_persona, get_chat_service
+from src.api.cookies import require_csrf
+from src.api.deps import get_chat_persona, get_chat_service, get_conversation_service, get_optional_user
+from src.models.auth import UserPublic
 from src.models.chat import ChatRequest
 from src.personas.base import PersonaConfig
 from src.services.chat_service import ChatService
+from src.services.chat_session_service import ChatSessionNotFoundError
+from src.services.conversation_service import ConversationService, InvalidTurnError
+from src.utils.sse import format_sse
 
 router = APIRouter(prefix="/api/chat", tags=["chat"])
 
@@ -14,24 +21,55 @@ router = APIRouter(prefix="/api/chat", tags=["chat"])
 @router.post("/stream")
 async def stream_chat(
     request: ChatRequest,
+    http_request: Request,
     chat_service: ChatService = Depends(get_chat_service),
+    conversation: ConversationService = Depends(get_conversation_service),
     persona: PersonaConfig = Depends(get_chat_persona),
+    user: UserPublic | None = Depends(get_optional_user),
 ) -> StreamingResponse:
     """Stream a companion reply as Server-Sent Events.
+
+    Two modes. **Stateless** (no `session_id`): the client sends the whole
+    conversation and nothing is saved. **Saved** (`session_id` set): the client
+    sends only the new message; the server loads the history, and saves both
+    the message and the reply. Saved mode needs a signed-in user and the CSRF
+    header, since it changes stored state with cookie authentication.
 
     Each event is `data: <StreamChunk JSON>\\n\\n`. A TOKEN chunk carries one
     text fragment; the stream always ends with exactly one DONE chunk, or one
     ERROR chunk if generation failed mid-stream.
 
     Args:
-        request: The conversation to reply to.
+        request: The conversation, or the one new message in saved mode.
+        http_request: The raw request, for the CSRF check.
         chat_service: Injected chat orchestration service.
+        conversation: Injected saved-conversation service.
         persona: The signed-in user's companion persona, or the default when anonymous.
+        user: The signed-in user, if any.
 
     Returns:
         A `text/event-stream` response.
+
+    Raises:
+        HTTPException: 401/403 for a saved turn without a session or CSRF
+            header, 404 for a session that is not the user's, 422 for a
+            saved turn that is not exactly one user message.
     """
-    return StreamingResponse(
-        chat_service.stream_response(request, persona),
-        media_type="text/event-stream",
-    )
+    if request.session_id is None:
+        return StreamingResponse(chat_service.stream_response(request, persona), media_type="text/event-stream")
+
+    if user is None:
+        raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Sign in to use saved conversations")
+    await require_csrf(http_request)
+    try:
+        turn = await conversation.prepare_turn(user.id, request)
+    except ChatSessionNotFoundError:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Session not found") from None
+    except InvalidTurnError as exc:
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, str(exc)) from None
+
+    async def events() -> AsyncIterator[str]:
+        async for chunk in conversation.stream_turn(turn, persona):
+            yield format_sse(chunk)
+
+    return StreamingResponse(events(), media_type="text/event-stream")

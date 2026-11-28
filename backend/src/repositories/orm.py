@@ -7,7 +7,7 @@ Alembic autogenerate; importing this module is enough.
 import uuid
 from datetime import datetime
 
-from sqlalchemy import CheckConstraint, DateTime, ForeignKey, String, Text, func
+from sqlalchemy import CheckConstraint, DateTime, ForeignKey, Index, String, Text, func
 from sqlalchemy.dialects.postgresql import UUID
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -123,4 +123,35 @@ class ChatSessionRow(Base):
     )
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, server_default=func.clock_timestamp()
+    )
+
+
+class MessageRow(Base):
+    """The `messages` table. `content` and `media_url` hold **ciphertext** (SPEC.md §7).
+
+    A media URL is encrypted too: image URLs embed the user's prompt.
+    """
+
+    __tablename__ = "messages"
+
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    session_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("chat_sessions.id", ondelete="CASCADE"), nullable=False
+    )
+    role: Mapped[str] = mapped_column(String(16), nullable=False)
+    content_ciphertext: Mapped[str] = mapped_column(Text, nullable=False)
+    media_url_ciphertext: Mapped[str | None] = mapped_column(Text, nullable=True)
+    media_type: Mapped[str | None] = mapped_column(String(16), nullable=True)
+    token_count: Mapped[int | None] = mapped_column(nullable=True)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=func.clock_timestamp()
+    )
+
+    __table_args__ = (
+        CheckConstraint("role IN ('user','assistant')", name="role_valid"),
+        CheckConstraint("media_type IS NULL OR media_type IN ('image','video')", name="media_type_valid"),
+        CheckConstraint(
+            "(media_url_ciphertext IS NULL) = (media_type IS NULL)", name="media_url_matches_type"
+        ),
+        Index("ix_messages_session_id_created_at", "session_id", "created_at"),
     )

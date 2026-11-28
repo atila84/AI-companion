@@ -7,6 +7,8 @@ using them in both places does not leak provider-specific concerns into the API.
 """
 
 from enum import Enum
+from typing import Final
+from uuid import UUID
 
 from pydantic import BaseModel, Field
 
@@ -14,6 +16,12 @@ from pydantic import BaseModel, Field
 # product-tuned limits — there is no auth or rate limiting anywhere in the
 # API yet (SPEC.md §4 future work), so an unbounded payload would otherwise
 # be forwarded verbatim to a paid LLM provider on every request.
+#: What stands in for a media turn's (empty) text in history sent to a model or
+#: intent detector. The frontend sends the same strings for anonymous chat
+#: (`ChatWindow.tsx`), so the two must agree.
+IMAGE_PLACEHOLDER: Final[str] = "[Generated image]"
+VIDEO_PLACEHOLDER: Final[str] = "[Generated video]"
+
 _MAX_MESSAGE_LENGTH = 8000
 _MAX_MESSAGES_PER_REQUEST = 200
 
@@ -55,12 +63,17 @@ class ChatRequest(BaseModel):
         video_model_id: `VideoCatalogEntry.id` to render with if this turn is
             detected as a video request (see `services/video_intent.py`).
             `None` defers to `Settings.default_video_model_id`.
+        session_id: A saved chat session. When set, the request must be
+            signed in and `messages` holds only the **new** user message: the
+            server loads the earlier history, and saves both sides of the turn.
+            `None` is the stateless mode, where the client sends everything.
     """
 
     messages: list[ChatMessage] = Field(min_length=1, max_length=_MAX_MESSAGES_PER_REQUEST)
     model_id: str | None = None
     image_model_id: str | None = None
     video_model_id: str | None = None
+    session_id: UUID | None = None
 
 
 class StreamChunkType(str, Enum):

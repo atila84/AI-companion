@@ -95,6 +95,23 @@ first query under load.
 Optional, with sensible defaults: `DATABASE_POOL_SIZE` (5),
 `DATABASE_MAX_OVERFLOW` (10), `DATABASE_POOL_TIMEOUT_SECONDS` (30).
 
+### Encryption key for chat history
+
+Saved conversations are encrypted before they reach Postgres, and the backend
+**will not start without a key**:
+
+```bash
+cd backend && source .venv/bin/activate
+python -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())"
+```
+
+Put the output in `backend/.env` as `MESSAGE_ENCRYPTION_KEYS=<key>`.
+
+**Back this key up somewhere other than the database.** If it is lost, every
+saved conversation becomes permanently unreadable. To rotate, list the new key
+first and keep the old one(s), comma-separated (`MESSAGE_ENCRYPTION_KEYS=<new>,<old>`);
+old messages stay readable, new ones use the new key.
+
 ### Check it
 
 ```bash
@@ -302,6 +319,14 @@ Your URL starts with `postgresql://` or `postgres://`. The async engine needs
 **Backend won't start: `Field required [type=missing]` for `database_url`**
 `backend/.env` has no `DATABASE_URL` line. See "Database" above. `./dev.sh`
 checks for this before starting anything.
+
+**Backend won't start: `message_encryption_keys` missing or `Invalid message encryption key`**
+`backend/.env` has no `MESSAGE_ENCRYPTION_KEYS`, or it isn't a Fernet key. See
+"Encryption key for chat history" above. `./dev.sh` checks for this too.
+
+**Reloading a chat fails with `Could not decrypt stored chat content`**
+The key in `backend/.env` is not the one the messages were saved with (or it was
+rotated out). Restore the original key; there is no way to recover the text without it.
 
 **`/health` returns 503 with "Connection refused"**
 Postgres isn't running. `brew services start postgresql@17`, or

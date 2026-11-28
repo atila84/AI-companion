@@ -13,12 +13,8 @@ from typing import Final
 
 from pydantic import BaseModel, Field
 
-from src.models.chat import ChatMessage, ChatRole
+from src.models.chat import IMAGE_PLACEHOLDER, ChatMessage, ChatRole
 
-#: What the frontend sends in place of an image turn's (empty) text — see
-#: `frontend/src/components/ChatWindow.tsx`. It is the only signal the backend
-#: has that the previous assistant turn was an image, so the two must agree.
-IMAGE_PLACEHOLDER: Final[str] = "[Generated image]"
 
 _IMAGE_NOUN = r"(?:images?|pictures?|photos?|pics?|selfies?|nudes)"
 # Plural "nudes" only: singular "nude" is an adjective ("a nude picture") and

@@ -143,6 +143,27 @@ Properties that must survive any persona-authoring feature (`SPEC.md` §3):
 - **Known gap:** nothing yet gates `intimate` behind age verification (`VISION.md` §4.3 calls it a
   v1 blocker). A companion can be switched to `intimate` by any signed-in user today.
 
+### Saved conversations and encryption at rest
+
+`POST /api/chat/stream` has two modes. **Stateless** (no `session_id`): the client sends the whole
+history and nothing is stored. **Saved** (`session_id`): the client sends *one* new user message;
+`services/conversation_service.py` loads history from the database (last `chat_history_limit`),
+saves the user message **before** generating, and saves the reply **before the final `DONE`
+chunk**, so a reload never loses either. Saved mode needs a session and the CSRF header.
+
+- `ChatService.stream_chunks` yields `StreamChunk` objects; `stream_response` is only the SSE
+  framing over it. Anything that needs to observe or store a reply consumes `stream_chunks`.
+- Media turns are stored with `content=""` plus `media_url`/`media_type`, and shown to the model as
+  `[Generated image]` / `[Generated video]` (`models/chat.py`). `detect_image_followup` depends on
+  that placeholder, so keep it in sync with `ChatWindow.tsx`.
+- **Message text and media URLs are encrypted by the repository** (`repositories/encryption.py`,
+  Fernet via `MultiFernet`); services see plaintext and the database sees only ciphertext. Media
+  URLs are encrypted too because image URLs embed the user's prompt. `MESSAGE_ENCRYPTION_KEYS` is
+  required and validated at startup. **Losing it makes stored chats unreadable.** To rotate, put
+  the new key first and keep the old ones; nothing re-encrypts old rows yet.
+- Known gaps: replies cut off by a client disconnect are not saved (the user's message is);
+  `messages.token_count` is not filled until usage tracking lands.
+
 ### Safety layer
 
 `services/safety/uncensored_guard.py::UncensoredSafetyGuard` is an independent check applied **only**

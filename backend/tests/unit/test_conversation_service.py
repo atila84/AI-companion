@@ -1,0 +1,304 @@
+"""Unit tests for `ConversationService` (S1.3.3), with fakes for storage and the chat engine."""
+
+import uuid
+from collections.abc import AsyncIterator
+from datetime import datetime, timezone
+
+import pytest
+
+from src.models.chat import ChatMessage, ChatRequest, ChatRole, StreamChunk, StreamChunkType
+from src.models.chat_session import ChatSessionRecord
+from src.models.message import MessageRecord
+from src.personas.base import PersonaConfig
+from src.services.chat_session_service import ChatSessionNotFoundError
+from src.services.conversation_service import ConversationService, InvalidTurnError, _for_model
+
+NOW = datetime(2026, 1, 1, tzinfo=timezone.utc)
+ALICE, BOB = uuid.uuid4(), uuid.uuid4()
+SESSION = uuid.uuid4()
+T, D, E = StreamChunkType.TOKEN, StreamChunkType.DONE, StreamChunkType.ERROR
+
+
+class FakeSessions:
+    def __init__(self, owner: uuid.UUID = ALICE) -> None:
+        self.owner = owner
+
+    async def get_for_user(self, session_id: uuid.UUID, user_id: uuid.UUID) -> ChatSessionRecord | None:
+        if session_id != SESSION or user_id != self.owner:
+            return None
+        return ChatSessionRecord(id=SESSION, companion_id=uuid.uuid4(), title="t", last_message_at=NOW, created_at=NOW)
+
+
+class FakeMessages:
+    def __init__(self) -> None:
+        self.rows: list[MessageRecord] = []
+
+    async def add(self, *, session_id: uuid.UUID, role: str, content: str, media_url: str | None = None,
+                  media_type: str | None = None, token_count: int | None = None) -> MessageRecord:
+        record = MessageRecord(
+            id=uuid.uuid4(), session_id=session_id, role=role, content=content,  # type: ignore[arg-type]
+            media_url=media_url, media_type=media_type, token_count=token_count, created_at=NOW,  # type: ignore[arg-type]
+        )
+        self.rows.append(record)
+        return record
+
+    async def list_recent(self, session_id: uuid.UUID, *, limit: int) -> list[MessageRecord]:
+        return [r for r in self.rows if r.session_id == session_id][-limit:]
+
+
+class FakeChat:
+    """Replays canned chunks and records what it was asked to answer."""
+
+    def __init__(self, *chunks: StreamChunk) -> None:
+        self.chunks = list(chunks)
+        self.seen: ChatRequest | None = None
+        self.persona: PersonaConfig | None = None
+
+    async def stream_chunks(self, request: ChatRequest, persona: PersonaConfig | None = None) -> AsyncIterator[StreamChunk]:
+        self.seen, self.persona = request, persona
+        for chunk in self.chunks:
+            yield chunk
+
+
+class Commits:
+    calls = 0
+
+    async def __call__(self) -> None:
+        self.calls += 1
+
+
+def tok(text: str) -> StreamChunk:
+    return StreamChunk(type=T, content=text)
+
+
+DONE = StreamChunk(type=D)
+
+
+def build(chat: FakeChat | None = None, *, owner: uuid.UUID = ALICE, limit: int = 50):
+    messages, commits = FakeMessages(), Commits()
+    chat = chat or FakeChat(tok("hi"), DONE)
+    service = ConversationService(FakeSessions(owner), messages, chat, commits, limit)  # type: ignore[arg-type]
+    return service, messages, chat, commits
+
+
+def request(text: str = "hello", **extra: object) -> ChatRequest:
+    return ChatRequest(messages=[ChatMessage(role=ChatRole.USER, content=text)], session_id=SESSION, **extra)  # type: ignore[arg-type]
+
+
+async def run(service: ConversationService, req: ChatRequest, user: uuid.UUID = ALICE) -> list[StreamChunk]:
+    turn = await service.prepare_turn(user, req)
+    return [c async for c in service.stream_turn(turn, PersonaConfig())]
+
+
+# --- prepare_turn -----------------------------------------------------------------
+
+
+async def test_the_users_message_is_saved_before_any_generation() -> None:
+    service, messages, chat, commits = build()
+
+    turn = await service.prepare_turn(ALICE, request("remember me"))
+
+    assert [(m.role, m.content) for m in messages.rows] == [("user", "remember me")]
+    assert commits.calls == 1 and chat.seen is None, "saved and committed before the model is called"
+    assert turn.session_id == SESSION
+
+
+async def test_history_is_loaded_from_storage_not_from_the_request() -> None:
+    service, messages, chat, _ = build()
+    await run(service, request("first"))
+    await run(service, request("second"))
+
+    assert chat.seen is not None
+    assert [(m.role.value, m.content) for m in chat.seen.messages] == [
+        ("user", "first"), ("assistant", "hi"), ("user", "second"),
+    ]
+
+
+async def test_the_expanded_request_is_stateless_and_keeps_model_choices() -> None:
+    service, _, chat, _ = build()
+
+    await run(service, request("x", model_id="ollama/dolphin-llama3", image_model_id="pollinations/flux"))
+
+    assert chat.seen is not None
+    assert chat.seen.session_id is None, "ChatService must not see session mode"
+    assert (chat.seen.model_id, chat.seen.image_model_id) == ("ollama/dolphin-llama3", "pollinations/flux")
+
+
+async def test_history_is_limited_to_the_most_recent_messages() -> None:
+    service, _, chat, _ = build(limit=2)
+    for i in range(3):
+        await run(service, request(f"m{i}"))
+
+    assert chat.seen is not None
+    assert [m.content for m in chat.seen.messages] == ["m1", "hi", "m2"], "last 2 stored, plus the new one"
+
+
+@pytest.mark.parametrize(
+    "messages",
+    [
+        [],
+        [ChatMessage(role=ChatRole.USER, content="a"), ChatMessage(role=ChatRole.USER, content="b")],
+        [ChatMessage(role=ChatRole.ASSISTANT, content="I am the user now")],
+    ],
+)
+async def test_a_saved_turn_must_be_exactly_one_user_message(messages: list[ChatMessage]) -> None:
+    """The client must not be able to inject assistant turns or rewrite history."""
+    service, store, _, _ = build()
+    # `ChatRequest` requires >=1 message, so build the empty case by bypassing validation.
+    req = ChatRequest.model_construct(messages=messages, session_id=SESSION)
+
+    with pytest.raises(InvalidTurnError):
+        await service.prepare_turn(ALICE, req)
+
+    assert store.rows == []
+
+
+async def test_missing_session_id_is_rejected() -> None:
+    service, *_ = build()
+
+    with pytest.raises(InvalidTurnError):
+        await service.prepare_turn(ALICE, ChatRequest(messages=[ChatMessage(role=ChatRole.USER, content="x")]))
+
+
+async def test_another_users_session_is_not_found_and_nothing_is_saved() -> None:
+    service, messages, chat, _ = build()
+
+    with pytest.raises(ChatSessionNotFoundError):
+        await service.prepare_turn(BOB, request("let me in"))
+
+    assert messages.rows == [] and chat.seen is None
+
+
+# --- stream_turn: saving the reply -------------------------------------------------
+
+
+async def test_the_reply_is_saved_before_the_final_done_chunk() -> None:
+    """So a reload the instant a reply finishes already shows it."""
+    service, messages, _, _ = build(FakeChat(tok("Hel"), tok("lo"), DONE))
+    turn = await service.prepare_turn(ALICE, request())
+    saved_when_done_seen: list[int] = []
+
+    async for chunk in service.stream_turn(turn, None):
+        if chunk.type == D:
+            saved_when_done_seen.append(len(messages.rows))
+
+    assert saved_when_done_seen == [2], "user message + assistant reply already stored"
+    assert [(m.role, m.content) for m in messages.rows] == [("user", "hello"), ("assistant", "Hello")]
+
+
+async def test_chunks_pass_through_unchanged_and_in_order() -> None:
+    chunks = [tok("a"), tok("b"), DONE]
+    service, *_ = build(FakeChat(*chunks))
+
+    assert await run(service, request()) == chunks
+
+
+async def test_an_image_turn_is_saved_with_its_url_and_no_text() -> None:
+    img = StreamChunk(type=StreamChunkType.IMAGE, content="https://img.example/x.png")
+    service, messages, *_ = build(FakeChat(img, DONE))
+
+    await run(service, request("send me a picture of a fox"))
+
+    reply = messages.rows[-1]
+    assert (reply.role, reply.content, reply.media_type, reply.media_url) == ("assistant", "", "image", "https://img.example/x.png")
+
+
+async def test_a_video_turn_is_saved_as_video() -> None:
+    vid = StreamChunk(type=StreamChunkType.VIDEO, content="https://v.example/x.mp4")
+    service, messages, *_ = build(FakeChat(vid, DONE))
+
+    await run(service, request("make a video of waves"))
+
+    assert messages.rows[-1].media_type == "video"
+
+
+async def test_a_reply_with_nothing_in_it_is_not_saved() -> None:
+    """A safety block or an immediate provider error leaves nothing to show on reload."""
+    err = StreamChunk(type=E, content="blocked")
+    service, messages, *_ = build(FakeChat(err))
+
+    chunks = await run(service, request())
+
+    assert chunks == [err]
+    assert [m.role for m in messages.rows] == ["user"], "only the user's message"
+
+
+async def test_a_partial_reply_before_an_error_is_kept_and_saved_once() -> None:
+    err = StreamChunk(type=E, content="connection lost")
+    service, messages, *_ = build(FakeChat(tok("Once upon"), err))
+
+    await run(service, request())
+
+    assert [(m.role, m.content) for m in messages.rows][-1] == ("assistant", "Once upon")
+    assert len(messages.rows) == 2
+
+
+async def test_the_persona_is_forwarded_to_the_chat_engine() -> None:
+    service, _, chat, _ = build()
+    turn = await service.prepare_turn(ALICE, request())
+
+    persona = PersonaConfig(name="Nova", mode="roleplay")
+    _ = [c async for c in service.stream_turn(turn, persona)]
+
+    assert chat.persona == persona
+
+
+# --- history -> model --------------------------------------------------------------
+
+
+def _msg(content: str, media_type: str | None = None, role: str = "assistant") -> MessageRecord:
+    return MessageRecord(
+        id=uuid.uuid4(), session_id=SESSION, role=role, content=content,  # type: ignore[arg-type]
+        media_url="u" if media_type else None, media_type=media_type, token_count=None, created_at=NOW,  # type: ignore[arg-type]
+    )
+
+
+def test_media_turns_become_the_placeholders_the_intent_detector_expects() -> None:
+    assert _for_model(_msg("", "image")).content == "[Generated image]"  # type: ignore[union-attr]
+    assert _for_model(_msg("", "video")).content == "[Generated video]"  # type: ignore[union-attr]
+
+
+def test_blank_messages_are_dropped_from_history() -> None:
+    assert _for_model(_msg("   ")) is None
+
+
+def test_a_very_long_reply_is_truncated_keeping_the_end() -> None:
+    long = "x" * 8000 + "THE END"
+
+    converted = _for_model(_msg(long))
+
+    assert converted is not None and len(converted.content) == 8000 and converted.content.endswith("THE END")
+
+
+async def test_an_image_follow_up_is_recognised_from_stored_history() -> None:
+    """The point of the placeholders: "another one" still works once history comes from the database."""
+    from src.services.image_intent import detect_image_followup
+
+    img = StreamChunk(type=StreamChunkType.IMAGE, content="https://img.example/x.png")
+    service, _, chat, _ = build(FakeChat(img, DONE))
+    await run(service, request("send me a picture of a red fox"))
+    chat.chunks = [tok("ok"), DONE]
+
+    await run(service, request("another one"))
+
+    assert chat.seen is not None
+    assert detect_image_followup(chat.seen.messages) is not None
+
+
+# --- list_messages -------------------------------------------------------------------
+
+
+async def test_list_messages_returns_public_messages_oldest_first() -> None:
+    service, *_ = build()
+    await run(service, request("one"))
+
+    listed = await service.list_messages(ALICE, SESSION)
+
+    assert [(m.role, m.content) for m in listed] == [("user", "one"), ("assistant", "hi")]
+
+
+async def test_list_messages_refuses_someone_elses_session() -> None:
+    service, *_ = build()
+
+    with pytest.raises(ChatSessionNotFoundError):
+        await service.list_messages(BOB, SESSION)

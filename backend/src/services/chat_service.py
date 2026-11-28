@@ -58,6 +58,21 @@ class ChatService:
         self._video_content_guard = video_content_guard
 
     async def stream_response(self, request: ChatRequest, persona: PersonaConfig | None = None) -> AsyncIterator[str]:
+        """Stream the reply as SSE-framed events.
+
+        A thin framing wrapper over `stream_chunks`; see it for behavior.
+
+        Args:
+            request: The conversation to reply to.
+            persona: Who is replying; `None` means the default persona.
+
+        Yields:
+            SSE `data:` lines, one per chunk.
+        """
+        async for chunk in self.stream_chunks(request, persona):
+            yield format_sse(chunk)
+
+    async def stream_chunks(self, request: ChatRequest, persona: PersonaConfig | None = None) -> AsyncIterator[StreamChunk]:
         """Stream an SSE-framed companion reply for the given request.
 
         Args:
@@ -68,7 +83,7 @@ class ChatService:
                 default persona, used for anonymous requests.
 
         Yields:
-            SSE `data:` lines: zero or more TOKEN chunks, or exactly one
+            Chunks: zero or more TOKEN chunks, or exactly one
             IMAGE chunk if the latest message was detected as an image
             request, followed by exactly one DONE chunk, or one ERROR chunk
             if generation failed or a safety guard intervened.
@@ -80,7 +95,7 @@ class ChatService:
             # of its own to fall back on (see safety/uncensored_guard.py).
             self._safety_guard.check_request(request.messages)
         except SafetyInterventionError as exc:
-            yield format_sse(StreamChunk(type=StreamChunkType.ERROR, content=str(exc)))
+            yield StreamChunk(type=StreamChunkType.ERROR, content=str(exc))
             return
 
         persona = persona or PersonaConfig()
@@ -89,7 +104,7 @@ class ChatService:
                 request.model_id, persona
             )
         except ProviderError as exc:
-            yield format_sse(StreamChunk(type=StreamChunkType.ERROR, content=str(exc)))
+            yield StreamChunk(type=StreamChunkType.ERROR, content=str(exc))
             return
 
         # Resolved before branching so image/video generation respects the
@@ -132,14 +147,14 @@ class ChatService:
                 stream = self._safety_guard.wrap_stream(stream)
 
             async for token in stream:
-                yield format_sse(StreamChunk(type=StreamChunkType.TOKEN, content=token))
-            yield format_sse(StreamChunk(type=StreamChunkType.DONE))
+                yield StreamChunk(type=StreamChunkType.TOKEN, content=token)
+            yield StreamChunk(type=StreamChunkType.DONE)
         except (ProviderError, SafetyInterventionError) as exc:
-            yield format_sse(StreamChunk(type=StreamChunkType.ERROR, content=str(exc)))
+            yield StreamChunk(type=StreamChunkType.ERROR, content=str(exc))
 
     async def _stream_image_response(
         self, raw_message: str, prompt: str, is_uncensored: bool, model_id: str | None
-    ) -> AsyncIterator[str]:
+    ) -> AsyncIterator[StreamChunk]:
         """Generate an image for `prompt` and stream it as SSE chunks.
 
         Args:
@@ -165,14 +180,14 @@ class ChatService:
             self._image_content_guard.check_prompt(raw_message, is_uncensored)
             provider, config = self._image_resolver.resolve(model_id)
             image_url = await provider.generate_image(prompt, config)
-            yield format_sse(StreamChunk(type=StreamChunkType.IMAGE, content=image_url))
-            yield format_sse(StreamChunk(type=StreamChunkType.DONE))
+            yield StreamChunk(type=StreamChunkType.IMAGE, content=image_url)
+            yield StreamChunk(type=StreamChunkType.DONE)
         except (ProviderError, SafetyInterventionError) as exc:
-            yield format_sse(StreamChunk(type=StreamChunkType.ERROR, content=str(exc)))
+            yield StreamChunk(type=StreamChunkType.ERROR, content=str(exc))
 
     async def _stream_video_response(
         self, raw_message: str, prompt: str, is_uncensored: bool, model_id: str | None
-    ) -> AsyncIterator[str]:
+    ) -> AsyncIterator[StreamChunk]:
         """Generate a video for `prompt` and stream it as SSE chunks.
 
         Mirrors `_stream_image_response`. Args and behavior are the same,
@@ -188,7 +203,7 @@ class ChatService:
             self._video_content_guard.check_prompt(raw_message, is_uncensored)
             provider, config = self._video_resolver.resolve(model_id)
             video_url = await provider.generate_video(prompt, config)
-            yield format_sse(StreamChunk(type=StreamChunkType.VIDEO, content=video_url))
-            yield format_sse(StreamChunk(type=StreamChunkType.DONE))
+            yield StreamChunk(type=StreamChunkType.VIDEO, content=video_url)
+            yield StreamChunk(type=StreamChunkType.DONE)
         except (ProviderError, SafetyInterventionError) as exc:
-            yield format_sse(StreamChunk(type=StreamChunkType.ERROR, content=str(exc)))
+            yield StreamChunk(type=StreamChunkType.ERROR, content=str(exc))

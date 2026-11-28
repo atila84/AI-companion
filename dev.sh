@@ -61,6 +61,16 @@ if ! grep -q "^DATABASE_URL=" "$BACKEND_DIR/.env"; then
   exit 1
 fi
 
+# MESSAGE_ENCRYPTION_KEYS is required (S1.3.3): chat content is encrypted at rest and
+# the backend refuses to start without a valid key. Never lose it: without it the
+# stored conversations cannot be read.
+if ! grep -Eq "^MESSAGE_ENCRYPTION_KEYS=.+" "$BACKEND_DIR/.env"; then
+  echo "ERROR: backend/.env has no MESSAGE_ENCRYPTION_KEYS." >&2
+  echo "  Generate one and add it as MESSAGE_ENCRYPTION_KEYS=<key>:" >&2
+  echo "    cd backend && source .venv/bin/activate && python -c \"from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())\"" >&2
+  exit 1
+fi
+
 if grep -q "sk-ant-your-key-here" "$BACKEND_DIR/.env"; then
   echo "WARNING: backend/.env still has the placeholder ANTHROPIC_API_KEY." >&2
   echo "  Chat requests will fail with 401 until you set a real key and restart." >&2

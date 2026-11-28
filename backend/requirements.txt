@@ -11,3 +11,4 @@ asyncpg
 alembic
 argon2-cffi
 email-validator
+cryptography
