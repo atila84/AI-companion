@@ -214,3 +214,135 @@ def test_limiter_tracks_clients_independently() -> None:
 def test_limiter_rejects_nonpositive_bounds(max_requests: int, window: float) -> None:
     with pytest.raises(ValueError):
         RateLimiter(max_requests, window)
+
+
+# --- Google sign-in (S1.2.2) ---------------------------------------------
+
+from src.services.auth_service import UnverifiedGoogleEmailError  # noqa: E402
+from src.services.google_identity import GoogleIdentity, pkce_challenge  # noqa: E402
+
+
+class FakeGoogleUsers(FakeUsers):
+    """`FakeUsers` plus the Google-specific repository methods."""
+
+    async def get_by_google_sub(self, google_sub: str) -> UserRecord | None:
+        return next((u for u in self.rows.values() if u.google_sub == google_sub), None)
+
+    async def create(  # type: ignore[override]
+        self, *, email: str, password_hash: str | None = None, google_sub: str | None = None
+    ) -> UserRecord:
+        if self.race or email in self.rows:
+            raise DuplicateEmailError(email)
+        record = UserRecord(
+            id=uuid.uuid4(),
+            email=email,
+            password_hash=password_hash,
+            google_sub=google_sub,
+            tier="free",
+            created_at=datetime.now(timezone.utc),
+        )
+        self.rows[email] = record
+        return record
+
+    async def link_google_account(self, user_id: uuid.UUID, google_sub: str) -> UserRecord:
+        row = next(u for u in self.rows.values() if u.id == user_id)
+        updated = row.model_copy(update={"google_sub": google_sub, "password_hash": None})
+        self.rows[row.email] = updated
+        return updated
+
+
+def _identity(**overrides: object) -> GoogleIdentity:
+    values = {"sub": "g-123", "email": "Ada@Example.com", "email_verified": True} | overrides
+    return GoogleIdentity(**values)  # type: ignore[arg-type]
+
+
+def _google_service(users: FakeGoogleUsers | None = None) -> tuple[AuthService, FakeGoogleUsers, CommitCounter]:
+    users = users or FakeGoogleUsers()
+    commit = CommitCounter()
+    return AuthService(users, FakeHasher(), commit), users, commit  # type: ignore[arg-type]
+
+
+async def test_google_creates_a_passwordless_account() -> None:
+    service, users, commit = _google_service()
+
+    user = await service.sign_in_with_google(_identity())
+
+    assert user.email == "ada@example.com"
+    stored = users.rows["ada@example.com"]
+    assert stored.password_hash is None and stored.google_sub == "g-123"
+    assert commit.calls == 1
+
+
+async def test_google_returns_an_already_linked_user_without_writing() -> None:
+    service, users, commit = _google_service()
+    first = await service.sign_in_with_google(_identity())
+    commit.calls = 0
+
+    again = await service.sign_in_with_google(_identity())
+
+    assert again.id == first.id
+    assert commit.calls == 0
+
+
+async def test_google_links_an_existing_password_account_and_clears_the_password() -> None:
+    """Pre-hijack defense: the password must not survive the owner proving the email."""
+    service, users, _ = _google_service()
+    registered = await service.register(_request(email="ada@example.com"))
+
+    linked = await service.sign_in_with_google(_identity())
+
+    assert linked.id == registered.id, "linked to the existing account, not a new one"
+    stored = users.rows["ada@example.com"]
+    assert stored.google_sub == "g-123"
+    assert stored.password_hash is None
+
+
+async def test_google_matches_the_existing_account_case_insensitively() -> None:
+    service, users, _ = _google_service()
+    await service.register(_request(email="ada@example.com"))
+
+    await service.sign_in_with_google(_identity(email="ADA@EXAMPLE.COM"))
+
+    assert len(users.rows) == 1
+
+
+async def test_google_refuses_an_unverified_email_and_writes_nothing() -> None:
+    service, users, commit = _google_service()
+    await service.register(_request(email="ada@example.com"))
+    commit.calls = 0
+
+    with pytest.raises(UnverifiedGoogleEmailError):
+        await service.sign_in_with_google(_identity(email_verified=False))
+
+    assert users.rows["ada@example.com"].google_sub is None, "must not link on an unverified email"
+    assert commit.calls == 0
+
+
+async def test_google_signup_race_falls_back_to_linking() -> None:
+    """Two first sign-ins for one email: the loser links to the winner's row."""
+
+    class RacyUsers(FakeGoogleUsers):
+        async def get_by_email(self, email: str) -> UserRecord | None:
+            # Invisible on the pre-check, present by the time the insert collides.
+            if not self.looked_up:
+                self.looked_up = True
+                return None
+            return await super().get_by_email(email)
+
+        looked_up = False
+
+    users = RacyUsers()
+    winner = await FakeGoogleUsers.create(users, email="ada@example.com", password_hash="h")
+    service, _, commit = _google_service(users)
+
+    user = await service.sign_in_with_google(_identity())
+
+    assert user.id == winner.id
+    assert users.rows["ada@example.com"].google_sub == "g-123"
+    assert commit.calls == 1
+
+
+def test_pkce_challenge_matches_the_rfc_7636_test_vector() -> None:
+    verifier = "dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk"
+
+    assert pkce_challenge(verifier) == "E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM"

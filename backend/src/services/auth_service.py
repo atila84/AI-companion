@@ -1,6 +1,6 @@
-"""Account registration (S1.2.1).
+"""Account creation: email + password (S1.2.1) and Google sign-in (S1.2.2).
 
-Login, logout and token refresh arrive with S1.2.3, which owns session design.
+Issuing sessions (login, logout, refresh) arrives with S1.2.3, which owns session design.
 """
 
 import asyncio
@@ -8,11 +8,20 @@ from collections.abc import Awaitable, Callable
 
 from src.models.auth import RegisterRequest, UserPublic
 from src.repositories.user_repository import DuplicateEmailError, UserRepository
+from src.services.google_identity import GoogleIdentity
 from src.services.password_hasher import PasswordHasher
 
 
 class EmailAlreadyRegisteredError(Exception):
     """Raised when registering an email that already has an account."""
+
+
+class UnverifiedGoogleEmailError(Exception):
+    """Raised when Google has not verified the email on the signing-in account.
+
+    Linking on an unverified email would let anyone claim an address they do
+    not own, so such identities are refused outright.
+    """
 
 
 def normalize_email(email: str) -> str:
@@ -80,6 +89,50 @@ class AuthService:
         except DuplicateEmailError as exc:
             # Lost a race with a concurrent registration of the same email.
             raise EmailAlreadyRegisteredError(email) from exc
+
+        await self._commit()
+        return UserPublic.model_validate(record, from_attributes=True)
+
+    async def sign_in_with_google(self, identity: GoogleIdentity) -> UserPublic:
+        """Find, link or create the account for a Google identity.
+
+        In order:
+
+        1. A user already linked to this Google `sub` is returned as is.
+        2. A user with the same (Google-verified) email gets the identity
+           linked, and their password cleared. See
+           `UserRepository.link_google_account` for why.
+        3. Otherwise a new password-less account is created.
+
+        Args:
+            identity: Claims from Google.
+
+        Returns:
+            The user, without any credential data.
+
+        Raises:
+            UnverifiedGoogleEmailError: Google has not verified the email.
+        """
+        if not identity.email_verified:
+            raise UnverifiedGoogleEmailError(identity.email)
+        email = normalize_email(identity.email)
+
+        existing = await self._users.get_by_google_sub(identity.sub)
+        if existing is not None:
+            return UserPublic.model_validate(existing, from_attributes=True)
+
+        by_email = await self._users.get_by_email(email)
+        if by_email is None:
+            try:
+                record = await self._users.create(email=email, google_sub=identity.sub)
+            except DuplicateEmailError:
+                # Lost a race with a concurrent signup for this email: link to it instead.
+                by_email = await self._users.get_by_email(email)
+                if by_email is None:  # pragma: no cover - the row cannot vanish mid-transaction
+                    raise
+                record = await self._users.link_google_account(by_email.id, identity.sub)
+        else:
+            record = await self._users.link_google_account(by_email.id, identity.sub)
 
         await self._commit()
         return UserPublic.model_validate(record, from_attributes=True)

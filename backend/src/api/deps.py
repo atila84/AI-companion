@@ -9,13 +9,14 @@ without touching the route or service code.
 from collections.abc import Awaitable, Callable
 from functools import lru_cache
 
-from fastapi import Depends, Request
+from fastapi import Depends, HTTPException, Request, status
 
 from src.api.rate_limit import RateLimiter
 from src.config import Settings, get_settings
 from src.repositories.session_deps import get_commit, get_user_repository
 from src.repositories.user_repository import UserRepository
 from src.services.auth_service import AuthService
+from src.services.google_identity import GoogleOAuthClient, HttpGoogleOAuthClient
 from src.services.password_hasher import Argon2PasswordHasher, PasswordHasher
 from src.services.chat_service import ChatService
 from src.services.image_router import ImageProviderResolver
@@ -94,3 +95,15 @@ def get_auth_service(
 ) -> AuthService:
     """Return an `AuthService` wired to this request's session."""
     return AuthService(users, hasher, commit)
+
+
+def get_google_client(settings: Settings = Depends(get_settings)) -> GoogleOAuthClient:
+    """Return the Google OAuth client, or 503 if Google sign-in is not configured."""
+    if not settings.google_client_id or settings.google_client_secret is None:
+        raise HTTPException(
+            status.HTTP_503_SERVICE_UNAVAILABLE,
+            "Google sign-in is not configured (set GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET)",
+        )
+    return HttpGoogleOAuthClient(
+        settings.google_client_id, settings.google_client_secret, settings.google_redirect_uri
+    )

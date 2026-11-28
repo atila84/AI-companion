@@ -10,7 +10,7 @@ from functools import lru_cache
 from pathlib import Path
 from typing import Literal
 
-from pydantic import BaseModel, Field, field_validator
+from pydantic import BaseModel, Field, SecretStr, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 from src.services.image_providers.registry import ImageProviderId
@@ -331,6 +331,14 @@ class Settings(BaseSettings):
             endpoint per window. Low by default: these are credential-stuffing
             targets.
         auth_rate_limit_window_seconds: Length of the auth rate-limit window.
+        google_client_id: OAuth client id from Google Cloud Console. With
+            `google_client_secret`, enables Google sign-in; unset (the default)
+            makes the Google routes return 503 rather than fail obscurely.
+        google_client_secret: OAuth client secret.
+        google_redirect_uri: Callback URL registered with Google; must match
+            exactly.
+        auth_cookie_secure: Set the `Secure` flag on auth cookies. Leave
+            `False` for local http, and set `True` in any deployed environment.
         cors_allow_origins: Origins allowed to call this API from a browser.
             Defaults to the local Vite dev server.
     """
@@ -363,6 +371,11 @@ class Settings(BaseSettings):
 
     auth_rate_limit_max_requests: int = Field(default=5, gt=0)
     auth_rate_limit_window_seconds: int = Field(default=60, gt=0)
+
+    google_client_id: str | None = None
+    google_client_secret: SecretStr | None = None
+    google_redirect_uri: str = "http://localhost:8000/api/auth/google/callback"
+    auth_cookie_secure: bool = False
 
     cors_allow_origins: list[str] = ["http://localhost:5173"]
 
