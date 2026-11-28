@@ -63,7 +63,7 @@ billing, age verification.
 | id | Story | Status |
 |---|---|---|
 | S1.2.1 | As a visitor, I can register with email + password, so I have an account | `DONE` |
-| S1.2.2 | As a user, I can sign in with Google, so I skip password creation | `TODO` |
+| S1.2.2 | As a user, I can sign in with Google, so I skip password creation | `DONE` |
 | S1.2.3 | As a user, my session persists across browser restarts | `TODO` |
 
 **S1.2.1 tasks**
