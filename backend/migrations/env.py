@@ -16,6 +16,7 @@ from sqlalchemy.engine import Connection
 
 from src.config import get_settings
 from src.db import Base, build_engine
+from src.repositories import orm  # noqa: F401  (registers tables on Base.metadata)
 
 config = context.config
 

@@ -1,0 +1,25 @@
+"""FastAPI dependencies that hand repositories and a commit hook to the API layer.
+
+They live here, not in `api/deps.py`, because they must name `AsyncSession` and
+`api/` may not import SQLAlchemy (`tests/unit/test_layering.py`). FastAPI caches
+`get_session` per request, so every dependency below shares one session and
+therefore one transaction.
+"""
+
+from collections.abc import Awaitable, Callable
+
+from fastapi import Depends
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from src.db import get_session
+from src.repositories.user_repository import UserRepository
+
+
+async def get_user_repository(session: AsyncSession = Depends(get_session)) -> UserRepository:
+    """Return a `UserRepository` bound to this request's session."""
+    return UserRepository(session)
+
+
+async def get_commit(session: AsyncSession = Depends(get_session)) -> Callable[[], Awaitable[None]]:
+    """Return a callable that commits this request's transaction."""
+    return session.commit

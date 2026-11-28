@@ -6,9 +6,17 @@ fake `ProviderResolver` via `app.dependency_overrides[get_provider_resolver]`
 without touching the route or service code.
 """
 
-from fastapi import Depends
+from collections.abc import Awaitable, Callable
+from functools import lru_cache
 
+from fastapi import Depends, Request
+
+from src.api.rate_limit import RateLimiter
 from src.config import Settings, get_settings
+from src.repositories.session_deps import get_commit, get_user_repository
+from src.repositories.user_repository import UserRepository
+from src.services.auth_service import AuthService
+from src.services.password_hasher import Argon2PasswordHasher, PasswordHasher
 from src.services.chat_service import ChatService
 from src.services.image_router import ImageProviderResolver
 from src.services.provider_router import ProviderResolver
@@ -60,3 +68,29 @@ def get_chat_service(
     return ChatService(
         resolver, safety_guard, image_resolver, image_content_guard, video_resolver, video_content_guard
     )
+
+
+@lru_cache
+def _auth_rate_limiter(max_requests: int, window_seconds: int) -> RateLimiter:
+    """Return the process-wide limiter for these bounds (state must persist across requests)."""
+    return RateLimiter(max_requests, window_seconds)
+
+
+async def get_auth_rate_limiter(request: Request, settings: Settings = Depends(get_settings)) -> None:
+    """Apply the auth-endpoint rate limit, raising 429 when exceeded."""
+    await _auth_rate_limiter(settings.auth_rate_limit_max_requests, settings.auth_rate_limit_window_seconds)(request)
+
+
+@lru_cache
+def get_password_hasher() -> PasswordHasher:
+    """Return the process-wide password hasher."""
+    return Argon2PasswordHasher()
+
+
+def get_auth_service(
+    users: UserRepository = Depends(get_user_repository),
+    hasher: PasswordHasher = Depends(get_password_hasher),
+    commit: Callable[[], Awaitable[None]] = Depends(get_commit),
+) -> AuthService:
+    """Return an `AuthService` wired to this request's session."""
+    return AuthService(users, hasher, commit)

@@ -327,6 +327,10 @@ class Settings(BaseSettings):
             under load, closed again when returned.
         database_pool_timeout_seconds: How long to wait for a free connection
             before raising, rather than hanging the request indefinitely.
+        auth_rate_limit_max_requests: Requests one client may make to an auth
+            endpoint per window. Low by default: these are credential-stuffing
+            targets.
+        auth_rate_limit_window_seconds: Length of the auth rate-limit window.
         cors_allow_origins: Origins allowed to call this API from a browser.
             Defaults to the local Vite dev server.
     """
@@ -356,6 +360,9 @@ class Settings(BaseSettings):
     database_pool_size: int = Field(default=5, gt=0)
     database_max_overflow: int = Field(default=10, ge=0)
     database_pool_timeout_seconds: int = Field(default=30, gt=0)
+
+    auth_rate_limit_max_requests: int = Field(default=5, gt=0)
+    auth_rate_limit_window_seconds: int = Field(default=60, gt=0)
 
     cors_allow_origins: list[str] = ["http://localhost:5173"]
 

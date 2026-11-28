@@ -71,7 +71,8 @@ billing, age verification.
 - `POST /api/auth/{register,login,logout,refresh}`
 - Rate limit auth endpoints (credential stuffing is the obvious attack)
 - **AC**: passwords never logged; password hash never leaves the repository layer
-- **AC**: registration rejects duplicate email without revealing account existence
+- **AC**: registration rejects a duplicate email with `409` (decided 2026-11-28: a clear error over
+  hiding account existence; mitigated by the auth rate limit — revisit when email verification lands)
 
 **S1.2.3 tasks**
 - Refresh-token rotation, httpOnly cookies, CSRF protection

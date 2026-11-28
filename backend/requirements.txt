@@ -9,3 +9,5 @@ python-dotenv
 sqlalchemy[asyncio]
 asyncpg
 alembic
+argon2-cffi
+email-validator

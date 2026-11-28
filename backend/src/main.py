@@ -4,10 +4,14 @@ import sys
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 
-from fastapi import FastAPI
+from fastapi import FastAPI, Request
+from fastapi.encoders import jsonable_encoder
+from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
 from pydantic import ValidationError
 
+from src.api.routes.auth import router as auth_router
 from src.api.routes.chat import router as chat_router
 from src.api.routes.health import router as health_router
 from src.api.routes.models import router as models_router
@@ -33,6 +37,24 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     await dispose_engine()
 
 
+async def redacted_validation_handler(request: Request, exc: RequestValidationError) -> JSONResponse:
+    """Return 422 details without echoing the submitted values.
+
+    FastAPI's default response includes each failing field's `input`, which for
+    a rejected password reflects the password back to the client (and into any
+    proxy or access log that records bodies). Locations and messages are kept.
+
+    Args:
+        request: The failing request.
+        exc: The validation error.
+
+    Returns:
+        A 422 response with `input` and `ctx` removed from every error.
+    """
+    errors = [{k: v for k, v in err.items() if k not in {"input", "ctx"}} for err in exc.errors()]
+    return JSONResponse(status_code=422, content={"detail": jsonable_encoder(errors)})
+
+
 def create_app() -> FastAPI:
     """Build and configure the FastAPI application.
 
@@ -56,6 +78,7 @@ def create_app() -> FastAPI:
         raise
 
     app = FastAPI(title="AI Companion API", lifespan=lifespan)
+    app.add_exception_handler(RequestValidationError, redacted_validation_handler)
     app.add_middleware(
         CORSMiddleware,
         allow_origins=settings.cors_allow_origins,
@@ -63,6 +86,7 @@ def create_app() -> FastAPI:
         allow_headers=["*"],
     )
     app.include_router(health_router)
+    app.include_router(auth_router)
     app.include_router(chat_router)
     app.include_router(models_router)
     return app
