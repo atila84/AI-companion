@@ -8,7 +8,7 @@ AI Companion: a multi-mode companion app (companionship/emotional-support, rolep
 The current code is a **walking-skeleton increment**, not the full product: one hardcoded persona, no
 database, no auth, no persisted conversation history. Full product design lives in `SPEC.md` (authoritative
 v1 spec — read this first for anything touching personas, memory, safety, or access control); `VISION.md`
-is the superseded rough draft kept for historical context only. `USAGE.md` has local setup/run/troubleshooting
+is the active business/product direction (market, pricing, compliance, unit economics). `USAGE.md` has local setup/run/troubleshooting
 instructions — don't duplicate them here, refer to that file.
 
 ## Before any task

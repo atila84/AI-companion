@@ -82,13 +82,8 @@ broken table or a renamed document fails CI rather than rotting quietly.
 
 ### Three constraints that are easy to break by accident
 
-- **The provider seam.** Nothing outside `backend/src/services/providers/` may know which
-  LLM backend serves a request. Uncensored model hosting is a supply risk; cheap vendor
-  swapping is the mitigation (`VISION.md` §7, §10).
-- **The un-overridable system prefix.** A persona's own text must never be able to talk its
-  way past the safety layer (`SPEC.md` §3, §5).
-- **Per-user cost.** Margin inverts at roughly 6× median usage (`VISION.md` §5). Anything
-  that generates should record a `usage_event`.
+The provider seam, the un-overridable persona prefix, and per-user cost tracking. They are
+described once, in [`CLAUDE.md`](CLAUDE.md) — read that before writing code.
 
 ## Layout
 
