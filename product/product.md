@@ -212,7 +212,7 @@ Postgres. All chat content encrypted at rest (`../SPEC.md` §7).
 | `personas` | user_id (null = starter), name, backstory, personality, tone, system_text | |
 | `chat_sessions` | companion_id, title, last_message_at | Multiple named sessions. Named `chat_sessions` so it is never confused with `auth_sessions` (login state) |
 | `messages` | session_id, role, content, media_url, media_type, token_count | Content encrypted |
-| `memory_facts` | companion_id, category, key, value, confidence, source_message_id, pinned, user_edited, superseded_by | The semantic tier |
+| `memory_facts` | companion_id, category, key, value, confidence, source_message_id, pinned, user_edited, superseded_by | The semantic tier. `key` and `value` are encrypted; matching happens in the application |
 | `session_summaries` | session_id, companion_id, summary, covers_from, covers_to | The episodic tier |
 | `usage_events` | user_id, kind (text/image/video), model_id, tokens_in, tokens_out, cost_cents | Powers metering + margin monitoring |
 | `subscriptions` | user_id, processor, processor_sub_id, tier, status, period_end | |
@@ -261,4 +261,10 @@ Each blocks the phase named.
    quotes; keep behind one interface.*
 3. **Payment processor** — 30–50% first-pass rejection; apply during Phase 1.
 4. **Extraction model** — which cheap model runs fact extraction, and its per-turn cost.
+   *Interim (S2.1.1, 2026-11-29):* defaults to the **same model that served the chat turn**, so no
+   new vendor sees the conversation and intimate text stays with the provider that already had it;
+   cost is one extra short call per turn (a few hundred tokens in, under 600 out). Override with
+   `MEMORY_EXTRACTION_MODEL_ID`. Still open: pick a cheap hosted default and measure real per-turn cost.
+   A local 8B model (Dolphin-Llama 3) recovered 3 of 5 facts from a test message, so quality, not just
+   price, should drive the choice.
 5. **Media quota design** — credits vs rate limits. Video is the expensive one.

@@ -15,6 +15,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from src.config import Settings, get_settings, split_keys
 from src.db import get_session
 from src.repositories.encryption import ContentCipher, FernetCipher
+from src.repositories.memory_repository import memory_scope
 from src.repositories.message_repository import MessageRepository
 from src.repositories.chat_session_repository import ChatSessionRepository
 from src.repositories.companion_repository import CompanionRepository, PersonaRepository

@@ -169,6 +169,28 @@ chunk**, so a reload never loses either. Saved mode needs a session and the CSRF
 - Known gaps: replies cut off by a client disconnect are not saved (the user's message is);
   `messages.token_count` is not filled until usage tracking lands.
 
+### Memory: fact extraction (semantic tier)
+
+After a saved turn's reply is stored, `ConversationService._learn_from` starts
+`services/memory_extraction.py::MemoryExtractor` as a **detached background task**
+(`utils/background.py::spawn_background`). The stream must finish whether extraction takes a second,
+a minute, or fails; every failure is swallowed and logged by exception *type only* (messages can
+contain user content). Rules that must hold:
+- **Never await extraction in the request path**, and never log user text.
+- It reaches the model through `ProviderResolver`, like chat, so the provider seam stays intact. It
+  runs under `EXTRACTOR_PERSONA` (companionship), never the companion's persona, or an intimate
+  roleplay prompt would make the model answer in character instead of JSON.
+- By default it uses **the model that served the chat** (no new vendor sees the conversation); override
+  with `MEMORY_EXTRACTION_MODEL_ID`. `MEMORY_EXTRACTION_ENABLED=false` turns it off (tests do).
+- Model output is untrusted: `models/memory.py::ExtractedFact` is strict (`extra="forbid"`, bounded,
+  whitespace collapsed so a value cannot forge a new line in a later system prompt), and each fact is
+  validated individually.
+- Facts belong to the **companion** (shared across its sessions), and `key`/`value` are encrypted by
+  `MemoryRepository`. Background work opens its own session (`memory_scope`); it cannot borrow the
+  request's.
+- Not yet: reconciliation of changed facts (S2.1.2), use of facts in prompts (S2.1.3). Today a
+  correction adds a second fact; only exact duplicates are skipped.
+
 ### Safety layer
 
 `services/safety/uncensored_guard.py::UncensoredSafetyGuard` is an independent check applied **only**

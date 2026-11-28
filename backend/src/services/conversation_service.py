@@ -7,7 +7,8 @@ message. This service loads the earlier history, saves the user's message
 (so a reload the instant a reply finishes already shows it).
 """
 
-from collections.abc import AsyncIterator, Awaitable, Callable
+from collections.abc import AsyncIterator, Awaitable, Callable, Coroutine
+from typing import Any
 from uuid import UUID
 
 from pydantic import BaseModel
@@ -26,7 +27,10 @@ from src.personas.base import PersonaConfig
 from src.repositories.chat_session_repository import ChatSessionRepository
 from src.repositories.message_repository import MessageRepository
 from src.services.chat_service import ChatService
+from src.models.chat_session import ChatSessionRecord
 from src.services.chat_session_service import ChatSessionNotFoundError
+from src.services.memory_extraction import MemoryExtractor
+from src.utils.background import spawn_background
 
 #: Mirrors `ChatMessage.content`'s cap, which history loaded for a model must satisfy.
 _MAX_CONTENT = 8000
@@ -40,6 +44,8 @@ class PreparedTurn(BaseModel):
     """A validated turn: the user's message is saved, and `request` carries full history."""
 
     session_id: UUID
+    companion_id: UUID
+    user_message_id: UUID
     request: ChatRequest
 
 
@@ -70,6 +76,8 @@ class ConversationService:
         chat: ChatService,
         commit: Callable[[], Awaitable[None]],
         history_limit: int,
+        memory: MemoryExtractor | None = None,
+        spawn: Callable[..., Any] = lambda coro, name: spawn_background(coro, name=name),
     ) -> None:
         """Initialize the service.
 
@@ -79,12 +87,17 @@ class ConversationService:
             chat: Generates the reply.
             commit: Commits the current transaction.
             history_limit: How many recent messages the model sees.
+            memory: Learns facts from finished exchanges; `None` disables it.
+            spawn: Starts a coroutine detached from the request. Injectable so
+                tests can run (or withhold) the background work deterministically.
         """
         self._sessions = sessions
         self._messages = messages
         self._chat = chat
         self._commit = commit
         self._history_limit = history_limit
+        self._memory = memory
+        self._spawn: Callable[[Coroutine[Any, Any, Any], str], Any] = spawn
 
     async def list_messages(self, user_id: UUID, session_id: UUID, *, limit: int = 100) -> list[MessagePublic]:
         """Return a session's newest `limit` messages, oldest first.
@@ -96,9 +109,11 @@ class ConversationService:
         records = await self._messages.list_recent(session_id, limit=limit)
         return [MessagePublic.model_validate(r, from_attributes=True) for r in records]
 
-    async def _require_owned(self, user_id: UUID, session_id: UUID) -> None:
-        if await self._sessions.get_for_user(session_id, user_id) is None:
+    async def _require_owned(self, user_id: UUID, session_id: UUID) -> ChatSessionRecord:
+        session = await self._sessions.get_for_user(session_id, user_id)
+        if session is None:
             raise ChatSessionNotFoundError(str(session_id))
+        return session
 
     async def prepare_turn(self, user_id: UUID, request: ChatRequest) -> PreparedTurn:
         """Validate a session turn, save the user's message, and assemble full history.
@@ -122,18 +137,43 @@ class ConversationService:
             raise InvalidTurnError("session_id is required")
         if len(request.messages) != 1 or request.messages[0].role != ChatRole.USER:
             raise InvalidTurnError("A saved session takes exactly one new user message; the server keeps the history")
-        await self._require_owned(user_id, session_id)
+        session = await self._require_owned(user_id, session_id)
 
         history = [
             m for m in map(_for_model, await self._messages.list_recent(session_id, limit=self._history_limit)) if m
         ]
         new_message = request.messages[0]
-        await self._messages.add(session_id=session_id, role="user", content=new_message.content)
+        saved = await self._messages.add(session_id=session_id, role="user", content=new_message.content)
         await self._commit()
 
         return PreparedTurn(
             session_id=session_id,
+            companion_id=session.companion_id,
+            user_message_id=saved.id,
             request=request.model_copy(update={"messages": [*history, new_message], "session_id": None}),
+        )
+
+    def _learn_from(self, turn: PreparedTurn, reply_text: str, persona: PersonaConfig | None) -> None:
+        """Start fact extraction for this exchange without waiting for it.
+
+        Detached on purpose: the stream must finish (and the client see `DONE`)
+        whether extraction takes a second, a minute or fails outright.
+        """
+        if self._memory is None:
+            return
+        user_text = turn.request.messages[-1].content
+        if not self._memory.worth_extracting(user_text, reply_text):
+            return
+        self._spawn(
+            self._memory.remember_exchange(
+                companion_id=turn.companion_id,
+                source_message_id=turn.user_message_id,
+                user_text=user_text,
+                assistant_text=reply_text,
+                chat_model_id=turn.request.model_id,
+                persona=persona or PersonaConfig(),
+            ),
+            "memory-extraction",
         )
 
     async def stream_turn(self, turn: PreparedTurn, persona: PersonaConfig | None) -> AsyncIterator[StreamChunk]:
@@ -169,5 +209,6 @@ class ConversationService:
                     media_type=media[1] if media else None,
                 )
                 await self._commit()
+                self._learn_from(turn, "".join(text), persona)
                 text, media = [], None  # saved: do not save twice
             yield chunk

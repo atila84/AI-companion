@@ -356,6 +356,16 @@ class Settings(BaseSettings):
         chat_history_limit: How many recent messages of a saved session are
             sent to the model as context. Bounds cost per turn until memory
             summarization (Epic 2) exists.
+        memory_extraction_enabled: Learn facts about the user from saved
+            conversations (S2.1.1). Turn off to stop sending exchanges to a
+            model for extraction.
+        memory_extraction_model_id: `ModelCatalogEntry.id` that extracts facts.
+            `None` (the default) uses the model that just served the chat turn,
+            so no new vendor sees the conversation and intimate text stays with
+            the provider that already had it. Set a cheaper model to cut the
+            per-turn cost (one extra short call; `product.md` §9 decision 4).
+        memory_extraction_timeout_seconds: Give up on one extraction after
+            this long. It runs in the background, so this bounds resources, not latency.
         cors_allow_origins: Origins allowed to call this API from a browser.
             Defaults to the local Vite dev server.
     """
@@ -398,6 +408,9 @@ class Settings(BaseSettings):
 
     message_encryption_keys: SecretStr
     chat_history_limit: int = Field(default=50, gt=0, le=200)
+    memory_extraction_enabled: bool = True
+    memory_extraction_model_id: str | None = None
+    memory_extraction_timeout_seconds: int = Field(default=30, gt=0)
 
     cors_allow_origins: list[str] = ["http://localhost:5173"]
 

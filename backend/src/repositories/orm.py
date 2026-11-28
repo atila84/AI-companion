@@ -155,3 +155,47 @@ class MessageRow(Base):
         ),
         Index("ix_messages_session_id_created_at", "session_id", "created_at"),
     )
+
+
+class MemoryFactRow(Base):
+    """The `memory_facts` table: what a companion knows about its user (the semantic tier).
+
+    `key` and `value` hold **ciphertext**: a fact such as "is recovering from a
+    breakup" is exactly the sensitive chat content SPEC.md §7 says to encrypt.
+    Matching against existing facts therefore happens in the application, which
+    is fine at this scale (hundreds of facts per companion).
+    """
+
+    __tablename__ = "memory_facts"
+
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    companion_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("companions.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    category: Mapped[str] = mapped_column(String(16), nullable=False)
+    key_ciphertext: Mapped[str] = mapped_column(Text, nullable=False)
+    value_ciphertext: Mapped[str] = mapped_column(Text, nullable=False)
+    confidence: Mapped[float] = mapped_column(nullable=False)
+    # SET NULL: deleting a conversation must not delete what the companion
+    # learned from it. Memory has its own reset (S2.3.4).
+    source_message_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("messages.id", ondelete="SET NULL"), nullable=True
+    )
+    pinned: Mapped[bool] = mapped_column(nullable=False, server_default="false")
+    user_edited: Mapped[bool] = mapped_column(nullable=False, server_default="false")
+    superseded_by: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("memory_facts.id", ondelete="SET NULL"), nullable=True
+    )
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=func.clock_timestamp()
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=func.clock_timestamp()
+    )
+
+    __table_args__ = (
+        CheckConstraint(
+            "category IN ('identity','preference','relationship','event','goal','other')", name="category_valid"
+        ),
+        CheckConstraint("confidence >= 0 AND confidence <= 1", name="confidence_range"),
+    )

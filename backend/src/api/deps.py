@@ -18,7 +18,10 @@ from src.api.cookies import ACCESS_COOKIE
 from src.models.auth import UserPublic
 from src.personas.base import PersonaConfig
 from src.repositories.chat_session_repository import ChatSessionRepository
+from src.repositories.memory_repository import memory_scope
 from src.repositories.message_repository import MessageRepository
+from src.repositories.session_deps import _cipher_for
+from src.config import split_keys
 from src.repositories.companion_repository import CompanionRepository, PersonaRepository
 from src.repositories.session_deps import (
     get_chat_session_repository,
@@ -35,6 +38,7 @@ from src.services.auth_service import AuthService
 from src.services.chat_session_service import ChatSessionService
 from src.services.companion_service import CompanionService
 from src.services.conversation_service import ConversationService
+from src.services.memory_extraction import MemoryExtractor
 from src.services.google_identity import GoogleOAuthClient, HttpGoogleOAuthClient
 from src.services.password_hasher import Argon2PasswordHasher, PasswordHasher
 from src.services.session_service import InvalidSessionError, SessionService
@@ -210,12 +214,33 @@ def get_chat_session_service(
     return ChatSessionService(sessions, companions, commit)
 
 
+def get_memory_extractor(
+    resolver: ProviderResolver = Depends(get_provider_resolver),
+    settings: Settings = Depends(get_settings),
+) -> MemoryExtractor | None:
+    """Return the fact extractor, or `None` when memory extraction is switched off.
+
+    It gets its own database sessions (`memory_scope`): it runs after the
+    request, when the request's session may already be closed.
+    """
+    if not settings.memory_extraction_enabled:
+        return None
+    cipher = _cipher_for(tuple(split_keys(settings.message_encryption_keys)))
+    return MemoryExtractor(
+        resolver,
+        memory_scope(cipher),
+        model_id=settings.memory_extraction_model_id,
+        timeout_seconds=settings.memory_extraction_timeout_seconds,
+    )
+
+
 def get_conversation_service(
     sessions: ChatSessionRepository = Depends(get_chat_session_repository),
     messages: MessageRepository = Depends(get_message_repository),
     chat: ChatService = Depends(get_chat_service),
     commit: Callable[[], Awaitable[None]] = Depends(get_commit),
     settings: Settings = Depends(get_settings),
+    memory: MemoryExtractor | None = Depends(get_memory_extractor),
 ) -> ConversationService:
     """Return a `ConversationService` wired to this request's session and history limit."""
-    return ConversationService(sessions, messages, chat, commit, settings.chat_history_limit)
+    return ConversationService(sessions, messages, chat, commit, settings.chat_history_limit, memory)
