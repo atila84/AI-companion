@@ -111,7 +111,7 @@ billing, age verification.
 | id | Story | Status |
 |---|---|---|
 | S2.1.1 | As a user, facts I mention are extracted and stored | `DONE` |
-| S2.1.2 | As a user, corrections update the stored fact rather than duplicating it | `TODO` |
+| S2.1.2 | As a user, corrections update the stored fact rather than duplicating it | `DONE` |
 | S2.1.3 | As a user, remembered facts shape later replies | `TODO` |
 
 **S2.1.1 tasks**
