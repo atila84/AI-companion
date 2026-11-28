@@ -28,6 +28,7 @@ Context for anyone reading the backlog cold. Verified against the tree.
 | E0.3 | Video generation — ComfyUI + OpenAI providers, intent detection, content guard | `DONE` |
 | E0.4 | Per-modality model pickers wired end-to-end | `DONE` |
 | E0.5 | Crisis keyword guard on uncensored providers (**placeholder — see S3.2**) | `DONE` |
+| E0.6 | Image follow-ups ("another one") repeat the last image request; the model is told the app makes images | `DONE` |
 
 **Not built**: database, auth, persistence, memory, personas beyond one hardcoded config,
 billing, age verification.

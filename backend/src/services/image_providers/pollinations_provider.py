@@ -6,6 +6,7 @@ rather than fetching and re-serving the bytes itself — the frontend `<img>`
 loads it straight from Pollinations.
 """
 
+import secrets
 from urllib.parse import quote
 
 from src.services.image_providers.base import ImageGenerationConfig, ImageGenerationProvider
@@ -27,4 +28,8 @@ class PollinationsProvider(ImageGenerationProvider):
             A fully-formed Pollinations.ai image URL.
         """
         encoded_prompt = quote(prompt)
-        return f"{POLLINATIONS_BASE_URL}/{encoded_prompt}?model={config.model}&nologo=true"
+        # Pollinations derives the image from the URL, so an identical prompt
+        # returns the identical (cached) picture. A random seed makes "another
+        # one" actually be another one.
+        seed = secrets.randbelow(2**31)
+        return f"{POLLINATIONS_BASE_URL}/{encoded_prompt}?model={config.model}&nologo=true&seed={seed}"

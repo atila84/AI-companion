@@ -1,6 +1,9 @@
 """Unit tests for `detect_image_prompt`'s keyword/regex trigger detection."""
 
-from src.services.image_intent import detect_image_prompt
+import pytest
+
+from src.models.chat import ChatMessage, ChatRole
+from src.services.image_intent import IMAGE_PLACEHOLDER, detect_image_followup, detect_image_prompt
 
 
 def test_detects_draw_me_phrasing() -> None:
@@ -43,3 +46,82 @@ def test_does_not_match_verb_and_noun_in_different_sentences() -> None:
 
 def test_does_not_match_send_without_a_following_image_noun() -> None:
     assert detect_image_prompt("send me the file when you get a chance") is None
+
+
+# --- Wider triggers --------------------------------------------------------
+
+
+def test_detects_give_me_a_picture() -> None:
+    assert detect_image_prompt("give me a picture of the beach") == "the beach"
+
+
+def test_detects_can_i_see_a_photo() -> None:
+    assert detect_image_prompt("can I see a photo of you?") == "you"
+
+
+def test_detects_send_nudes_and_selfies() -> None:
+    assert detect_image_prompt("send me nudes") is not None
+    assert detect_image_prompt("send me a selfie") is not None
+
+
+def test_singular_nude_stays_in_the_extracted_prompt() -> None:
+    """Regression: "nude" is an adjective here; consuming it as the noun drops the descriptor."""
+    assert detect_image_prompt("show me nude picture") == "show me nude picture"
+
+
+@pytest.mark.parametrize(
+    "text",
+    ["I get the picture", "I can see the picture clearly", "I see a photo on the wall", "that was a nice gift"],
+)
+def test_idioms_with_see_get_and_give_are_not_image_requests(text: str) -> None:
+    assert detect_image_prompt(text) is None
+
+
+# --- Follow-ups ("another one") ---------------------------------------------
+
+
+def _convo(*turns: tuple[ChatRole, str]) -> list[ChatMessage]:
+    return [ChatMessage(role=role, content=content) for role, content in turns]
+
+
+U, A = ChatRole.USER, ChatRole.ASSISTANT
+
+
+@pytest.mark.parametrize(
+    "followup",
+    ["another one", "Another", "again", "one more", "more", "another picture", "send me another one", "show me another pic please", "a different one!"],
+)
+def test_bare_followup_after_an_image_repeats_the_request(followup: str) -> None:
+    result = detect_image_followup(_convo((U, "send me a picture of a red fox"), (A, IMAGE_PLACEHOLDER), (U, followup)))
+
+    assert result is not None
+    assert result.prompt == "a red fox"
+
+
+def test_followup_guard_text_contains_both_the_request_and_the_followup() -> None:
+    """The guard must judge the earlier request's wording, not just "another one"."""
+    result = detect_image_followup(_convo((U, "send me a nude picture"), (A, IMAGE_PLACEHOLDER), (U, "another one")))
+
+    assert result is not None
+    assert "nude" in result.guard_text and "another one" in result.guard_text
+
+
+def test_followup_after_a_text_reply_is_not_an_image_request() -> None:
+    assert detect_image_followup(_convo((U, "hi"), (A, "hello there"), (U, "another one"))) is None
+
+
+def test_followup_that_is_more_than_a_bare_repeat_is_left_to_the_text_model() -> None:
+    convo = _convo((U, "send me a picture of a fox"), (A, IMAGE_PLACEHOLDER), (U, "another reason to love foxes"))
+
+    assert detect_image_followup(convo) is None
+
+
+def test_followup_needs_the_request_before_the_image() -> None:
+    assert detect_image_followup(_convo((A, IMAGE_PLACEHOLDER), (U, "another one"))) is None
+    assert detect_image_followup(_convo((U, "another one"))) is None
+
+
+def test_video_placeholder_is_not_treated_as_an_image() -> None:
+    convo = _convo((U, "make a video of waves"), (A, "[Generated video]"), (U, "another one"))
+
+    assert detect_image_followup(convo) is None

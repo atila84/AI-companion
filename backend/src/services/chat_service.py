@@ -4,7 +4,7 @@ from collections.abc import AsyncIterator
 
 from src.models.chat import ChatRequest, StreamChunk, StreamChunkType
 from src.personas.base import PersonaConfig
-from src.services.image_intent import detect_image_prompt
+from src.services.image_intent import detect_image_followup, detect_image_prompt
 from src.services.image_router import ImageProviderResolver
 from src.services.provider_router import ProviderResolver
 from src.services.providers.exceptions import ProviderError
@@ -106,9 +106,16 @@ class ChatService:
             return
 
         image_prompt = detect_image_prompt(latest_message) if latest_message else None
+        guard_text = latest_message
+        if image_prompt is None:
+            # "another one" right after an image: repeat that request. Without
+            # this the text model gets it and improvises "[Image not available]".
+            followup = detect_image_followup(request.messages)
+            if followup is not None:
+                image_prompt, guard_text = followup.prompt, followup.guard_text
         if image_prompt is not None:
             async for event in self._stream_image_response(
-                latest_message, image_prompt, is_uncensored, request.image_model_id
+                guard_text, image_prompt, is_uncensored, request.image_model_id
             ):
                 yield event
             return

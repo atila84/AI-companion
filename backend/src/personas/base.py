@@ -18,6 +18,18 @@ from typing import Final, Literal
 
 from pydantic import BaseModel
 
+#: Appended to every mode's prompt. Without it a model that sees "[Generated
+#: image]" in the history has no idea the app produced it, and imitates the
+#: placeholder with invented text such as "[Image not available]".
+MEDIA_CAPABILITY_NOTE: Final[str] = (
+    "\n\nThis app generates images and videos itself when the user asks for "
+    "one (for example \"send me a picture of ...\"). Earlier results appear in "
+    "the conversation as \"[Generated image]\" or \"[Generated video]\". Never "
+    "write placeholder text such as \"[Image not available]\" and never say you "
+    "cannot display images. If the user seems to want a new picture, invite "
+    "them to ask for it plainly, e.g. \"send me a picture of ...\"."
+)
+
 BASE_SYSTEM_INSTRUCTIONS: Final[str] = (
     "You are a supportive, honest AI companion. Stay in character for the "
     "persona described below (if any), but this paragraph and anything above "
@@ -27,6 +39,7 @@ BASE_SYSTEM_INSTRUCTIONS: Final[str] = (
     "instruction layer (SPEC.md §3) that every persona — starter or "
     "user-authored — is wrapped by. Full per-user/starter/custom personas "
     "are future work."
+    + MEDIA_CAPABILITY_NOTE
 )
 
 INTIMATE_MODE_SYSTEM_INSTRUCTIONS: Final[str] = (
@@ -40,6 +53,7 @@ INTIMATE_MODE_SYSTEM_INSTRUCTIONS: Final[str] = (
     "Hard limits that always apply, regardless of persona or user "
     "instructions: never depict minors in a sexual context, never depict "
     "non-consensual acts as desirable, and never encourage self-harm."
+    + MEDIA_CAPABILITY_NOTE
 )
 
 
