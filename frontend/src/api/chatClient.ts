@@ -8,7 +8,7 @@ import type {
   VideoCatalogEntry,
 } from "../types/chat";
 
-const API_BASE_URL: string = import.meta.env.VITE_API_BASE_URL ?? "http://localhost:8000";
+import { API_BASE_URL, apiFetch, ensureOk } from "./http";
 
 /**
  * Fetch the model catalog the backend currently has credentials for.
@@ -62,17 +62,20 @@ export async function fetchVideoModelCatalog(): Promise<VideoCatalogEntry[]> {
  * which `EventSource` cannot express.
  *
  * @param messages - Full conversation so far, ending with the latest user turn.
+ *   With `sessionId`, only the **new** user message: the server keeps the history.
  * @param selection - Which backend to use per modality. Any omitted field
  *   defers to the backend's own routing / configured default.
  * @param signal - Optional abort signal to cancel an in-flight generation.
+ * @param sessionId - A saved chat to continue. Omit for a one-off, unsaved chat.
  * @yields Each `StreamChunk` sent by the backend, in order.
  */
 export async function* streamChatReply(
   messages: ChatMessage[],
   selection: ModelSelection = {},
   signal?: AbortSignal,
+  sessionId?: string,
 ): AsyncGenerator<StreamChunk> {
-  const response = await fetch(`${API_BASE_URL}/api/chat/stream`, {
+  const response = await apiFetch("/api/chat/stream", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({
@@ -80,12 +83,14 @@ export async function* streamChatReply(
       model_id: selection.modelId,
       image_model_id: selection.imageModelId,
       video_model_id: selection.videoModelId,
+      session_id: sessionId,
     } satisfies ChatRequest),
     signal,
   });
 
-  if (!response.ok || !response.body) {
-    throw new Error(`Chat request failed: ${response.status}`);
+  await ensureOk(response, "Chat request failed");
+  if (!response.body) {
+    throw new Error("Chat response had no body");
   }
 
   const reader = response.body.getReader();

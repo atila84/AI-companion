@@ -84,6 +84,10 @@ def create_app() -> FastAPI:
     app.add_middleware(
         CORSMiddleware,
         allow_origins=settings.cors_allow_origins,
+        # Cookies carry the login session. The browser only sends them
+        # cross-origin if this is true, and it refuses `true` together with a
+        # wildcard origin, so `cors_allow_origins` must stay an explicit list.
+        allow_credentials=True,
         allow_methods=["*"],
         allow_headers=["*"],
     )

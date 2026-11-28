@@ -161,6 +161,11 @@ chunk**, so a reload never loses either. Saved mode needs a session and the CSRF
   URLs are encrypted too because image URLs embed the user's prompt. `MESSAGE_ENCRYPTION_KEYS` is
   required and validated at startup. **Losing it makes stored chats unreadable.** To rotate, put
   the new key first and keep the old ones; nothing re-encrypts old rows yet.
+- **Frontend** (`frontend/src/api/http.ts`): every backend call goes through `apiFetch`, which sends
+  cookies, adds `X-CSRF-Token`, and on a 401 refreshes the session **once, shared across callers**.
+  That single-flight is load-bearing: the backend treats a refresh token presented twice as theft and
+  ends the session, so two concurrent 401s must not each call `/refresh`. CORS therefore needs
+  `allow_credentials=True` and an explicit `cors_allow_origins` list (never `*`).
 - Known gaps: replies cut off by a client disconnect are not saved (the user's message is);
   `messages.token_count` is not filled until usage tracking lands.
 

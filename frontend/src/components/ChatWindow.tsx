@@ -5,12 +5,36 @@ import {
   fetchVideoModelCatalog,
   streamChatReply,
 } from "../api/chatClient";
-import { ChatRole, StreamChunkType, type CatalogEntry, type ChatMessage } from "../types/chat";
+import { listMessages } from "../api/sessionClient";
+import {
+  ChatRole,
+  StreamChunkType,
+  type CatalogEntry,
+  type ChatMessage,
+  type StoredMessage,
+} from "../types/chat";
 import { CatalogPicker } from "./CatalogPicker";
 import { MessageInput } from "./MessageInput";
 import { MessageList } from "./MessageList";
 
-export function ChatWindow(): React.JSX.Element {
+interface ChatWindowProps {
+  /** A saved chat to show and continue. `null` is an unsaved, one-off chat. */
+  sessionId: string | null;
+  /** Called after a saved turn finishes, so the chat list can re-sort by recency. */
+  onTurnComplete?: () => void;
+}
+
+/** Turn a saved message back into what the message list renders, media included. */
+function toChatMessage(stored: StoredMessage): ChatMessage {
+  return {
+    role: stored.role,
+    content: stored.content,
+    imageUrl: stored.media_type === "image" ? (stored.media_url ?? undefined) : undefined,
+    videoUrl: stored.media_type === "video" ? (stored.media_url ?? undefined) : undefined,
+  };
+}
+
+export function ChatWindow({ sessionId, onTurnComplete }: ChatWindowProps): React.JSX.Element {
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [isStreaming, setIsStreaming] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -37,6 +61,28 @@ export function ChatWindow(): React.JSX.Element {
       .catch(() => setVideoModels([]));
   }, []);
 
+  // Load the saved conversation whenever the selected chat changes. `cancelled`
+  // drops a slow response for a chat the user has already switched away from.
+  useEffect(() => {
+    setError(null);
+    if (sessionId === null) {
+      setMessages([]);
+      return;
+    }
+    let cancelled = false;
+    setMessages([]);
+    listMessages(sessionId)
+      .then((stored) => {
+        if (!cancelled) setMessages(stored.map(toChatMessage));
+      })
+      .catch((err: unknown) => {
+        if (!cancelled) setError(err instanceof Error ? err.message : "Could not load this chat.");
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [sessionId]);
+
   const handleSend = async (text: string): Promise<void> => {
     const conversation: ChatMessage[] = [...messages, { role: ChatRole.User, content: text }];
     setMessages([...conversation, { role: ChatRole.Assistant, content: "" }]);
@@ -53,7 +99,10 @@ export function ChatWindow(): React.JSX.Element {
         content: content || (imageUrl ? "[Generated image]" : videoUrl ? "[Generated video]" : content),
       }));
       const selection = { modelId, imageModelId, videoModelId };
-      for await (const chunk of streamChatReply(wireConversation, selection)) {
+      // A saved chat sends only the new message (the server keeps the history);
+      // an unsaved one resends everything, as before.
+      const outgoing = sessionId === null ? wireConversation : wireConversation.slice(-1);
+      for await (const chunk of streamChatReply(outgoing, selection, undefined, sessionId ?? undefined)) {
         if (chunk.type === StreamChunkType.Token && chunk.content) {
           setMessages((prev) => {
             const next = [...prev];
@@ -83,6 +132,7 @@ export function ChatWindow(): React.JSX.Element {
       setError(err instanceof Error ? err.message : "Something went wrong.");
     } finally {
       setIsStreaming(false);
+      if (sessionId !== null) onTurnComplete?.();
       // A turn that produced zero tokens and no image/video (a provider error or
       // a safety-guard block) leaves a dead empty bubble — drop it so it
       // doesn't fail the non-empty-content check on a future send.

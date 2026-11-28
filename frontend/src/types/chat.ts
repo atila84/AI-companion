@@ -20,6 +20,8 @@ export interface ChatRequest {
   model_id?: string;
   image_model_id?: string;
   video_model_id?: string;
+  /** A saved chat to continue; when set, `messages` holds only the new user message. */
+  session_id?: string;
 }
 
 export enum StreamChunkType {
@@ -58,4 +60,31 @@ export interface ModelSelection {
   modelId?: string;
   imageModelId?: string;
   videoModelId?: string;
+}
+
+/** The signed-in user. Mirrors backend `UserPublic`: no credentials of any kind. */
+export interface User {
+  id: string;
+  email: string;
+  tier: string;
+  created_at: string;
+}
+
+/** A named chat thread. Mirrors backend `ChatSessionPublic`. */
+export interface ChatSession {
+  id: string;
+  companion_id: string;
+  title: string;
+  last_message_at: string;
+  created_at: string;
+}
+
+/** A saved message as the backend returns it. Mirrors backend `MessagePublic`. */
+export interface StoredMessage {
+  id: string;
+  role: ChatRole;
+  content: string;
+  media_url: string | null;
+  media_type: "image" | "video" | null;
+  created_at: string;
 }

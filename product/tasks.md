@@ -85,7 +85,7 @@ billing, age verification.
 |---|---|---|
 | S1.3.1 | As a user, my companion exists as a record, not a hardcoded config | `DONE` |
 | S1.3.2 | As a user, I have multiple named chat sessions with one companion | `DONE` |
-| S1.3.3 | As a user, my messages are saved and reload when I return | `TODO` |
+| S1.3.3 | As a user, my messages are saved and reload when I return | `WIP` |
 
 **S1.3.1 tasks**
 - `companions`, `personas` tables; migrate the hardcoded `PersonaConfig` to a seeded starter

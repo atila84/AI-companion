@@ -10,7 +10,7 @@ body {
 }
 
 .app {
-  max-width: 720px;
+  max-width: 1000px;
   margin: 0 auto;
   height: 100vh;
   display: flex;
@@ -150,4 +150,165 @@ body {
 .message-input button:disabled {
   background: #9ca3af;
   cursor: not-allowed;
+}
+
+/* --- Sign-in and saved chats (S1.3.3) ------------------------------------ */
+
+.auth-form {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+  max-width: 340px;
+  margin: 2rem auto;
+  padding: 1.5rem;
+  background: white;
+  border: 1px solid #e0e0e0;
+  border-radius: 12px;
+}
+
+.auth-form h2 {
+  margin: 0;
+  font-size: 1.1rem;
+}
+
+.auth-form label {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+  font-size: 0.85rem;
+}
+
+.auth-form input {
+  padding: 0.5rem;
+  border: 1px solid #ccc;
+  border-radius: 6px;
+  font: inherit;
+}
+
+.auth-hint {
+  margin: 0;
+  font-size: 0.8rem;
+  color: #666;
+}
+
+.link-button {
+  background: none;
+  border: none;
+  padding: 0;
+  color: #3a5bd9;
+  font: inherit;
+  font-size: 0.85rem;
+  cursor: pointer;
+  text-align: left;
+}
+
+.link-button:hover {
+  text-decoration: underline;
+}
+
+.workspace {
+  flex: 1;
+  display: flex;
+  gap: 1rem;
+  min-height: 0;
+}
+
+.workspace-main {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+}
+
+.sidebar {
+  width: 220px;
+  flex-shrink: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  min-height: 0;
+  padding: 0.75rem;
+  background: white;
+  border: 1px solid #e0e0e0;
+  border-radius: 12px;
+}
+
+.sidebar-new {
+  padding: 0.5rem;
+  font: inherit;
+  cursor: pointer;
+}
+
+.session-list {
+  flex: 1;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  overflow-y: auto;
+}
+
+.session {
+  display: flex;
+  align-items: center;
+  border-radius: 6px;
+}
+
+.session--active {
+  background: #eef1fb;
+}
+
+.session-title {
+  flex: 1;
+  min-width: 0;
+  padding: 0.4rem 0.5rem;
+  background: none;
+  border: none;
+  font: inherit;
+  font-size: 0.85rem;
+  text-align: left;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  cursor: pointer;
+}
+
+.session input {
+  flex: 1;
+  min-width: 0;
+  padding: 0.35rem 0.5rem;
+  font: inherit;
+  font-size: 0.85rem;
+}
+
+.session-delete {
+  background: none;
+  border: none;
+  color: #999;
+  font-size: 1.1rem;
+  cursor: pointer;
+  visibility: hidden;
+}
+
+.session:hover .session-delete {
+  visibility: visible;
+}
+
+.session-delete:hover {
+  color: #c0392b;
+}
+
+.sidebar-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  font-size: 0.75rem;
+  color: #666;
+}
+
+.sidebar-email {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }

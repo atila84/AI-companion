@@ -1,13 +1,146 @@
+import { useCallback, useEffect, useState } from "react";
+import { getCurrentUser, logout } from "./api/authClient";
+import { createSession, deleteSession, listSessions, renameSession } from "./api/sessionClient";
+import { AuthForm } from "./components/AuthForm";
 import { ChatWindow } from "./components/ChatWindow";
+import { SessionSidebar } from "./components/SessionSidebar";
+import type { ChatSession, User } from "./types/chat";
+
+type AuthState = { status: "loading" } | { status: "anonymous" } | { status: "signedIn"; user: User } | { status: "guest" };
 
 export function App(): React.JSX.Element {
+  const [auth, setAuth] = useState<AuthState>({ status: "loading" });
+  const [sessions, setSessions] = useState<ChatSession[]>([]);
+  const [activeId, setActiveId] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+
+  // On load, find out whether the browser still holds a valid session.
+  useEffect(() => {
+    getCurrentUser()
+      .then((user) => setAuth(user ? { status: "signedIn", user } : { status: "anonymous" }))
+      .catch(() => setAuth({ status: "anonymous" }));
+  }, []);
+
+  const refreshSessions = useCallback(async (): Promise<ChatSession[]> => {
+    const list = await listSessions();
+    setSessions(list);
+    return list;
+  }, []);
+
+  // Once signed in: load the chats, and make sure there is one to type into.
+  useEffect(() => {
+    if (auth.status !== "signedIn") return;
+    let cancelled = false;
+    (async () => {
+      try {
+        let list = await refreshSessions();
+        if (list.length === 0) {
+          await createSession();
+          list = await refreshSessions();
+        }
+        if (!cancelled) setActiveId((current) => current ?? list[0]?.id ?? null);
+      } catch (err) {
+        if (!cancelled) setError(err instanceof Error ? err.message : "Could not load your chats.");
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [auth.status, refreshSessions]);
+
+  const run = async (action: () => Promise<void>): Promise<void> => {
+    setError(null);
+    try {
+      await action();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Something went wrong.");
+    }
+  };
+
+  const handleNew = (): Promise<void> =>
+    run(async () => {
+      const created = await createSession();
+      await refreshSessions();
+      setActiveId(created.id);
+    });
+
+  const handleRename = (id: string, title: string): Promise<void> =>
+    run(async () => {
+      await renameSession(id, title);
+      await refreshSessions();
+    });
+
+  const handleDelete = (id: string): Promise<void> =>
+    run(async () => {
+      await deleteSession(id);
+      let list = await refreshSessions();
+      if (list.length === 0) {
+        await createSession();
+        list = await refreshSessions();
+      }
+      setActiveId((current) => (current === id ? (list[0]?.id ?? null) : current));
+    });
+
+  const handleSignOut = (): Promise<void> =>
+    run(async () => {
+      await logout();
+      setSessions([]);
+      setActiveId(null);
+      setAuth({ status: "anonymous" });
+    });
+
   return (
     <main className="app">
       <header className="app-header">
         <h1>AI Companion</h1>
         <p className="disclosure">You are chatting with an AI, not a person.</p>
       </header>
-      <ChatWindow />
+
+      {auth.status === "loading" && <p className="auth-hint">Loading…</p>}
+
+      {auth.status === "anonymous" && (
+        <AuthForm
+          onSignedIn={(user) => setAuth({ status: "signedIn", user })}
+          onContinueAnonymously={() => setAuth({ status: "guest" })}
+        />
+      )}
+
+      {auth.status === "guest" && (
+        <>
+          <p className="auth-hint">
+            Chatting without an account: nothing is saved.{" "}
+            <button className="link-button" onClick={() => setAuth({ status: "anonymous" })}>
+              Sign in to keep your chats
+            </button>
+          </p>
+          <ChatWindow sessionId={null} />
+        </>
+      )}
+
+      {auth.status === "signedIn" && (
+        <div className="workspace">
+          <SessionSidebar
+            sessions={sessions}
+            activeId={activeId}
+            email={auth.user.email}
+            onSelect={setActiveId}
+            onNew={handleNew}
+            onRename={handleRename}
+            onDelete={handleDelete}
+            onSignOut={handleSignOut}
+          />
+          <div className="workspace-main">
+            {error && <div className="chat-error">{error}</div>}
+            {activeId !== null && (
+              <ChatWindow
+                key={activeId}
+                sessionId={activeId}
+                onTurnComplete={() => void refreshSessions().catch(() => undefined)}
+              />
+            )}
+          </div>
+        </div>
+      )}
     </main>
   );
 }

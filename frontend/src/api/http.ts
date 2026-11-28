@@ -1,0 +1,97 @@
+/**
+ * Shared fetch for the backend: sends the login cookies, adds the CSRF header
+ * on state-changing requests, and transparently refreshes an expired session.
+ */
+
+export const API_BASE_URL: string = import.meta.env.VITE_API_BASE_URL ?? "http://localhost:8000";
+
+/** An HTTP error from the backend, carrying its status so callers can branch on it. */
+export class ApiError extends Error {
+  readonly status: number;
+
+  constructor(status: number, message: string) {
+    super(message);
+    this.name = "ApiError";
+    this.status = status;
+  }
+}
+
+const CSRF_COOKIE = "csrf_token";
+const CSRF_HEADER = "X-CSRF-Token";
+const SAFE_METHODS = new Set(["GET", "HEAD", "OPTIONS"]);
+
+/** Paths where a 401 means "wrong credentials" or "already signed out", never "refresh and retry". */
+const NO_REFRESH_PATHS = ["/api/auth/login", "/api/auth/register", "/api/auth/refresh", "/api/auth/logout"];
+
+function readCookie(name: string): string | undefined {
+  const match = document.cookie.split("; ").find((entry) => entry.startsWith(`${name}=`));
+  return match ? decodeURIComponent(match.slice(name.length + 1)) : undefined;
+}
+
+function withCsrf(init: RequestInit): RequestInit {
+  const method = (init.method ?? "GET").toUpperCase();
+  if (SAFE_METHODS.has(method)) return init;
+  const token = readCookie(CSRF_COOKIE);
+  if (!token) return init;
+  const headers = new Headers(init.headers);
+  headers.set(CSRF_HEADER, token);
+  return { ...init, headers };
+}
+
+/**
+ * At most one refresh runs at a time.
+ *
+ * Not an optimisation: the backend treats a refresh token being presented twice
+ * as theft and ends the session. Two requests that both see a 401 must share a
+ * single refresh call, or a page that fires several requests at once would sign
+ * the user out.
+ */
+let refreshInFlight: Promise<boolean> | null = null;
+
+/** Ask the backend for a new token pair. Resolves `true` if the session was renewed. */
+export function refreshSession(): Promise<boolean> {
+  refreshInFlight ??= (async () => {
+    try {
+      const response = await fetch(
+        `${API_BASE_URL}/api/auth/refresh`,
+        withCsrf({ method: "POST", credentials: "include" }),
+      );
+      return response.ok;
+    } catch {
+      return false;
+    } finally {
+      refreshInFlight = null;
+    }
+  })();
+  return refreshInFlight;
+}
+
+/**
+ * `fetch` against the backend with cookies, CSRF and one automatic session refresh.
+ *
+ * @param path - Path beginning with `/api/...`.
+ * @param init - Standard fetch options.
+ * @returns The response. A failed refresh returns the original 401; other
+ *   statuses are returned as-is for the caller to interpret.
+ */
+export async function apiFetch(path: string, init: RequestInit = {}): Promise<Response> {
+  const send = (): Promise<Response> =>
+    fetch(`${API_BASE_URL}${path}`, { ...withCsrf(init), credentials: "include" });
+
+  const response = await send();
+  if (response.status !== 401 || NO_REFRESH_PATHS.includes(path)) return response;
+  return (await refreshSession()) ? send() : response;
+}
+
+/** Throw an `ApiError` carrying the backend's `detail` message unless the response succeeded. */
+export async function ensureOk(response: Response, fallback: string): Promise<Response> {
+  if (response.ok) return response;
+  let message = `${fallback} (${response.status})`;
+  try {
+    const body = (await response.json()) as { detail?: unknown };
+    if (typeof body.detail === "string") message = body.detail;
+  } catch {
+    // Non-JSON error body: keep the generic message.
+  }
+  throw new ApiError(response.status, message);
+}
