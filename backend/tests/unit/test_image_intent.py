@@ -125,3 +125,45 @@ def test_video_placeholder_is_not_treated_as_an_image() -> None:
     convo = _convo((U, "make a video of waves"), (A, "[Generated video]"), (U, "another one"))
 
     assert detect_image_followup(convo) is None
+
+
+# --- Noun-led requests and descriptor retention ---------------------------------
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "a pic with when you suck my dick",
+        "a porno pic",
+        "another photo of her",
+        "now a pic of you in red",
+        "one more picture where we are on the beach",
+        "A picture.",
+    ],
+)
+def test_a_message_that_is_itself_the_request_counts(text: str) -> None:
+    assert detect_image_prompt(text) == text.strip()
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "a picture is worth a thousand words",
+        "the picture of the day was nice",
+        "I took a photo yesterday",
+        "that picture is lovely",
+        "a pic would be nice but I'm tired",
+    ],
+)
+def test_statements_that_merely_mention_a_picture_do_not_count(text: str) -> None:
+    assert detect_image_prompt(text) is None
+
+
+def test_descriptors_before_the_noun_are_kept_in_the_prompt() -> None:
+    """Regression: "show me a nude picture of a woman" used to send only "a woman"."""
+    assert detect_image_prompt("show me a nude picture of a woman in a garden") == "nude a woman in a garden"
+
+
+def test_filler_before_the_noun_is_dropped_but_content_words_stay() -> None:
+    assert detect_image_prompt("send me a picture of a cat") == "a cat"
+    assert detect_image_prompt("send me a cute fluffy photo of a cat") == "cute fluffy a cat"

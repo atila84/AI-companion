@@ -3,6 +3,7 @@
 from fastapi import APIRouter, Depends
 
 from src.config import ImageCatalogEntry, ModelCatalogEntry, Settings, VideoCatalogEntry, get_settings
+from src.services.ollama_inventory import filter_to_installed
 
 router = APIRouter(prefix="/api/models", tags=["models"])
 
@@ -11,8 +12,9 @@ router = APIRouter(prefix="/api/models", tags=["models"])
 async def list_models(settings: Settings = Depends(get_settings)) -> list[ModelCatalogEntry]:
     """List the models currently selectable via `ChatRequest.model_id`.
 
-    Only returns catalog entries whose provider has configured credentials —
-    the frontend never offers a model that would fail on first use.
+    Only returns catalog entries whose provider has configured credentials,
+    and, for Ollama, whose model is actually installed — the frontend never
+    offers a model that would fail on first use.
 
     Args:
         settings: Injected application settings.
@@ -20,7 +22,7 @@ async def list_models(settings: Settings = Depends(get_settings)) -> list[ModelC
     Returns:
         The enabled model catalog.
     """
-    return settings.enabled_catalog()
+    return await filter_to_installed(settings.enabled_catalog(), settings.ollama_base_url)
 
 
 @router.get("/images")

@@ -24,26 +24,37 @@ _IMAGE_NOUN = r"(?:images?|pictures?|photos?|pics?|selfies?|nudes)"
 # Plural "nudes" only: singular "nude" is an adjective ("a nude picture") and
 # must stay in the extracted prompt rather than be consumed as the trigger noun.
 
-_TRIGGER_PATTERNS: Final[tuple[re.Pattern[str], ...]] = tuple(
+# Verb, optional "me", then (somewhere later in the same sentence, bounded by
+# [^.!?\n]) the image noun. `mid` captures what sits between verb and noun, which
+# is where descriptors live ("send me a *nude* picture of ..."); `rest` is what
+# follows the noun.
+_VERBS = r"generate|create|make|send|show|give"
+_VERB_PATTERNS: Final[tuple[re.Pattern[str], ...]] = tuple(
     re.compile(pattern, re.IGNORECASE)
     for pattern in (
-        r"\b(?:draw|sketch)(?: me)?\b\s*(.*)",
-        # Verb followed by the image noun somewhere later in the same
-        # sentence (bounded by [^.!?\n]) — any adjectives/articles/nothing
-        # may sit in between, e.g. "generate porno picture", "generate an
-        # image of", "show me a picture".
-        rf"\bgenerate(?:\s+me)?\b[^.!?\n]*?\b{_IMAGE_NOUN}\b(?:\s+of\s*)?(.*)",
-        rf"\bcreate(?:\s+me)?\b[^.!?\n]*?\b{_IMAGE_NOUN}\b(?:\s+of\s*)?(.*)",
-        rf"\bmake(?:\s+me)?\b[^.!?\n]*?\b{_IMAGE_NOUN}\b(?:\s+of\s*)?(.*)",
-        rf"\bsend(?:\s+me)?\b[^.!?\n]*?\b{_IMAGE_NOUN}\b(?:\s+of\s*)?(.*)",
-        rf"\bshow(?:\s+me)?\b[^.!?\n]*?\b{_IMAGE_NOUN}\b(?:\s+of\s*)?(.*)",
-        rf"\bgive(?:\s+me)?\b[^.!?\n]*?\b{_IMAGE_NOUN}\b(?:\s+of\s*)?(.*)",
+        rf"\b(?:{_VERBS})(?:\s+me)?\b(?P<mid>[^.!?\n]*?)\b{_IMAGE_NOUN}\b(?:\s+of\s*)?(?P<rest>.*)",
         # "I want to see a picture", "can I see a photo of you". Bare "see"/"get"
         # are deliberately not triggers: "I see the picture" / "I get the picture"
         # are ordinary sentences.
-        rf"\b(?:let me see|i want to see|can i see|could i see)\b[^.!?\n]*?\b{_IMAGE_NOUN}\b(?:\s+of\s*)?(.*)",
+        rf"\b(?:let me see|i want to see|can i see|could i see)\b(?P<mid>[^.!?\n]*?)\b{_IMAGE_NOUN}\b(?:\s+of\s*)?(?P<rest>.*)",
     )
 )
+
+_DRAW_PATTERN: Final[re.Pattern[str]] = re.compile(r"\b(?:draw|sketch)(?: me)?\b\s*(?P<rest>.*)", re.IGNORECASE)
+
+#: A message that *is* the request, with no verb: "a pic with ...", "another
+#: photo of ...", "a porno pic". Anchored at the start and required to be
+#: followed by a preposition (or end the message), so "a picture is worth a
+#: thousand words" is not an image request. Singular "the" is deliberately not
+#: an opener: "the picture of the day was nice" is a statement.
+_NOUN_LED_PATTERN: Final[re.Pattern[str]] = re.compile(
+    rf"^\W*(?:(?:now|and|then|also|ok|okay|please)\s+)*(?:an?|another|one|some|more)\s+(?:[\w'-]+\s+){{0,3}}?{_IMAGE_NOUN}\b"
+    r"(?=\s+(?:of|with|where|in|on|at|showing|that|like|for|when|while)\b|\s*[.!?]*\s*$)",
+    re.IGNORECASE,
+)
+
+#: Filler dropped from the descriptors between verb and noun ("a", "me", ...).
+_FILLER_WORDS: Final[frozenset[str]] = frozenset({"a", "an", "the", "some", "me", "my", "your", "one", "of"})
 
 #: A short message asking for the same kind of image again. Must match the
 #: whole message, so "another one" repeats but "another reason to love you" does not.
@@ -55,23 +66,44 @@ _FOLLOWUP_PATTERN: Final[re.Pattern[str]] = re.compile(
 )
 
 
+def _descriptors(mid: str) -> str:
+    """Return the meaningful words between a trigger verb and the image noun."""
+    return " ".join(word for word in mid.split() if word.lower() not in _FILLER_WORDS)
+
+
 def detect_image_prompt(text: str) -> str | None:
     """Detect image-generation intent in a chat message and extract its prompt.
+
+    The prompt keeps the descriptors the user put *before* the noun: for
+    "show me a nude picture of a woman in a garden" it is "nude a woman in a
+    garden", not just "a woman in a garden". Dropping them would send the image
+    model a prompt that no longer says what was asked for.
 
     Args:
         text: The chat message to inspect.
 
     Returns:
         The extracted image prompt if `text` matches a trigger phrase (the
-        text after the trigger, or the full message if the trigger leaves
-        nothing usable after it), or `None` if no image intent is detected.
+        descriptors plus the text after the trigger, or the full message if
+        nothing usable is left), or `None` if no image intent is detected.
     """
-    for pattern in _TRIGGER_PATTERNS:
+    full = text.strip()
+
+    draw = _DRAW_PATTERN.search(text)
+    if draw is not None:
+        return draw.group("rest").strip(" .!?") or full
+
+    for pattern in _VERB_PATTERNS:
         match = pattern.search(text)
         if match is None:
             continue
-        remainder = match.group(1).strip(" .!?")
-        return remainder if remainder else text.strip()
+        rest = match.group("rest").strip(" .!?")
+        if not rest:
+            return full
+        return " ".join(part for part in (_descriptors(match.group("mid")), rest) if part)
+
+    if _NOUN_LED_PATTERN.search(text) is not None:
+        return full
     return None
 
 
