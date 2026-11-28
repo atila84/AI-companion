@@ -43,6 +43,12 @@ class FakeUsers:
 
 
 class FakeHasher:
+    def __init__(self) -> None:
+        self.burned = 0
+
+    def burn(self, password: str) -> None:
+        self.burned += 1
+
     def hash(self, password: str) -> str:
         return f"hashed::{password}"
 
@@ -346,3 +352,61 @@ def test_pkce_challenge_matches_the_rfc_7636_test_vector() -> None:
     verifier = "dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk"
 
     assert pkce_challenge(verifier) == "E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM"
+
+
+# --- Login (S1.2.3) ------------------------------------------------------
+
+from src.models.auth import LoginRequest  # noqa: E402
+from src.services.auth_service import InvalidCredentialsError  # noqa: E402
+
+
+def _login(email: str = "ada@example.com", password: str = GOOD_PASSWORD) -> LoginRequest:
+    return LoginRequest(email=email, password=password)
+
+
+async def test_login_succeeds_with_the_right_password_case_insensitively() -> None:
+    service, _, _ = _service()
+    registered = await service.register(_request(email="ada@example.com"))
+
+    user = await service.login(_login(email="ADA@Example.com"))
+
+    assert user.id == registered.id
+
+
+async def test_login_rejects_a_wrong_password() -> None:
+    service, _, _ = _service()
+    await service.register(_request(email="ada@example.com"))
+
+    with pytest.raises(InvalidCredentialsError):
+        await service.login(_login(password="not the password"))
+
+
+async def test_login_for_an_unknown_email_burns_hash_time_and_fails_identically() -> None:
+    """Timing must not reveal which emails have accounts."""
+    users, hasher = FakeUsers(), FakeHasher()
+    service = AuthService(users, hasher, CommitCounter())  # type: ignore[arg-type]
+
+    with pytest.raises(InvalidCredentialsError):
+        await service.login(_login(email="nobody@example.com"))
+
+    assert hasher.burned == 1
+
+
+async def test_login_for_a_google_only_account_fails_like_any_other_miss() -> None:
+    users, hasher = FakeGoogleUsers(), FakeHasher()
+    service = AuthService(users, hasher, CommitCounter())  # type: ignore[arg-type]
+    await service.sign_in_with_google(_identity())
+
+    with pytest.raises(InvalidCredentialsError):
+        await service.login(_login(password="anything at all"))
+
+    assert hasher.burned == 1
+
+
+def test_login_request_does_not_enforce_the_registration_password_policy() -> None:
+    """An account made under an older, looser policy must still be able to sign in."""
+    LoginRequest(email="a@example.com", password="short")
+
+
+def test_argon2_burn_does_not_raise() -> None:
+    Argon2PasswordHasher().burn("whatever")

@@ -22,6 +22,14 @@ class PasswordHasher(Protocol):
         """Return whether `password` matches `password_hash`."""
         ...
 
+    def burn(self, password: str) -> None:
+        """Spend the time a real verification takes, then discard the result.
+
+        Lets login take equally long for unknown emails, so response time does
+        not reveal which emails have accounts.
+        """
+        ...
+
 
 class Argon2PasswordHasher:
     """Argon2id with the library's current recommended parameters.
@@ -33,6 +41,8 @@ class Argon2PasswordHasher:
     def __init__(self) -> None:
         """Create a hasher using `argon2-cffi` defaults (Argon2id)."""
         self._argon2 = _Argon2()
+        # Computed once so `burn` costs one verification, not hash + verify.
+        self._decoy_hash = self._argon2.hash("decoy-password-never-matches")
 
     def hash(self, password: str) -> str:
         """Hash a password.
@@ -59,3 +69,11 @@ class Argon2PasswordHasher:
             return self._argon2.verify(password_hash, password)
         except (VerificationError, InvalidHashError):
             return False
+
+    def burn(self, password: str) -> None:
+        """Verify against a decoy hash to consume realistic CPU time.
+
+        Args:
+            password: The submitted password (its value is irrelevant).
+        """
+        self.verify(self._decoy_hash, password)

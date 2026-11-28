@@ -53,3 +53,45 @@ class UserPublic(BaseModel):
     email: str = Field(description="Normalized email.")
     tier: str = Field(description="Subscription tier.")
     created_at: datetime = Field(description="Creation time (UTC).")
+
+
+class LoginRequest(BaseModel):
+    """Body of `POST /api/auth/login`.
+
+    No minimum length: login must not reveal the password policy, and accounts
+    created under an older policy must still be able to sign in.
+    """
+
+    email: EmailStr = Field(description="Account email; compared case-insensitively.")
+    password: SecretStr = Field(min_length=1, max_length=MAX_PASSWORD_LENGTH, description="Account password.")
+
+
+class SessionRecord(BaseModel):
+    """An `auth_sessions` row as the repository returns it. Internal only.
+
+    Holds token *hashes*; the tokens themselves exist only in the user's cookies.
+    """
+
+    model_config = ConfigDict(from_attributes=True)
+
+    id: UUID = Field(description="Primary key.")
+    user_id: UUID = Field(description="Owner.")
+    access_token_hash: str = Field(description="SHA-256 of the current access token.")
+    refresh_token_hash: str = Field(description="SHA-256 of the current refresh token.")
+    previous_refresh_token_hash: str | None = Field(
+        description="Hash of the refresh token just rotated out; presenting it again means theft."
+    )
+    access_expires_at: datetime = Field(description="When the access token stops working.")
+    refresh_expires_at: datetime = Field(description="When the whole session must be re-established.")
+    revoked_at: datetime | None = Field(description="Set on logout or detected token reuse.")
+    created_at: datetime = Field(description="Creation time (UTC).")
+
+
+class SessionTokens(BaseModel):
+    """Freshly issued credentials, destined for cookies. Never persisted in this form."""
+
+    access_token: SecretStr = Field(description="Short-lived bearer for API calls.")
+    refresh_token: SecretStr = Field(description="Long-lived, single-use token that mints a new pair.")
+    csrf_token: str = Field(description="Double-submit CSRF value, readable by page JavaScript.")
+    access_expires_at: datetime = Field(description="Access token expiry.")
+    refresh_expires_at: datetime = Field(description="Refresh token expiry.")

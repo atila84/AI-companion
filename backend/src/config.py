@@ -339,6 +339,10 @@ class Settings(BaseSettings):
             exactly.
         auth_cookie_secure: Set the `Secure` flag on auth cookies. Leave
             `False` for local http, and set `True` in any deployed environment.
+        access_token_ttl_minutes: Lifetime of an access token. Short, because
+            it is the credential sent with every request.
+        refresh_token_ttl_days: Lifetime of a refresh token, which is also how
+            long a user stays signed in without activity.
         cors_allow_origins: Origins allowed to call this API from a browser.
             Defaults to the local Vite dev server.
     """
@@ -376,6 +380,8 @@ class Settings(BaseSettings):
     google_client_secret: SecretStr | None = None
     google_redirect_uri: str = "http://localhost:8000/api/auth/google/callback"
     auth_cookie_secure: bool = False
+    access_token_ttl_minutes: int = Field(default=15, gt=0)
+    refresh_token_ttl_days: int = Field(default=30, gt=0)
 
     cors_allow_origins: list[str] = ["http://localhost:5173"]
 

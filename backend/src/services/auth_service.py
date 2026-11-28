@@ -6,7 +6,7 @@ Issuing sessions (login, logout, refresh) arrives with S1.2.3, which owns sessio
 import asyncio
 from collections.abc import Awaitable, Callable
 
-from src.models.auth import RegisterRequest, UserPublic
+from src.models.auth import LoginRequest, RegisterRequest, UserPublic
 from src.repositories.user_repository import DuplicateEmailError, UserRepository
 from src.services.google_identity import GoogleIdentity
 from src.services.password_hasher import PasswordHasher
@@ -14,6 +14,10 @@ from src.services.password_hasher import PasswordHasher
 
 class EmailAlreadyRegisteredError(Exception):
     """Raised when registering an email that already has an account."""
+
+
+class InvalidCredentialsError(Exception):
+    """Raised for a wrong password or unknown email. Deliberately indistinguishable."""
 
 
 class UnverifiedGoogleEmailError(Exception):
@@ -136,3 +140,30 @@ class AuthService:
 
         await self._commit()
         return UserPublic.model_validate(record, from_attributes=True)
+
+    async def login(self, request: LoginRequest) -> UserPublic:
+        """Check an email and password.
+
+        Unknown emails and Google-only accounts (no password) take the same
+        time as a wrong password and raise the same error, so neither timing
+        nor message reveals whether an account exists.
+
+        Args:
+            request: Submitted credentials.
+
+        Returns:
+            The authenticated user.
+
+        Raises:
+            InvalidCredentialsError: Wrong password, unknown email, or no password set.
+        """
+        password = request.password.get_secret_value()
+        user = await self._users.get_by_email(normalize_email(request.email))
+
+        if user is None or user.password_hash is None:
+            await asyncio.to_thread(self._hasher.burn, password)
+            raise InvalidCredentialsError
+
+        if not await asyncio.to_thread(self._hasher.verify, user.password_hash, password):
+            raise InvalidCredentialsError
+        return UserPublic.model_validate(user, from_attributes=True)

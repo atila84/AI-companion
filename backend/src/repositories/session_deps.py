@@ -12,6 +12,7 @@ from fastapi import Depends
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.db import get_session
+from src.repositories.session_repository import SessionRepository
 from src.repositories.user_repository import UserRepository
 
 
@@ -23,3 +24,8 @@ async def get_user_repository(session: AsyncSession = Depends(get_session)) -> U
 async def get_commit(session: AsyncSession = Depends(get_session)) -> Callable[[], Awaitable[None]]:
     """Return a callable that commits this request's transaction."""
     return session.commit
+
+
+async def get_session_repository(session: AsyncSession = Depends(get_session)) -> SessionRepository:
+    """Return a `SessionRepository` bound to this request's session."""
+    return SessionRepository(session)

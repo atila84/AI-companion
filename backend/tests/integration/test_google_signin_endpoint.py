@@ -190,3 +190,12 @@ async def test_routes_return_503_when_google_is_not_configured(db_session: Async
 
     assert response.status_code == 503
     assert "GOOGLE_CLIENT_ID" in response.json()["detail"]
+
+
+async def test_callback_starts_a_session(client: httpx.AsyncClient) -> None:
+    await client.get(CALLBACK, params={"code": "abc", "state": await _begin(client)})
+
+    me = await client.get("/api/auth/me")
+
+    assert me.status_code == 200 and me.json()["email"] == "grace@example.com"
+    assert client.cookies.get("csrf_token"), "the CSRF cookie is issued so refresh/logout work"

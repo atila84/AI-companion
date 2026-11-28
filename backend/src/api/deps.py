@@ -7,17 +7,22 @@ without touching the route or service code.
 """
 
 from collections.abc import Awaitable, Callable
+from datetime import timedelta
 from functools import lru_cache
 
 from fastapi import Depends, HTTPException, Request, status
 
 from src.api.rate_limit import RateLimiter
 from src.config import Settings, get_settings
-from src.repositories.session_deps import get_commit, get_user_repository
+from src.api.cookies import ACCESS_COOKIE
+from src.models.auth import UserPublic
+from src.repositories.session_deps import get_commit, get_session_repository, get_user_repository
+from src.repositories.session_repository import SessionRepository
 from src.repositories.user_repository import UserRepository
 from src.services.auth_service import AuthService
 from src.services.google_identity import GoogleOAuthClient, HttpGoogleOAuthClient
 from src.services.password_hasher import Argon2PasswordHasher, PasswordHasher
+from src.services.session_service import InvalidSessionError, SessionService
 from src.services.chat_service import ChatService
 from src.services.image_router import ImageProviderResolver
 from src.services.provider_router import ProviderResolver
@@ -107,3 +112,35 @@ def get_google_client(settings: Settings = Depends(get_settings)) -> GoogleOAuth
     return HttpGoogleOAuthClient(
         settings.google_client_id, settings.google_client_secret, settings.google_redirect_uri
     )
+
+
+def get_session_service(
+    sessions: SessionRepository = Depends(get_session_repository),
+    users: UserRepository = Depends(get_user_repository),
+    commit: Callable[[], Awaitable[None]] = Depends(get_commit),
+    settings: Settings = Depends(get_settings),
+) -> SessionService:
+    """Return a `SessionService` wired to this request's session and the TTL settings."""
+    return SessionService(
+        sessions,
+        users,
+        commit,
+        access_ttl=timedelta(minutes=settings.access_token_ttl_minutes),
+        refresh_ttl=timedelta(days=settings.refresh_token_ttl_days),
+    )
+
+
+async def get_current_user(
+    request: Request, sessions: SessionService = Depends(get_session_service)
+) -> UserPublic:
+    """Return the signed-in user, or raise 401.
+
+    Use as a dependency on any route that requires authentication.
+    """
+    token = request.cookies.get(ACCESS_COOKIE)
+    if not token:
+        raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Not signed in")
+    try:
+        return await sessions.authenticate(token)
+    except InvalidSessionError:
+        raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Session expired") from None

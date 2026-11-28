@@ -149,6 +149,24 @@ regardless of backend, because image/video generation has no LLM in the loop to 
 They are gated on the resolved *text* provider's `is_uncensored`, so picking an uncensored
 image backend never widens what the conversation's mode allows.
 
+### Accounts and sessions
+
+Auth lives in `services/auth_service.py` (register, login, Google sign-in) and
+`services/session_service.py` (session lifecycle); routes are `api/routes/auth.py`.
+
+- **Sessions are server-side and opaque, not JWTs.** Tokens are random strings stored only as
+  SHA-256 hashes in `auth_sessions`, checked against the database on every request. That is what
+  makes logout and theft-response immediate. Don't swap in JWTs without a replacement for it.
+- **Refresh tokens rotate and are single-use.** Presenting an already-rotated one revokes the
+  whole session (`TokenReuseError`). Clients must single-flight refresh calls.
+- **CSRF is double-submit** (`api/cookies.py::require_csrf`) on every cookie-authenticated
+  state-changing route. Protect a new one with `dependencies=[Depends(require_csrf)]`.
+- **Require a login with `Depends(get_current_user)`** (`api/deps.py`). Nothing but `/me` uses it
+  yet; chat is still open until the persistence stories.
+- **Linking a Google identity clears that account's password** — deliberate pre-hijacking
+  defense while there is no email verification (`UserRepository.link_google_account`).
+- Login takes equal time for unknown emails (`PasswordHasher.burn`), so never short-circuit it.
+
 ### Streaming
 
 Chat replies stream via SSE. `ChatService.stream_response` yields SSE-framed `StreamChunk`s
