@@ -7,7 +7,7 @@ Alembic autogenerate; importing this module is enough.
 import uuid
 from datetime import datetime
 
-from sqlalchemy import DateTime, ForeignKey, String, func
+from sqlalchemy import CheckConstraint, DateTime, ForeignKey, String, Text, func
 from sqlalchemy.dialects.postgresql import UUID
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -52,3 +52,51 @@ class SessionRow(Base):
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, server_default=func.now()
     )
+
+
+class PersonaRow(Base):
+    """The `personas` table. Rows with a NULL `user_id` are starters seeded by migration."""
+
+    __tablename__ = "personas"
+
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    user_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("users.id", ondelete="CASCADE"), nullable=True, index=True
+    )
+    slug: Mapped[str | None] = mapped_column(String(64), unique=True, nullable=True)
+    name: Mapped[str] = mapped_column(String(80), nullable=False)
+    backstory: Mapped[str] = mapped_column(Text, nullable=False, server_default="")
+    personality: Mapped[str] = mapped_column(Text, nullable=False, server_default="")
+    tone: Mapped[str] = mapped_column(Text, nullable=False, server_default="")
+    system_text: Mapped[str] = mapped_column(Text, nullable=False, server_default="")
+    default_mode: Mapped[str] = mapped_column(String(16), nullable=False, server_default="companionship")
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=func.now()
+    )
+
+    __table_args__ = (
+        CheckConstraint("default_mode IN ('companionship','roleplay','intimate')", name="default_mode_valid"),
+    )
+
+
+class CompanionRow(Base):
+    """The `companions` table. One per user in v1, but the schema allows many (product.md §6)."""
+
+    __tablename__ = "companions"
+
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    user_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    # RESTRICT: deleting a persona out from under a companion would silently
+    # change who the user is talking to.
+    persona_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("personas.id", ondelete="RESTRICT"), nullable=False
+    )
+    name: Mapped[str] = mapped_column(String(80), nullable=False)
+    mode: Mapped[str] = mapped_column(String(16), nullable=False, server_default="companionship")
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=func.now()
+    )
+
+    __table_args__ = (CheckConstraint("mode IN ('companionship','roleplay','intimate')", name="mode_valid"),)

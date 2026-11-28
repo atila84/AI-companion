@@ -3,8 +3,9 @@
 from fastapi import APIRouter, Depends
 from fastapi.responses import StreamingResponse
 
-from src.api.deps import get_chat_service
+from src.api.deps import get_chat_persona, get_chat_service
 from src.models.chat import ChatRequest
+from src.personas.base import PersonaConfig
 from src.services.chat_service import ChatService
 
 router = APIRouter(prefix="/api/chat", tags=["chat"])
@@ -14,6 +15,7 @@ router = APIRouter(prefix="/api/chat", tags=["chat"])
 async def stream_chat(
     request: ChatRequest,
     chat_service: ChatService = Depends(get_chat_service),
+    persona: PersonaConfig = Depends(get_chat_persona),
 ) -> StreamingResponse:
     """Stream a companion reply as Server-Sent Events.
 
@@ -24,11 +26,12 @@ async def stream_chat(
     Args:
         request: The conversation to reply to.
         chat_service: Injected chat orchestration service.
+        persona: The signed-in user's companion persona, or the default when anonymous.
 
     Returns:
         A `text/event-stream` response.
     """
     return StreamingResponse(
-        chat_service.stream_response(request),
+        chat_service.stream_response(request, persona),
         media_type="text/event-stream",
     )

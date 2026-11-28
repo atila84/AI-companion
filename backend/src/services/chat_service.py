@@ -57,13 +57,15 @@ class ChatService:
         self._video_resolver = video_resolver
         self._video_content_guard = video_content_guard
 
-    async def stream_response(self, request: ChatRequest) -> AsyncIterator[str]:
+    async def stream_response(self, request: ChatRequest, persona: PersonaConfig | None = None) -> AsyncIterator[str]:
         """Stream an SSE-framed companion reply for the given request.
 
         Args:
             request: The conversation to reply to, optionally naming a
                 `model_id` and, for an auto-detected generation turn, an
                 `image_model_id` / `video_model_id`.
+            persona: Who is replying (the user's companion). `None` means the
+                default persona, used for anonymous requests.
 
         Yields:
             SSE `data:` lines: zero or more TOKEN chunks, or exactly one
@@ -81,9 +83,7 @@ class ChatService:
             yield format_sse(StreamChunk(type=StreamChunkType.ERROR, content=str(exc)))
             return
 
-        # Single hardcoded default persona for this increment — see
-        # personas/base.py for where per-user/custom personas will plug in.
-        persona = PersonaConfig()
+        persona = persona or PersonaConfig()
         try:
             provider, provider_config, is_uncensored = self._resolver.resolve(
                 request.model_id, persona

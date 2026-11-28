@@ -126,12 +126,22 @@ provider seam above, applied to the database.
 
 ### Persona / system prompt layer
 
-`personas/base.py` is a placeholder for the full per-user/starter/custom persona system in SPEC.md §3.
-Only one hardcoded `PersonaConfig` exists today (constructed in `ChatService.stream_response`). Key
-behavior to preserve when extending this: `compose_system_prompt` selects between
-`BASE_SYSTEM_INSTRUCTIONS` and `INTIMATE_MODE_SYSTEM_INSTRUCTIONS` based on `persona.mode`, and this
-prefix is designed to be un-overridable by the persona's own instruction text — that property must
-survive any future persona-authoring feature.
+Personas and companions are database records (`personas`, `companions`; S1.3.1). A *persona* is
+the character (name, backstory, personality, tone, free text); a *companion* is a user's
+relationship with one and **owns the mode** (`companionship` / `roleplay` / `intimate`).
+Three starters are seeded by migration; `services/companion_service.py` creates a user's default
+companion on first use, and `api/deps.py::get_chat_persona` hands the signed-in user's persona to
+`ChatService` (anonymous requests get `PersonaConfig()`, so chat works before there is a login UI).
+
+Properties that must survive any persona-authoring feature (`SPEC.md` §3):
+- `compose_system_prompt` always puts `BASE_SYSTEM_INSTRUCTIONS` / `INTIMATE_MODE_SYSTEM_INSTRUCTIONS`
+  **first**; persona text is only ever appended after it.
+- **Mode comes from the companion row, never from persona text** (`personas/base.py::persona_config_for`).
+  Persona text is user-authored and unscreened, so it must not be able to pick a more permissive tier.
+  `tests/unit/test_companion_service.py` pins both with hostile persona text.
+- The default starter is deliberately empty, so it composes to exactly the original base prompt.
+- **Known gap:** nothing yet gates `intimate` behind age verification (`VISION.md` §4.3 calls it a
+  v1 blocker). A companion can be switched to `intimate` by any signed-in user today.
 
 ### Safety layer
 

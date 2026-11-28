@@ -16,10 +16,19 @@ from src.api.rate_limit import RateLimiter
 from src.config import Settings, get_settings
 from src.api.cookies import ACCESS_COOKIE
 from src.models.auth import UserPublic
-from src.repositories.session_deps import get_commit, get_session_repository, get_user_repository
+from src.personas.base import PersonaConfig
+from src.repositories.companion_repository import CompanionRepository, PersonaRepository
+from src.repositories.session_deps import (
+    get_commit,
+    get_companion_repository,
+    get_persona_repository,
+    get_session_repository,
+    get_user_repository,
+)
 from src.repositories.session_repository import SessionRepository
 from src.repositories.user_repository import UserRepository
 from src.services.auth_service import AuthService
+from src.services.companion_service import CompanionService
 from src.services.google_identity import GoogleOAuthClient, HttpGoogleOAuthClient
 from src.services.password_hasher import Argon2PasswordHasher, PasswordHasher
 from src.services.session_service import InvalidSessionError, SessionService
@@ -144,3 +153,43 @@ async def get_current_user(
         return await sessions.authenticate(token)
     except InvalidSessionError:
         raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Session expired") from None
+
+
+def get_companion_service(
+    companions: CompanionRepository = Depends(get_companion_repository),
+    personas: PersonaRepository = Depends(get_persona_repository),
+    commit: Callable[[], Awaitable[None]] = Depends(get_commit),
+) -> CompanionService:
+    """Return a `CompanionService` wired to this request's session."""
+    return CompanionService(companions, personas, commit)
+
+
+async def get_optional_user(
+    request: Request, sessions: SessionService = Depends(get_session_service)
+) -> UserPublic | None:
+    """Return the signed-in user, or `None` for an anonymous or expired session.
+
+    For routes that work signed-out but personalize when signed in. Never raises.
+    """
+    token = request.cookies.get(ACCESS_COOKIE)
+    if not token:
+        return None
+    try:
+        return await sessions.authenticate(token)
+    except InvalidSessionError:
+        return None
+
+
+async def get_chat_persona(
+    user: UserPublic | None = Depends(get_optional_user),
+    companions: CompanionService = Depends(get_companion_service),
+) -> PersonaConfig:
+    """Return the persona this chat turn should use.
+
+    A signed-in user gets their companion's persona and mode. Anonymous
+    requests get the default persona, so chat keeps working before the
+    frontend has a login flow.
+    """
+    if user is None:
+        return PersonaConfig()
+    return await companions.chat_persona(user.id)

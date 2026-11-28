@@ -1,0 +1,124 @@
+"""Companions and personas (S1.3.1): who the user is talking to."""
+
+from collections.abc import Awaitable, Callable
+from uuid import UUID
+
+from src.models.companion import CompanionPublic, CompanionRecord, PersonaPublic, PersonaRecord, UpdateCompanionRequest
+from src.personas.base import PersonaConfig, persona_config_for
+from src.repositories.companion_repository import CompanionRepository, PersonaRepository
+
+#: The starter every new user begins with. It is empty on purpose, so it
+#: behaves exactly like the hardcoded persona it replaced.
+DEFAULT_STARTER_SLUG = "companion"
+
+
+class CompanionNotFoundError(Exception):
+    """Raised when a companion does not exist *or belongs to someone else*.
+
+    One error for both, so a caller cannot probe for other users' ids.
+    """
+
+
+class PersonaNotFoundError(Exception):
+    """Raised when a persona does not exist or is not visible to the user."""
+
+
+class CompanionService:
+    """Owns companion lifecycle and turns one into the persona the chat layer uses."""
+
+    def __init__(
+        self,
+        companions: CompanionRepository,
+        personas: PersonaRepository,
+        commit: Callable[[], Awaitable[None]],
+    ) -> None:
+        """Initialize the service.
+
+        Args:
+            companions: Companion persistence.
+            personas: Persona persistence.
+            commit: Commits the current transaction.
+        """
+        self._companions = companions
+        self._personas = personas
+        self._commit = commit
+
+    async def list_starters(self) -> list[PersonaPublic]:
+        """Return the personas shipped with the app."""
+        return [PersonaPublic.model_validate(p, from_attributes=True) for p in await self._personas.list_starters()]
+
+    async def _ensure_default(self, user_id: UUID) -> list[CompanionRecord]:
+        """Return the user's companions, creating the default one on first use.
+
+        v1 is one companion per user (product.md §6), so a user with none gets
+        one built from the default starter. The schema allows more.
+        """
+        existing = await self._companions.list_for_user(user_id)
+        if existing:
+            return existing
+        starter = await self._personas.get_starter_by_slug(DEFAULT_STARTER_SLUG)
+        if starter is None:
+            raise RuntimeError(f"Starter persona {DEFAULT_STARTER_SLUG!r} is missing: run `alembic upgrade head`")
+        created = await self._companions.add(
+            user_id=user_id, persona_id=starter.id, name=starter.name, mode=starter.default_mode
+        )
+        await self._commit()
+        return [created]
+
+    async def _public(self, companion: CompanionRecord) -> CompanionPublic:
+        persona = await self._personas.get(companion.persona_id)
+        if persona is None:  # pragma: no cover - the foreign key is RESTRICT
+            raise RuntimeError(f"Companion {companion.id} references missing persona {companion.persona_id}")
+        return CompanionPublic(
+            id=companion.id,
+            name=companion.name,
+            mode=companion.mode,
+            persona=PersonaPublic.model_validate(persona, from_attributes=True),
+            created_at=companion.created_at,
+        )
+
+    async def list_for_user(self, user_id: UUID) -> list[CompanionPublic]:
+        """Return a user's companions, creating the default on first call."""
+        return [await self._public(c) for c in await self._ensure_default(user_id)]
+
+    async def update(self, user_id: UUID, companion_id: UUID, request: UpdateCompanionRequest) -> CompanionPublic:
+        """Rename a companion, switch its persona, or change its mode.
+
+        Args:
+            user_id: The signed-in user.
+            companion_id: The companion to change.
+            request: Fields to change; omitted ones stay as they are.
+
+        Returns:
+            The updated companion.
+
+        Raises:
+            CompanionNotFoundError: Not found, or not the user's.
+            PersonaNotFoundError: The new persona does not exist or is someone else's custom persona.
+        """
+        companion = await self._companions.get(companion_id)
+        if companion is None or companion.user_id != user_id:
+            raise CompanionNotFoundError(str(companion_id))
+
+        changes = request.model_dump(exclude_none=True)
+        if request.persona_id is not None:
+            persona = await self._personas.get(request.persona_id)
+            if persona is None or persona.user_id not in (None, user_id):
+                raise PersonaNotFoundError(str(request.persona_id))
+
+        if changes:
+            companion = await self._companions.update(companion_id, **changes)
+            await self._commit()
+        return await self._public(companion)
+
+    async def chat_persona(self, user_id: UUID) -> PersonaConfig:
+        """Return the persona config chat should use for this user.
+
+        Args:
+            user_id: The signed-in user.
+        """
+        companion = (await self._ensure_default(user_id))[0]
+        persona: PersonaRecord | None = await self._personas.get(companion.persona_id)
+        if persona is None:  # pragma: no cover - the foreign key is RESTRICT
+            raise RuntimeError(f"Companion {companion.id} references missing persona")
+        return persona_config_for(persona, companion)
