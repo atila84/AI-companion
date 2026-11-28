@@ -1,0 +1,62 @@
+"""Chat session routes (S1.3.2). Distinct from login state, which lives under `/api/auth`."""
+
+from uuid import UUID
+
+from fastapi import APIRouter, Depends, HTTPException, Query, Response, status
+
+from src.api.cookies import require_csrf
+from src.api.deps import get_chat_session_service, get_current_user
+from src.models.auth import UserPublic
+from src.models.chat_session import ChatSessionPublic, CreateChatSessionRequest, RenameChatSessionRequest
+from src.services.chat_session_service import ChatSessionNotFoundError, ChatSessionService
+
+router = APIRouter(prefix="/api/sessions", tags=["chat sessions"])
+
+
+@router.get("")
+async def list_sessions(
+    limit: int = Query(default=100, ge=1, le=200),
+    offset: int = Query(default=0, ge=0),
+    user: UserPublic = Depends(get_current_user),
+    service: ChatSessionService = Depends(get_chat_session_service),
+) -> list[ChatSessionPublic]:
+    """List the signed-in user's chat sessions, most recently active first."""
+    return await service.list(user.id, limit=limit, offset=offset)
+
+
+@router.post("", status_code=status.HTTP_201_CREATED, dependencies=[Depends(require_csrf)])
+async def create_session(
+    body: CreateChatSessionRequest,
+    user: UserPublic = Depends(get_current_user),
+    service: ChatSessionService = Depends(get_chat_session_service),
+) -> ChatSessionPublic:
+    """Start a new named thread with the user's companion."""
+    return await service.create(user.id, body.title)
+
+
+@router.patch("/{session_id}", dependencies=[Depends(require_csrf)])
+async def rename_session(
+    session_id: UUID,
+    body: RenameChatSessionRequest,
+    user: UserPublic = Depends(get_current_user),
+    service: ChatSessionService = Depends(get_chat_session_service),
+) -> ChatSessionPublic:
+    """Rename a thread. 404 if it is not the user's."""
+    try:
+        return await service.rename(user.id, session_id, body.title)
+    except ChatSessionNotFoundError:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Session not found") from None
+
+
+@router.delete("/{session_id}", status_code=status.HTTP_204_NO_CONTENT, dependencies=[Depends(require_csrf)])
+async def delete_session(
+    session_id: UUID,
+    user: UserPublic = Depends(get_current_user),
+    service: ChatSessionService = Depends(get_chat_session_service),
+) -> Response:
+    """Delete a thread. 404 if it is not the user's."""
+    try:
+        await service.delete(user.id, session_id)
+    except ChatSessionNotFoundError:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Session not found") from None
+    return Response(status_code=status.HTTP_204_NO_CONTENT)

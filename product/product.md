@@ -210,7 +210,7 @@ Postgres. All chat content encrypted at rest (`../SPEC.md` §7).
 | `age_verifications` | user_id, vendor, vendor_ref, method, result, verified_at | Never store raw ID documents |
 | `companions` | user_id, name, persona_id, mode | One per user in v1; schema allows many |
 | `personas` | user_id (null = starter), name, backstory, personality, tone, system_text | |
-| `sessions` | companion_id, title, last_message_at | Multiple named sessions |
+| `chat_sessions` | companion_id, title, last_message_at | Multiple named sessions. Named `chat_sessions` so it is never confused with `auth_sessions` (login state) |
 | `messages` | session_id, role, content, media_url, media_type, token_count | Content encrypted |
 | `memory_facts` | companion_id, category, key, value, confidence, source_message_id, pinned, user_edited, superseded_by | The semantic tier |
 | `session_summaries` | session_id, companion_id, summary, covers_from, covers_to | The episodic tier |

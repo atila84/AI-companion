@@ -175,6 +175,9 @@ Auth lives in `services/auth_service.py` (register, login, Google sign-in) and
   yet; chat is still open until the persistence stories.
 - **Linking a Google identity clears that account's password** — deliberate pre-hijacking
   defense while there is no email verification (`UserRepository.link_google_account`).
+- **Chat sessions are not auth sessions.** `chat_sessions` (S1.3.2, `/api/sessions`) are named
+  conversation threads; `auth_sessions` is login state. Every chat-session query joins through
+  `companions` on `user_id`, and a missing and a not-yours id are the same 404.
 - Login takes equal time for unknown emails (`PasswordHasher.burn`), so never short-circuit it.
 
 ### Streaming

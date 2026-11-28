@@ -12,6 +12,7 @@ from fastapi import Depends
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.db import get_session
+from src.repositories.chat_session_repository import ChatSessionRepository
 from src.repositories.companion_repository import CompanionRepository, PersonaRepository
 from src.repositories.session_repository import SessionRepository
 from src.repositories.user_repository import UserRepository
@@ -40,3 +41,8 @@ async def get_companion_repository(session: AsyncSession = Depends(get_session))
 async def get_persona_repository(session: AsyncSession = Depends(get_session)) -> PersonaRepository:
     """Return a `PersonaRepository` bound to this request's session."""
     return PersonaRepository(session)
+
+
+async def get_chat_session_repository(session: AsyncSession = Depends(get_session)) -> ChatSessionRepository:
+    """Return a `ChatSessionRepository` bound to this request's session."""
+    return ChatSessionRepository(session)

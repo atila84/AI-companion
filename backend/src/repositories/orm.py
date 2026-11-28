@@ -100,3 +100,27 @@ class CompanionRow(Base):
     )
 
     __table_args__ = (CheckConstraint("mode IN ('companionship','roleplay','intimate')", name="mode_valid"),)
+
+
+class ChatSessionRow(Base):
+    """The `chat_sessions` table: one named conversation thread with a companion.
+
+    Named `chat_sessions` (product.md §6 calls it `sessions`) so it cannot be
+    confused with `auth_sessions`, which holds login state.
+    """
+
+    __tablename__ = "chat_sessions"
+
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    companion_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("companions.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    title: Mapped[str] = mapped_column(String(120), nullable=False)
+    # clock_timestamp(), not now(): now() is frozen at transaction start, so rows
+    # written in one transaction would tie and their recency order be arbitrary.
+    last_message_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=func.clock_timestamp()
+    )
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=func.clock_timestamp()
+    )

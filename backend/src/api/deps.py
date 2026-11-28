@@ -17,8 +17,10 @@ from src.config import Settings, get_settings
 from src.api.cookies import ACCESS_COOKIE
 from src.models.auth import UserPublic
 from src.personas.base import PersonaConfig
+from src.repositories.chat_session_repository import ChatSessionRepository
 from src.repositories.companion_repository import CompanionRepository, PersonaRepository
 from src.repositories.session_deps import (
+    get_chat_session_repository,
     get_commit,
     get_companion_repository,
     get_persona_repository,
@@ -28,6 +30,7 @@ from src.repositories.session_deps import (
 from src.repositories.session_repository import SessionRepository
 from src.repositories.user_repository import UserRepository
 from src.services.auth_service import AuthService
+from src.services.chat_session_service import ChatSessionService
 from src.services.companion_service import CompanionService
 from src.services.google_identity import GoogleOAuthClient, HttpGoogleOAuthClient
 from src.services.password_hasher import Argon2PasswordHasher, PasswordHasher
@@ -193,3 +196,12 @@ async def get_chat_persona(
     if user is None:
         return PersonaConfig()
     return await companions.chat_persona(user.id)
+
+
+def get_chat_session_service(
+    sessions: ChatSessionRepository = Depends(get_chat_session_repository),
+    companions: CompanionService = Depends(get_companion_service),
+    commit: Callable[[], Awaitable[None]] = Depends(get_commit),
+) -> ChatSessionService:
+    """Return a `ChatSessionService` wired to this request's session."""
+    return ChatSessionService(sessions, companions, commit)

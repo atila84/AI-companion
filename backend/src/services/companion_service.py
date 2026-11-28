@@ -65,6 +65,13 @@ class CompanionService:
         await self._commit()
         return [created]
 
+    async def primary_companion(self, user_id: UUID) -> CompanionRecord:
+        """Return the user's main companion, creating the default one on first use.
+
+        v1 is one companion per user, so "primary" is simply the oldest.
+        """
+        return (await self._ensure_default(user_id))[0]
+
     async def _public(self, companion: CompanionRecord) -> CompanionPublic:
         persona = await self._personas.get(companion.persona_id)
         if persona is None:  # pragma: no cover - the foreign key is RESTRICT
@@ -117,7 +124,7 @@ class CompanionService:
         Args:
             user_id: The signed-in user.
         """
-        companion = (await self._ensure_default(user_id))[0]
+        companion = await self.primary_companion(user_id)
         persona: PersonaRecord | None = await self._personas.get(companion.persona_id)
         if persona is None:  # pragma: no cover - the foreign key is RESTRICT
             raise RuntimeError(f"Companion {companion.id} references missing persona")
