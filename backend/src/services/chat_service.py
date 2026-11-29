@@ -23,7 +23,7 @@ from src.services.providers.base import TokenReport
 from src.services.providers.exceptions import ProviderError
 from src.services.safety.exceptions import SafetyInterventionError
 from src.services.safety.image_content_guard import ImageContentGuard
-from src.services.safety.media_policy import adult_prompt
+from src.services.safety.media_policy import media_prompt
 from src.services.safety.uncensored_guard import UncensoredSafetyGuard
 from src.services.safety.video_content_guard import VideoContentGuard
 from src.services.video_intent import detect_video_prompt
@@ -218,7 +218,7 @@ class ChatService:
         video_prompt = detect_video_prompt(latest_message) if latest_message else None
         if video_prompt is not None:
             async for event in self._stream_video_response(
-                latest_message, video_prompt, is_uncensored, request.video_model_id, context
+                latest_message, video_prompt, is_uncensored, request.video_model_id, context, persona.appearance
             ):
                 yield event
             return
@@ -233,7 +233,7 @@ class ChatService:
                 image_prompt, guard_text = followup.prompt, followup.guard_text
         if image_prompt is not None:
             async for event in self._stream_image_response(
-                guard_text, image_prompt, is_uncensored, request.image_model_id, context
+                guard_text, image_prompt, is_uncensored, request.image_model_id, context, persona.appearance
             ):
                 yield event
             return
@@ -285,7 +285,8 @@ class ChatService:
             await self._usage.record(kind, context, catalog_id, **amounts)
 
     async def _stream_image_response(
-        self, raw_message: str, prompt: str, is_uncensored: bool, model_id: str | None, context: RequestContext
+        self, raw_message: str, prompt: str, is_uncensored: bool, model_id: str | None, context: RequestContext,
+        appearance: str | None = None,
     ) -> AsyncIterator[StreamChunk]:
         """Generate an image for `prompt` and stream it as SSE chunks.
 
@@ -311,7 +312,7 @@ class ChatService:
         try:
             self._image_content_guard.check_prompt(raw_message, is_uncensored)
             provider, config = self._image_resolver.resolve(model_id)
-            image_url = await provider.generate_image(adult_prompt(prompt), config)
+            image_url = await provider.generate_image(media_prompt(prompt, appearance), config)
             await self._meter("image", context, config.catalog_id, units=1)
             await self._image_content_guard.check_output(raw_message, image_url)
             yield StreamChunk(type=StreamChunkType.IMAGE, content=image_url)
@@ -320,7 +321,8 @@ class ChatService:
             yield StreamChunk(type=StreamChunkType.ERROR, content=str(exc))
 
     async def _stream_video_response(
-        self, raw_message: str, prompt: str, is_uncensored: bool, model_id: str | None, context: RequestContext
+        self, raw_message: str, prompt: str, is_uncensored: bool, model_id: str | None, context: RequestContext,
+        appearance: str | None = None,
     ) -> AsyncIterator[StreamChunk]:
         """Generate a video for `prompt` and stream it as SSE chunks.
 
@@ -336,7 +338,7 @@ class ChatService:
         try:
             self._video_content_guard.check_prompt(raw_message, is_uncensored)
             provider, config = self._video_resolver.resolve(model_id)
-            video_url = await provider.generate_video(adult_prompt(prompt), config)
+            video_url = await provider.generate_video(media_prompt(prompt, appearance), config)
             await self._meter("video", context, config.catalog_id, units=1)
             await self._video_content_guard.check_output(raw_message, video_url)
             yield StreamChunk(type=StreamChunkType.VIDEO, content=video_url)

@@ -75,12 +75,20 @@ class PersonaRow(Base):
     tone: Mapped[str] = mapped_column(Text, nullable=False, server_default="")
     system_text: Mapped[str] = mapped_column(Text, nullable=False, server_default="")
     default_mode: Mapped[str] = mapped_column(String(16), nullable=False, server_default="companionship")
+    # How the character is presented (S7.3). Only starters have these for now; none of it reaches the system prompt.
+    tagline: Mapped[str] = mapped_column(Text, nullable=False, server_default="")
+    vibe: Mapped[str] = mapped_column(Text, nullable=False, server_default="")
+    greeting: Mapped[str] = mapped_column(Text, nullable=False, server_default="")
+    avatar_key: Mapped[str] = mapped_column(Text, nullable=False, server_default="")
+    appearance: Mapped[str] = mapped_column(Text, nullable=False, server_default="")
+    age: Mapped[int | None] = mapped_column(nullable=True)
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, server_default=func.now()
     )
 
     __table_args__ = (
         CheckConstraint("default_mode IN ('companionship','roleplay','intimate')", name="default_mode_valid"),
+        CheckConstraint("age IS NULL OR age >= 21", name="age_adult"),
     )
 
 

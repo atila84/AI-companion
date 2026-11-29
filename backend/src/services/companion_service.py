@@ -225,6 +225,24 @@ class CompanionService:
             follow["mode"] = persona.default_mode
         return follow
 
+    async def starter_persona(self, slug: str) -> PersonaConfig:
+        """Return the config for trying a starter without an account or a companion, always in `companionship`.
+
+        Args:
+            slug: A starter's slug.
+
+        Raises:
+            PersonaNotFoundError: No starter has that slug.
+        """
+        persona = await self._personas.get_starter_by_slug(slug)
+        if persona is None:
+            raise PersonaNotFoundError(slug)
+        trial = CompanionRecord(
+            id=persona.id, user_id=persona.id, persona_id=persona.id, name=persona.name, mode="companionship",
+            created_at=persona.created_at,
+        )
+        return persona_config_for(persona, trial)
+
     async def chat_persona(self, user_id: UUID, companion_id: UUID | None = None) -> PersonaConfig:
         """Return the persona config chat should use.
 

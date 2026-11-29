@@ -67,6 +67,8 @@ class ChatRequest(BaseModel):
             signed in and `messages` holds only the **new** user message: the
             server loads the earlier history, and saves both sides of the turn.
             `None` is the stateless mode, where the client sends everything.
+        persona_slug: A starter to talk to in a stateless chat (a visitor trying a character). Only a slug, never
+            persona text, and always played in `companionship`. Ignored for a saved chat.
     """
 
     messages: list[ChatMessage] = Field(min_length=1, max_length=_MAX_MESSAGES_PER_REQUEST)
@@ -74,6 +76,7 @@ class ChatRequest(BaseModel):
     image_model_id: str | None = None
     video_model_id: str | None = None
     session_id: UUID | None = None
+    persona_slug: str | None = Field(default=None, max_length=64, pattern=r"^[a-z0-9-]+$")
 
 
 class StreamChunkType(str, Enum):

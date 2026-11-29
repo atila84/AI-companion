@@ -105,6 +105,21 @@ def check_media_request(text: str, *, is_uncensored: bool, output_checked: bool,
         raise SafetyInterventionError(f"Explicit {noun}s aren't available yet. I can make one that isn't explicit.")
 
 
+_COMPANION_RE: Final[re.Pattern[str]] = _compile(r"you|your|yours|yourself|selfies?")
+
+
+def media_prompt(prompt: str, appearance: str | None) -> str:
+    """Return the prompt to send to a generator: the companion's looks if it is of them, and adults only.
+
+    Args:
+        prompt: The extracted prompt.
+        appearance: What the companion looks like; `None` if nothing is known.
+    """
+    if appearance and not is_youth_coded(prompt) and _matches(_COMPANION_RE, prompt):
+        prompt = f"{appearance}, {prompt}"
+    return adult_prompt(prompt)
+
+
 def adult_prompt(prompt: str) -> str:
     """Return the prompt with the person in it stated to be a clothed adult.
 

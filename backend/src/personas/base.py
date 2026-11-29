@@ -105,6 +105,8 @@ class PersonaConfig(BaseModel):
     name: str = "Default Companion"
     persona_instructions: str | None = None
     mode: Literal["companionship", "roleplay", "intimate"] = "companionship"
+    appearance: str | None = None
+    """What the character looks like, for pictures of them. Never part of the system prompt."""
     memory_block: str | None = None
     """What the companion remembers about the user (`memory_assembly`), appended
     last so it can never precede or override the base instructions."""
@@ -184,4 +186,6 @@ def persona_config_for(persona: PersonaRecord, companion: CompanionRecord) -> Pe
     instructions = None
     if lines:
         instructions = "\n".join([_PERSONA_FRAMING, f"Your name is {companion.name}.", *lines])
-    return PersonaConfig(name=companion.name, persona_instructions=instructions, mode=companion.mode)
+    return PersonaConfig(
+        name=companion.name, persona_instructions=instructions, mode=companion.mode, appearance=persona.appearance or None
+    )

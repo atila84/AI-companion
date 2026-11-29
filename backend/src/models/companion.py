@@ -33,6 +33,12 @@ class PersonaRecord(BaseModel):
     tone: str = Field(max_length=TEXT_MAX, description="How they speak.")
     system_text: str = Field(max_length=TEXT_MAX, description="Free-form extra instructions from the author.")
     default_mode: Mode = Field(description="The mode a new companion with this persona starts in.")
+    tagline: str = Field(default="", description="One line shown on the gallery card.")
+    vibe: str = Field(default="", description="Gallery filter: warm, calm, playful or story.")
+    greeting: str = Field(default="", description="Opening line. Display only: never sent to a model.")
+    avatar_key: str = Field(default="", description="Names a portrait file shipped with the app; never a URL.")
+    age: int | None = Field(default=None, ge=21, description="The fictional character's age; always an adult.")
+    appearance: str = Field(default="", description="What she looks like, for pictures of her. Not public.")
     created_at: datetime = Field(description="Creation time (UTC).")
 
 
@@ -64,6 +70,11 @@ class PersonaPublic(BaseModel):
     tone: str
     system_text: str = ""
     default_mode: Mode
+    tagline: str = Field(default="", description="One line shown on the gallery card.")
+    vibe: str = Field(default="", description="Gallery filter: warm, calm, playful or story.")
+    greeting: str = Field(default="", description="Opening line. Display only: never sent to a model.")
+    avatar_key: str = Field(default="", description="Names a portrait file shipped with the app; never a URL.")
+    age: int | None = Field(default=None, ge=21, description="The fictional character's age; always an adult.")
 
 
 class CompanionPublic(BaseModel):

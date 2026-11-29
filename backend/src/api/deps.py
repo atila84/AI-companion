@@ -71,7 +71,7 @@ from src.services.age_verification.service import AgeVerificationService
 from src.services.safety.crisis_log import CrisisEventLog, DbCrisisEventLog
 from src.services.auth_service import AuthService
 from src.services.chat_session_service import ChatSessionNotFoundError, ChatSessionService
-from src.services.companion_service import CompanionService
+from src.services.companion_service import CompanionService, PersonaNotFoundError
 from src.services.conversation_service import ConversationService
 from src.services.memory_extraction import MemoryExtractor
 from src.services.memory_service import MemoryService
@@ -329,7 +329,9 @@ class ChatPersonaResolver:
         self._sessions = sessions
         self._age = age
 
-    async def resolve(self, user: UserPublic | None, session_id: UUID | None) -> PersonaConfig:
+    async def resolve(
+        self, user: UserPublic | None, session_id: UUID | None, persona_slug: str | None = None
+    ) -> PersonaConfig:
         """Return the persona for this turn.
 
         Anonymous requests get the default persona. A companion left in `intimate` mode by a user who is
@@ -339,10 +341,14 @@ class ChatPersonaResolver:
         Args:
             user: The signed-in user, if any.
             session_id: The saved chat, or `None` for a stateless one (played by the oldest companion).
+            persona_slug: A starter being tried in a stateless chat.
 
         Raises:
             ChatSessionNotFoundError: The chat does not exist or is not the user's.
+            PersonaNotFoundError: No starter has that slug.
         """
+        if session_id is None and persona_slug is not None:
+            return await self._companions.starter_persona(persona_slug)
         if user is None:
             return PersonaConfig()
         companion_id: UUID | None = None
@@ -373,7 +379,9 @@ async def get_chat_persona(
 ) -> PersonaConfig:
     """Return the persona for a chat request, from the chat named in its body. 404 if it is not the user's."""
     try:
-        return await resolver.resolve(user, request.session_id)
+        return await resolver.resolve(user, request.session_id, request.persona_slug)
+    except PersonaNotFoundError:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Character not found") from None
     except ChatSessionNotFoundError:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Session not found") from None
 

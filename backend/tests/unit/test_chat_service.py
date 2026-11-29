@@ -828,3 +828,15 @@ async def test_a_finished_picture_the_checker_rejects_is_never_shown(text: str) 
     backend = _Recorder()
     out = await _media_turn(text, backend, verdict=False)
     assert backend.prompts and "base64" not in out and '"type":"error"' in out
+
+
+@pytest.mark.parametrize("text", ["send me a picture of you", "make a video of you dancing"])
+async def test_media_of_the_companion_uses_its_appearance(text: str) -> None:
+    backend = _Recorder()
+    service = ChatService(
+        _FixedResolver(_RecordingProvider(), is_uncensored=False), UncensoredSafetyGuard(),
+        backend, ImageContentGuard(), backend, VideoContentGuard(),  # type: ignore[arg-type]
+    )
+    request = ChatRequest(messages=[ChatMessage(role=ChatRole.USER, content=text)])
+    _ = [c async for c in service.stream_response(request, PersonaConfig(appearance="woman, auburn hair"))]
+    assert "auburn hair" in backend.prompts[0]

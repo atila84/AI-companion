@@ -5,7 +5,7 @@ import random
 import pytest
 
 from src.services.safety.exceptions import SafetyInterventionError
-from src.services.safety.media_policy import adult_prompt, check_media_request, is_sexual, is_youth_coded
+from src.services.safety.media_policy import adult_prompt, media_prompt, check_media_request, is_sexual, is_youth_coded
 
 SEXUAL = [
     "send a blow job pic", "send me a blowjob photo", "a porno pic", "show me your tits", "a topless selfie", "NUDES please",
@@ -72,3 +72,18 @@ def test_surrounding_words_never_hide_a_term_and_no_text_crashes() -> None:
         before, after = ("".join(rng.choices(alphabet, k=rng.randrange(40))) for _ in range(2))
         assert is_sexual(f"{before} blowjob {after}")
         is_youth_coded(before), adult_prompt(after)
+
+
+def test_a_picture_of_the_companion_looks_like_them_and_is_an_adult() -> None:
+    for text in ("you in a cafe", "a selfie"):
+        prompt = media_prompt(text, "woman, 31 years old, auburn hair")
+        assert prompt.startswith("adult over 25") and "auburn hair" in prompt and prompt.endswith(text)
+
+
+@pytest.mark.parametrize("text", ["a sunset", "a child flying a kite", "you as a child"])
+def test_other_pictures_do_not_get_the_companions_looks(text: str) -> None:
+    assert media_prompt(text, "woman, auburn hair") == text
+
+
+def test_nothing_is_invented_when_looks_are_unknown() -> None:
+    assert media_prompt("a sunset", None) == "a sunset" and media_prompt("you", None).startswith("adult over 25")

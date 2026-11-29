@@ -162,6 +162,12 @@ omitted; `CompanionService.resolve` is the only way from a client id to a compan
 Pinned by `tests/integration/test_several_companions.py` and the `nothing_leaks_between_companions` recall scenario.
 A new user still gets an automatic default companion until the gallery exists (S7.5).
 
+**Characters (S7.3).** Eight starters (all women, 26 to 41, fictional) carry `tagline`, `vibe`, `greeting`, `avatar_key`, `age` and
+`appearance`. **None of it reaches the system prompt**: the first five are display only, and `appearance` (not public) only goes
+into pictures of the companion (`media_policy.media_prompt`). `avatar_key` names a file in `frontend/public/portraits/`, never a
+URL; the database refuses an age under 21. A visitor tries one with `persona_slug` on a stateless chat: a slug only, never text,
+always in `companionship`. Custom personas have none of these fields yet (S7.7).
+
 Properties that must survive any persona-authoring feature (`SPEC.md` §3):
 - `compose_system_prompt` always puts `BASE_SYSTEM_INSTRUCTIONS` / `INTIMATE_MODE_SYSTEM_INSTRUCTIONS`
   **first**; persona text is only ever appended after it.
