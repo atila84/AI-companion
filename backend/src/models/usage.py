@@ -67,3 +67,36 @@ class UserCost(BaseModel):
     def cost_usd(self) -> float:
         """The cost in dollars."""
         return self.cost_micros / MICROS_PER_USD
+
+
+class WindowUsage(BaseModel):
+    """What one user has used within a rolling window, from a single query."""
+
+    messages: int = Field(ge=0, description="Chat replies.")
+    images: int = Field(ge=0)
+    videos: int = Field(ge=0)
+    cost_micros: int = Field(ge=0)
+    oldest_at: datetime | None = Field(default=None, description="When the oldest counted event happened.")
+
+
+class Allowance(BaseModel):
+    """One limited resource, as the user is shown it."""
+
+    used: int = Field(ge=0)
+    limit: int | None = Field(description="`None` means unlimited.")
+
+
+class UsageSnapshot(BaseModel):
+    """The user's own usage against their tier's fair-use limits (S4.2.3). Deliberately shows no dollar amounts."""
+
+    tier: str
+    window_hours: int
+    messages: Allowance
+    images: Allowance
+    videos: Allowance
+    budget_used_percent: int | None = Field(
+        description="Share of the daily fair-use budget used (0-100+), or `None` if the tier has no budget."
+    )
+    resets_in_seconds: int | None = Field(
+        description="When the oldest counted usage ages out of the window, so something frees up; `None` if nothing is counted."
+    )

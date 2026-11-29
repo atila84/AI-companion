@@ -32,6 +32,12 @@ class FakeChat:
     def requires_intimate_tier(self, *args: object, **kwargs: object) -> bool:
         return False
 
+    def is_crisis(self, *args: object, **kwargs: object) -> bool:
+        return False
+
+    def generation_kind(self, *args: object, **kwargs: object) -> str:
+        return "chat"
+
     async def stream_chunks(self, request: ChatRequest, persona: PersonaConfig | None = None, **_: object) -> AsyncIterator[StreamChunk]:
         yield StreamChunk(type=StreamChunkType.TOKEN, content="Noted!")
         yield StreamChunk(type=StreamChunkType.DONE)

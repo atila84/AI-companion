@@ -603,3 +603,54 @@ body {
   margin: 1.5rem 0 0.5rem;
   font-size: 1.05rem;
 }
+
+.usage-meter {
+  margin: 0.5rem 0;
+  padding: 0.5rem 0.6rem;
+  border-radius: 6px;
+  background: #f6f6f9;
+  font-size: 0.75rem;
+}
+
+.usage-title {
+  font-weight: 600;
+  margin-bottom: 0.25rem;
+}
+
+.usage-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.usage-row {
+  display: flex;
+  justify-content: space-between;
+}
+
+.usage-row--near {
+  color: #a15c00;
+  font-weight: 600;
+}
+
+.usage-budget {
+  height: 5px;
+  margin-top: 0.4rem;
+  border-radius: 3px;
+  background: #ddd;
+  overflow: hidden;
+}
+
+.usage-bar {
+  height: 100%;
+  background: #4a7;
+}
+
+.usage-bar--near {
+  background: #d98a00;
+}
+
+.usage-reset {
+  margin-top: 0.25rem;
+  color: #a15c00;
+}

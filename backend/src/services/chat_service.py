@@ -1,6 +1,7 @@
 """Orchestrates persona wrapping, provider resolution, and streaming for one chat turn."""
 
 import logging
+from typing import Literal
 from collections.abc import AsyncIterator
 
 from src.models.chat import ChatRequest, StreamChunk, StreamChunkType
@@ -90,6 +91,18 @@ class ChatService:
             await self._crisis_log.record(event)
         except Exception as exc:  # noqa: BLE001
             logger.error("crisis event NOT recorded: %s", type(exc).__name__)
+
+    def generation_kind(self, request: ChatRequest) -> Literal["chat", "image", "video"]:
+        """What this request will generate, by the same rules `stream_chunks` branches on.
+
+        Routes use it to check the right fair-use allowance before anything is saved or streamed.
+        """
+        latest = request.messages[-1].content if request.messages else None
+        if latest and detect_video_prompt(latest) is not None:
+            return "video"
+        if latest and (detect_image_prompt(latest) is not None or detect_image_followup(request.messages) is not None):
+            return "image"
+        return "chat"
 
     def is_crisis(self, request: ChatRequest) -> bool:
         """Whether the latest message is a crisis disclosure that must be answered with resources.

@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { API_BASE_URL, apiFetch, ensureOk, ApiError } from "./http";
+import { API_BASE_URL, apiFetch, describeWait, ensureOk, ApiError } from "./http";
 
 const json = (status: number, body: unknown = {}): Response =>
   new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json" } });
@@ -128,5 +128,38 @@ describe("ensureOk", () => {
   it("falls back to a generic message for a non-JSON error body", async () => {
     const error = await ensureOk(new Response("<html>", { status: 502 }), "Could not load").catch((e) => e);
     expect(error.message).toBe("Could not load (502)");
+  });
+});
+
+describe("usage limits", () => {
+  it("tells the user when more frees up and where to look", async () => {
+    const limited = new Response(JSON.stringify({ detail: "usage_limit_reached" }), {
+      status: 429,
+      headers: { "Content-Type": "application/json", "Retry-After": "10800" },
+    });
+
+    const error = await ensureOk(limited, "Chat request failed").catch((e) => e);
+
+    expect(error.code).toBe("usage_limit_reached");
+    expect(error.message).toMatch(/usage limit/);
+    expect(error.message).toMatch(/about 3 hours/);
+    expect(error.message).toMatch(/sidebar/);
+  });
+
+  it("still says something useful when there is no Retry-After", async () => {
+    const limited = new Response(JSON.stringify({ detail: "usage_limit_reached" }), { status: 429 });
+
+    const error = await ensureOk(limited, "x").catch((e) => e);
+
+    expect(error.message).toBe("You have reached your usage limit for now.");
+  });
+
+  it.each([
+    [30, "a minute"],
+    [600, "about 10 minutes"],
+    [3600, "about an hour"],
+    [7200, "about 2 hours"],
+  ])("describes a wait of %i seconds as %s", (seconds, words) => {
+    expect(describeWait(seconds)).toBe(words);
   });
 });

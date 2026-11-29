@@ -9,7 +9,7 @@ from sqlalchemy import case, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.db import get_session_factory
-from src.models.usage import UsageEvent, UsageRecord, UserCost
+from src.models.usage import UsageEvent, UsageRecord, UserCost, WindowUsage
 from src.repositories.orm import UsageEventRow
 
 
@@ -41,6 +41,29 @@ class UsageRepository:
         await self._session.flush()
         await self._session.refresh(row)
         return UsageRecord.model_validate(row)
+
+    async def window_usage(self, user_id: UUID, since: datetime) -> WindowUsage:
+        """What one user has used since `since`: **one query**, so enforcing a limit adds a single round trip.
+
+        Args:
+            user_id: The user.
+            since: Start of the rolling window.
+        """
+        row = (
+            await self._session.execute(
+                select(
+                    func.count().filter(UsageEventRow.kind == "chat").label("messages"),
+                    func.count().filter(UsageEventRow.kind == "image").label("images"),
+                    func.count().filter(UsageEventRow.kind == "video").label("videos"),
+                    func.coalesce(func.sum(UsageEventRow.cost_micros), 0).label("cost"),
+                    func.min(UsageEventRow.created_at).label("oldest"),
+                ).where(UsageEventRow.user_id == user_id, UsageEventRow.created_at >= since)
+            )
+        ).one()
+        return WindowUsage(
+            messages=int(row.messages), images=int(row.images), videos=int(row.videos),
+            cost_micros=int(row.cost), oldest_at=row.oldest,
+        )
 
     async def cost_by_user(self, start: datetime, end: datetime, *, user_id: UUID | None = None) -> list[UserCost]:
         """Cost per user and kind for `[start, end)`: **one query** (the S4.2.1 acceptance criterion).

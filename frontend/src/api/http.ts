@@ -24,7 +24,17 @@ const FRIENDLY_CODES: Record<string, string> = {
   age_verification_required:
     "That is for verified adults (18+). Open \"Your companion\" and verify your age to use it.",
   age_verification_unavailable: "Age verification is not available yet, so 18+ features are switched off.",
+  usage_limit_reached: "You have reached your usage limit for now.",
 };
+
+/** "about 3 hours", "about 20 minutes": when something frees up, in words a person can act on. */
+export function describeWait(seconds: number): string {
+  if (seconds < 90) return "a minute";
+  const minutes = Math.round(seconds / 60);
+  if (minutes < 60) return `about ${minutes} minutes`;
+  const hours = Math.round(minutes / 60);
+  return hours === 1 ? "about an hour" : `about ${hours} hours`;
+}
 
 const CSRF_COOKIE = "csrf_token";
 const CSRF_HEADER = "X-CSRF-Token";
@@ -103,6 +113,10 @@ export async function ensureOk(response: Response, fallback: string): Promise<Re
     if (typeof body.detail === "string") {
       message = FRIENDLY_CODES[body.detail] ?? body.detail;
       code = body.detail;
+      const retryAfter = Number(response.headers.get("Retry-After"));
+      if (code === "usage_limit_reached" && retryAfter > 0) {
+        message += ` More frees up in ${describeWait(retryAfter)}; your usage is shown in the sidebar.`;
+      }
     }
   } catch {
     // Non-JSON error body: keep the generic message.

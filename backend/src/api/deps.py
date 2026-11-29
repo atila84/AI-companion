@@ -26,6 +26,7 @@ from src.config import split_keys
 from src.repositories.companion_repository import CompanionRepository, PersonaRepository
 from src.repositories.session_deps import (
     get_age_verification_repository,
+    get_usage_repository,
     get_chat_session_repository,
     get_commit,
     get_companion_repository,
@@ -40,7 +41,8 @@ from src.repositories.session_repository import SessionRepository
 from src.repositories.user_repository import UserRepository
 from src.repositories.age_verification_repository import AgeVerificationRepository
 from src.repositories.crisis_event_repository import crisis_scope
-from src.repositories.usage_repository import usage_scope
+from src.services.usage.fair_use import FairUseService
+from src.repositories.usage_repository import UsageRepository, usage_scope
 from src.services.usage.meter import DbUsageLog, UsageMeter
 from src.services.usage.pricing import UsagePricing
 from src.services.age_verification.base import AgeVerificationProvider
@@ -106,6 +108,25 @@ def _pricing_for(catalog_signature: str) -> UsagePricing:
 def get_usage_meter(settings: Settings = Depends(get_settings)) -> UsageMeter:
     """Return the meter that records what each generation costs; it uses its own database sessions."""
     return UsageMeter(_pricing_for(repr([e.id for e in settings.model_catalog])), DbUsageLog(usage_scope()))
+
+
+def get_fair_use_service(
+    usage: UsageRepository = Depends(get_usage_repository),
+    settings: Settings = Depends(get_settings),
+) -> FairUseService:
+    """Return the fair-use limiter, reading this request's usage in one query."""
+    return FairUseService(usage, settings)
+
+
+@lru_cache
+def _anonymous_chat_limiter(max_requests: int, window_seconds: int) -> RateLimiter:
+    """Return the process-wide limiter for anonymous chat (state must persist across requests)."""
+    return RateLimiter(max_requests, window_seconds)
+
+
+async def get_anonymous_chat_limiter(request: Request, settings: Settings = Depends(get_settings)) -> RateLimiter:
+    """Return the anonymous-chat limiter; the route applies it only to visitors who are not signed in."""
+    return _anonymous_chat_limiter(settings.anonymous_chat_max_requests, settings.anonymous_chat_window_seconds)
 
 
 def get_crisis_event_log() -> CrisisEventLog:

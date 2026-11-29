@@ -319,6 +319,20 @@ is the expensive one), and the background fact-extraction and session-summary ca
 - Observed live: the background extraction call costs more input tokens than the chat reply itself, so check
   `memory_extraction` before blaming chat for a margin problem.
 
+**Fair use (S4.2.2) and the user's own usage (S4.2.3).** `services/usage/fair_use.py` + `TierLimits` in `config.py`
+(`tier_limits`, per tier: messages / images / videos per day and a daily cost budget; `None` = unlimited; an unknown
+tier gets the `free` limits, never unlimited). Checked in `api/routes/chat.py` **before anything is saved or
+streamed**, using one query over the same `usage_events` the cost report reads: 429 `usage_limit_reached` with
+`Retry-After` (when the oldest counted usage ages out) and `X-Usage-Limit` (which allowance). The kind comes from
+`ChatService.generation_kind`, which mirrors the engine's own branching, so a video request is checked against
+videos, not messages. A user can overshoot the budget by the one reply in flight. **A crisis disclosure is never
+limited** (safety outranks quotas, as it outranks the age gate; a test pins it). Anonymous visitors, whose cost
+cannot be attributed, are bounded per IP (`anonymous_chat_max_requests` per window, in-memory like the auth limiter).
+`GET /api/usage` and the sidebar `UsageMeter` show counts and a budget percentage, **never dollars**.
+`FAIR_USE_ENABLED=false` turns it off for local development. The limit values are placeholders to **[VALIDATE]**
+against unit economics (`VISION.md` §5); "free = no media" is an *entitlement* and belongs to S4.1.2, not here.
+CORS must **expose** `Retry-After` / `X-Usage-Limit` (`main.py`), or the browser cannot read them: found live.
+
 ### Safety layer
 
 **Crisis screening (S3.2.1, SB 243).** `services/safety/crisis.py` is a deterministic, first-person pattern screen

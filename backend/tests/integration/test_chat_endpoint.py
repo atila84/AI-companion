@@ -17,6 +17,7 @@ from datetime import datetime, timezone
 from src.api.deps import (
     get_age_verification_service,
     get_chat_persona,
+    get_fair_use_service,
     get_optional_user,
     get_provider_resolver,
 )
@@ -71,6 +72,11 @@ def app_module():
     return app
 
 
+class _NoLimits:
+    async def check(self, *args: object, **kwargs: object) -> None:
+        return None
+
+
 class _Age:
     def __init__(self, verified: bool) -> None:
         self.verified = verified
@@ -86,10 +92,11 @@ def _signed_in(app, *, verified: bool):  # noqa: ANN001, ANN202
     app.dependency_overrides[get_optional_user] = lambda: user
     app.dependency_overrides[get_chat_persona] = lambda: PersonaConfig()
     app.dependency_overrides[get_age_verification_service] = lambda: _Age(verified)
+    app.dependency_overrides[get_fair_use_service] = lambda: _NoLimits()
     try:
         yield
     finally:
-        for dep in (get_optional_user, get_chat_persona, get_age_verification_service):
+        for dep in (get_optional_user, get_chat_persona, get_age_verification_service, get_fair_use_service):
             app.dependency_overrides.pop(dep, None)
 
 

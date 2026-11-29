@@ -30,6 +30,16 @@ class RecordingChat:
     def requires_intimate_tier(self, *args: object, **kwargs: object) -> bool:
         return False
 
+
+    def is_crisis(self, *args: object, **kwargs: object) -> bool:
+
+        return False
+
+
+    def generation_kind(self, *args: object, **kwargs: object) -> str:
+
+        return "chat"
+
     async def stream_response(self, request: object, persona: PersonaConfig | None = None, **_: object) -> AsyncIterator[str]:
         self.persona = persona
         yield 'data: {"type":"done","content":null}\n\n'

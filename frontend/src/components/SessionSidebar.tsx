@@ -1,5 +1,6 @@
 import { useState } from "react";
 import type { ChatSession } from "../types/chat";
+import { UsageMeter } from "./UsageMeter";
 
 interface SessionSidebarProps {
   sessions: ChatSession[];
@@ -12,6 +13,8 @@ interface SessionSidebarProps {
   onSignOut: () => void;
   onOpenMemory: () => void;
   onOpenCompanion: () => void;
+  /** Changes after every turn so the usage meter re-reads. */
+  usageKey?: unknown;
 }
 
 /** The user's chats: switch, start, rename (double-click a title) and delete. */
@@ -26,6 +29,7 @@ export function SessionSidebar({
   onSignOut,
   onOpenMemory,
   onOpenCompanion,
+  usageKey,
 }: SessionSidebarProps): React.JSX.Element {
   const [editingId, setEditingId] = useState<string | null>(null);
   const [draft, setDraft] = useState("");
@@ -81,6 +85,7 @@ export function SessionSidebar({
           </li>
         ))}
       </ul>
+      <UsageMeter refreshKey={usageKey} />
       <button className="link-button sidebar-memory" onClick={onOpenCompanion}>
         Your companion
       </button>

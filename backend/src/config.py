@@ -274,6 +274,34 @@ def _default_video_catalog() -> list[VideoCatalogEntry]:
     ]
 
 
+class TierLimits(BaseModel):
+    """What one subscription tier may use per rolling window (fair use, S4.2.2). `None` means unlimited.
+
+    Attributes:
+        messages_per_day: Chat replies.
+        images_per_day: Generated images.
+        videos_per_day: Generated video clips (the expensive kind, so it has its own limit).
+        cost_budget_usd_per_day: Estimated generation cost (`services/usage/pricing.py`), all kinds
+            including the background memory and summary calls. Checked *before* a generation, so a user
+            can overshoot by the one reply in flight.
+    """
+
+    messages_per_day: int | None = Field(default=None, ge=0)
+    images_per_day: int | None = Field(default=None, ge=0)
+    videos_per_day: int | None = Field(default=None, ge=0)
+    cost_budget_usd_per_day: float | None = Field(default=None, ge=0)
+
+
+def _default_tier_limits() -> dict[str, TierLimits]:
+    """Placeholder fair-use limits per tier. **[VALIDATE]** against real unit economics (`VISION.md` §5:
+    margin inverts at ~6x median usage) and the pricing table before launch."""
+    return {
+        "free": TierLimits(messages_per_day=200, images_per_day=10, videos_per_day=2, cost_budget_usd_per_day=0.50),
+        "companion": TierLimits(images_per_day=50, videos_per_day=5, cost_budget_usd_per_day=3.00),
+        "intimate": TierLimits(images_per_day=100, videos_per_day=10, cost_budget_usd_per_day=6.00),
+    }
+
+
 class Settings(BaseSettings):
     """Runtime configuration for the AI Companion backend.
 
@@ -377,6 +405,12 @@ class Settings(BaseSettings):
             nobody reaches intimate mode or an uncensored model. `dev_stub` marks
             everyone verified instantly and exists only for local development.
             Real vendors are added in `services/age_verification/providers.py`.
+        fair_use_enabled: Enforce per-tier usage limits (S4.2.2). Turn off only for local development.
+        tier_limits: Per-tier limits (`TierLimits`). A user whose tier is not listed gets the `free` limits.
+        fair_use_window_hours: Length of the rolling window the limits apply to.
+        anonymous_chat_max_requests: Chat requests one anonymous client (by IP) may make per window. Anonymous
+            chat uses the default model and cannot be attributed to a user, so it needs its own ceiling.
+        anonymous_chat_window_seconds: Length of that window.
         session_summary_enabled: Summarize the older part of long saved
             conversations (S2.2.1) so the prompt stays the same size however
             long a session runs. Turn off to stop sending them for summarizing.
@@ -432,6 +466,11 @@ class Settings(BaseSettings):
     memory_extraction_timeout_seconds: int = Field(default=30, gt=0)
     memory_prompt_token_budget: int = Field(default=400, ge=0, le=4000)
     episodic_prompt_token_budget: int = Field(default=600, ge=0, le=4000)
+    fair_use_enabled: bool = True
+    tier_limits: dict[str, TierLimits] = Field(default_factory=_default_tier_limits)
+    fair_use_window_hours: int = Field(default=24, gt=0, le=168)
+    anonymous_chat_max_requests: int = Field(default=20, gt=0)
+    anonymous_chat_window_seconds: int = Field(default=3600, gt=0)
     age_verification_provider: Literal["none", "dev_stub"] = "none"
     session_summary_enabled: bool = True
     session_summary_model_id: str | None = None

@@ -8,6 +8,8 @@ from fastapi.responses import StreamingResponse
 from src.api.cookies import require_csrf
 from src.api.deps import (
     get_age_verification_service,
+    get_anonymous_chat_limiter,
+    get_fair_use_service,
     get_chat_persona,
     get_chat_service,
     get_conversation_service,
@@ -18,12 +20,17 @@ from src.models.chat import ChatRequest
 from src.models.request_context import RequestContext
 from src.personas.base import PersonaConfig
 from src.services.age_verification.service import AgeVerificationService
+from src.api.rate_limit import RateLimiter
 from src.services.chat_service import AGE_VERIFICATION_REQUIRED, ChatService
+from src.services.usage.fair_use import FairUseService, UsageLimitReached
 from src.services.chat_session_service import ChatSessionNotFoundError
 from src.services.conversation_service import ConversationService, InvalidTurnError
 from src.utils.sse import format_sse
 
 router = APIRouter(prefix="/api/chat", tags=["chat"])
+
+#: Stable code for "you have used your allowance"; the UI maps it to a sentence, `Retry-After` says when.
+USAGE_LIMIT_REACHED = "usage_limit_reached"
 
 
 @router.post("/stream")
@@ -35,6 +42,8 @@ async def stream_chat(
     persona: PersonaConfig = Depends(get_chat_persona),
     user: UserPublic | None = Depends(get_optional_user),
     age: AgeVerificationService = Depends(get_age_verification_service),
+    fair_use: FairUseService = Depends(get_fair_use_service),
+    anonymous_limiter: RateLimiter = Depends(get_anonymous_chat_limiter),
 ) -> StreamingResponse:
     """Stream a companion reply as Server-Sent Events.
 
@@ -56,6 +65,8 @@ async def stream_chat(
         persona: The signed-in user's companion persona, or the default when anonymous.
         user: The signed-in user, if any.
         age: Answers whether the user is a verified adult.
+        fair_use: Enforces the user's tier limits (S4.2.2).
+        anonymous_limiter: Bounds what an anonymous visitor can cost, by client address.
 
     Returns:
         A `text/event-stream` response.
@@ -74,6 +85,24 @@ async def stream_chat(
         if user is None:
             raise HTTPException(status.HTTP_401_UNAUTHORIZED, AGE_VERIFICATION_REQUIRED)
         raise HTTPException(status.HTTP_403_FORBIDDEN, AGE_VERIFICATION_REQUIRED)
+
+    # Fair use (S4.2.2), decided before anything is saved or streamed. A crisis disclosure is never limited:
+    # safety outranks quotas, exactly as it outranks the age gate.
+    if not chat_service.is_crisis(request):
+        if user is None:
+            retry = anonymous_limiter.check(http_request.client.host if http_request.client else "unknown")
+            if retry is not None:
+                raise HTTPException(
+                    status.HTTP_429_TOO_MANY_REQUESTS, USAGE_LIMIT_REACHED, headers={"Retry-After": str(int(retry) + 1)}
+                )
+        else:
+            try:
+                await fair_use.check(user.id, user.tier, chat_service.generation_kind(request))
+            except UsageLimitReached as exc:
+                raise HTTPException(
+                    status.HTTP_429_TOO_MANY_REQUESTS, USAGE_LIMIT_REACHED,
+                    headers={"Retry-After": str(exc.retry_after_seconds), "X-Usage-Limit": exc.resource},
+                ) from None
 
     if request.session_id is None:
         return StreamingResponse(

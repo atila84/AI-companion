@@ -19,6 +19,7 @@ from src.api.routes.health import router as health_router
 from src.api.routes.models import router as models_router
 from src.api.routes.age_verification import router as age_verification_router
 from src.api.routes.memory import router as memory_router
+from src.api.routes.usage import router as usage_router
 from src.api.routes.safety import router as safety_router
 from src.api.routes.personas import router as personas_router
 from src.config import get_settings
@@ -94,6 +95,9 @@ def create_app() -> FastAPI:
         allow_credentials=True,
         allow_methods=["*"],
         allow_headers=["*"],
+        # A browser hides every response header except a short safelist from cross-origin JavaScript. These two
+        # are how the UI learns *when* a usage limit frees up (S4.2.2); without them it can only say "no".
+        expose_headers=["Retry-After", "X-Usage-Limit"],
     )
     app.include_router(health_router)
     app.include_router(auth_router)
@@ -102,6 +106,7 @@ def create_app() -> FastAPI:
     app.include_router(chat_router)
     app.include_router(age_verification_router)
     app.include_router(safety_router)
+    app.include_router(usage_router)
     app.include_router(memory_router)
     app.include_router(personas_router)
     app.include_router(models_router)

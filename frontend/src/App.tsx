@@ -177,6 +177,7 @@ export function App(): React.JSX.Element {
             onSignOut={handleSignOut}
             onOpenMemory={() => setPanel("memory")}
             onOpenCompanion={() => setPanel("companion")}
+            usageKey={sessions.map((s) => s.last_message_at).join("|")}
           />
           <div className="workspace-main">
             {error && <div className="chat-error">{error}</div>}
