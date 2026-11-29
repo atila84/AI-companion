@@ -40,6 +40,6 @@ All marked `[VALIDATE]` in the code and docs.
 - **Crisis report**: California requires the first annual report by **1 Jul 2027** (`scripts/crisis_report.py`).
 - **Local `.env`**: I added `AGE_VERIFICATION_PROVIDER=dev_stub` to your gitignored `backend/.env` so your local 18+ testing works. Remove it if you do not want that.
 
-## 5. Not blocked, but I will not do these unless you say so
+## 5. Status of what I could build myself
 
-Building these needs no decision from you, so I carry on with them in this order: and a recall eval that runs against a real model. (Email verification at sign-up is done; it needs section 1 item 3, real email sending, to work for real users.)
+Everything buildable without a decision from you is done. Left: your decisions and vendors (sections 1 to 3). (Email verification at sign-up is done; it needs section 1 item 3, real email sending, to work for real users.)

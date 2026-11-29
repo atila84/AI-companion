@@ -295,7 +295,10 @@ contain user content). Rules that must hold:
   not contain (recall, corrections, forgetting, user edits, pinning under a budget, reset, pause, no cross-user
   leaks). It tests the pipeline, not model quality, so it is stable enough to gate CI. **Any change to memory should
   add or adjust a scenario here**; a bug found by it (the summary leak above) belongs here as a scenario first.
-  Not yet: a mode that runs the same scenarios against a real model to score extraction quality.
+  **Real-model mode:** `cd backend && PYTHONPATH=. python ../scripts/recall_eval_real.py ollama/dolphin-llama3` runs the same
+  conversations with a genuine model doing extraction and summaries (`run_scenario(real=...)`) and prints a scorecard. It
+  measures the *model*, so it is never a CI gate; scenarios that edit/forget/pin by scripted key are skipped (a real model
+  picks its own keys; needles match on the value only). First run on `ollama/dolphin-llama3`: 19/20 (95%); it missed a fact stated ten sessions earlier (`sister: Anna`). It writes to the test DB for real and deletes the `eval-*`/`bystander-*` users afterwards.
 
 ### Usage metering (S4.2.1)
 

@@ -145,11 +145,11 @@ class EvalModel(CompanionModelProvider):
 
 
 class _Resolver:
-    def __init__(self, provider: CompanionModelProvider) -> None:
-        self._provider = provider
+    def __init__(self, provider: CompanionModelProvider, model: str = "eval") -> None:
+        self._provider, self._model = provider, model
 
     def resolve(self, model_id: str | None, persona: PersonaConfig):  # noqa: ANN201
-        return self._provider, ProviderConfig(model="eval"), False
+        return self._provider, ProviderConfig(model=self._model), False
 
 
 class _Chat:
@@ -180,8 +180,11 @@ class _Chat:
 class _World:
     """One user, their companion and every real service wired over a shared (rolled-back) session."""
 
-    def __init__(self, db: AsyncSession, email: str, turns: list[Turn], facts_budget: int, episodic_budget: int) -> None:
-        self.db, self.email = db, email
+    def __init__(
+        self, db: AsyncSession, email: str, turns: list[Turn], facts_budget: int, episodic_budget: int,
+        real: tuple[CompanionModelProvider, str] | None = None,
+    ) -> None:
+        self.db, self.email, self._real = db, email, real
         self.chat = _Chat()
         # Coroutines, run one at a time by `settle`: production gives each background task its own
         # database session, but this harness shares one, which must not be used concurrently.
@@ -201,7 +204,8 @@ class _World:
         self.facts = MemoryRepository(db, CIPHER)
         messages, summaries = MessageRepository(db, CIPHER), SessionSummaryRepository(db, CIPHER)
         self.sessions = ChatSessionRepository(db)
-        resolver, model = _Resolver(EvalModel(self._turns)), None
+        # Scripted stand-in by default; with `real`, the extractor and summarizer are a genuine model.
+        resolver, model = (_Resolver(*self._real) if self._real else _Resolver(EvalModel(self._turns))), None
 
         @asynccontextmanager
         async def memory_scope() -> AsyncIterator[MemoryUnitOfWork]:
@@ -276,12 +280,16 @@ class _World:
         return compose_system_prompt(seen), estimate_tokens(memory_text)
 
 
-async def run_scenario(db: AsyncSession, scenario: Scenario) -> ScenarioResult:
+async def run_scenario(
+    db: AsyncSession, scenario: Scenario, real: tuple[CompanionModelProvider, str] | None = None
+) -> ScenarioResult:
     """Run one scenario end to end and score its probe.
 
     Args:
         db: A session whose writes are rolled back afterwards.
         scenario: The scripted conversations and the probe.
+        real: `(provider, model name)` to run extraction and summaries on a real model instead of the scripted
+            stand-in. That measures the *model's* extraction quality (`scripts/recall_eval_real.py`); it is not a gate.
 
     Returns:
         Which checks held, with a human-readable line per failure.
@@ -289,11 +297,11 @@ async def run_scenario(db: AsyncSession, scenario: Scenario) -> ScenarioResult:
     everyone = [t for s in (*scenario.sessions, *scenario.bystander) for t in s.turns]
     tag = uuid.uuid4().hex[:8]
     if scenario.bystander:
-        other = _World(db, f"bystander-{tag}@example.com", everyone, scenario.facts_budget, scenario.episodic_budget)
+        other = _World(db, f"bystander-{tag}@example.com", everyone, scenario.facts_budget, scenario.episodic_budget, real)
         await other.setup()
         for script in scenario.bystander:
             await other.session(script)
-    world = _World(db, f"eval-{tag}@example.com", everyone, scenario.facts_budget, scenario.episodic_budget)
+    world = _World(db, f"eval-{tag}@example.com", everyone, scenario.facts_budget, scenario.episodic_budget, real)
     await world.setup()
     for script in scenario.sessions:
         await world.session(script)
@@ -302,6 +310,8 @@ async def run_scenario(db: AsyncSession, scenario: Scenario) -> ScenarioResult:
     lowered, failures, checks = prompt.lower(), [], 0
     for needle in scenario.probe.must_contain:
         checks += 1
+        if real and ": " in needle:
+            needle = needle.split(": ", 1)[1]  # a real model chooses its own key ("dog_name"); only the value is scripted
         if needle.lower() not in lowered:
             failures.append(f"forgot: expected {needle!r} in the prompt")
     for needle in scenario.probe.must_not_contain:
