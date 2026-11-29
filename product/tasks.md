@@ -322,6 +322,33 @@ review after Epics 1-4; none of it was in the original plan, all of it is table 
 
 ---
 
+## Epic 7 — A journey worth coming back to
+
+*Goal: a visitor meets a character before a form, and sees memory working. Build order: S7.1 (owner approves), S7.2,
+S7.3, S7.4, S7.9, S7.5, S7.6, S7.7, S7.8.*
+
+| id | Story | Status |
+|---|---|---|
+| S7.1 | As the owner, I can click through the whole user journey before any product code changes | `WIP` |
+| S7.2 | As a user, I can have several companions, each with its own chats, mode and memory | `TODO` |
+| S7.3 | As a visitor, I meet characters with faces, a story and an opening line | `TODO` |
+| S7.4 | As a user, the app has one coherent design and real, linkable pages that work on a phone | `TODO` |
+| S7.5 | As a visitor, I browse, meet and try a character, and it is still mine after I sign up | `TODO` |
+| S7.6 | As a user, I see what my companion just remembered and can edit or forget it there | `TODO` |
+| S7.7 | As a user, I create my own character in short guided steps | `TODO` |
+| S7.8 | As a user, I return to my companions, and upgrades and age checks appear only where they matter | `TODO` |
+| S7.9 | As an operator, free chat is generous but runs on a capped model and a capped daily budget | `TODO` |
+
+- **S7.1 AC**: one interactive page covers all nine journey steps at phone and desktop width; no product code before approval
+- **S7.2 AC**: persona, mode and memory resolve from the chat's own companion, owner-scoped, before the tier, age and
+  fair-use checks. Two companions in different modes never cross, shown to fail without it. Crisis still answers first
+- **S7.3 AC**: starters are fictional, clearly adult people; guest chat takes a starter slug only, always in `companionship`
+- **S7.6 AC**: showing a memory never delays a reply; nothing is shown while memory is paused
+- **S7.9 AC**: free and guest chat, extraction and summaries use `free_model_id` whatever the client asks for; guests and
+  free users together stay under `free_daily_budget_usd`; a crisis disclosure is never limited
+
+---
+
 ## Cross-cutting, every story
 
 Not a phase — conditions of done, per `../CLAUDE.md` and the global standards.
