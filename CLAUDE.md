@@ -308,8 +308,11 @@ is the expensive one), and the background fact-extraction and session-summary ca
   (`VISION.md` §5; `tasks.md` cross-cutting rule).
 - **Prices are estimates in one table** (`services/usage/pricing.py`, all `[VALIDATE]`) and kept high. A paid model with
   no price is recorded `priced=False` so reports show the cost is a floor, never a silent zero. Free/local models
-  are recorded at 0 (GPU/electricity not modelled). Tokens are *estimated* (`utils/tokens.py`, 3 chars/token, shared
-  with prompt budgeting); real vendor usage is not read yet.
+  are recorded at 0 (GPU/electricity not modelled). Token counts are **the vendor's own** when it reports them (Claude's final message, the closing `usage` chunk of
+  OpenAI-compatible streams incl. Ollama/OpenRouter): a provider writes them into `ProviderConfig.report` (`TokenReport`,
+  an out-parameter; give every request its own) and chat, extraction and summaries record those, falling back to the
+  estimate (`utils/tokens.py`, 3 chars/token) only when the vendor said nothing (e.g. a stream cut off early). The closing
+  chunk has no `choices`: never index `chunk.choices[0]` without checking.
 - Resolvers put `catalog_id` on the config they return (`ProviderConfig` / `ImageGenerationConfig` /
   `VideoGenerationConfig`) so usage can be priced; `RequestContext` (user, session) is how attribution flows down.
 - `cost_by_user(start, end)` is a **single query**; `PYTHONPATH=. python ../scripts/usage_report.py 2026-11-01 2026-12-01`

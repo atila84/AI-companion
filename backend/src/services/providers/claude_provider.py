@@ -54,5 +54,8 @@ class ClaudeProvider(CompanionModelProvider):
             ) as stream:
                 async for text in stream.text_stream:
                     yield text
+                usage = (await stream.get_final_message()).usage
+                config.report.input_tokens = usage.input_tokens
+                config.report.output_tokens = usage.output_tokens
         except anthropic.APIError as exc:
             raise ProviderAPIError(f"Claude API request failed: {exc}") from exc

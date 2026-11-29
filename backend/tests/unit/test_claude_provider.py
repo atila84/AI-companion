@@ -2,6 +2,7 @@
 real network call, no real API key needed."""
 
 from collections.abc import AsyncIterator
+from types import SimpleNamespace
 
 import anthropic
 import pytest
@@ -34,6 +35,9 @@ class _FakeStreamContextManager:
         self._tokens = tokens or []
         self._error = error
         self.text_stream = _FakeTextStream(self._tokens)
+
+    async def get_final_message(self) -> SimpleNamespace:
+        return SimpleNamespace(usage=SimpleNamespace(input_tokens=321, output_tokens=45))
 
     async def __aenter__(self) -> "_FakeStreamContextManager":
         if self._error is not None:
@@ -81,6 +85,16 @@ async def test_stream_reply_yields_tokens_in_order(
     received = [token async for token in provider.stream_reply(messages, persona, provider_config)]
 
     assert received == ["Hello", " ", "world"]
+
+
+async def test_the_vendors_own_token_counts_are_reported(
+    messages: list[ChatMessage], persona: PersonaConfig, provider_config: ProviderConfig
+) -> None:
+    provider = ClaudeProvider(_FakeAsyncAnthropic(_FakeStreamContextManager(tokens=["Hi"])))  # type: ignore[arg-type]
+
+    _ = [t async for t in provider.stream_reply(messages, persona, provider_config)]
+
+    assert (provider_config.report.input_tokens, provider_config.report.output_tokens) == (321, 45)
 
 
 async def test_stream_reply_wraps_api_error(

@@ -192,6 +192,34 @@ async def test_a_reply_records_one_chat_event_with_estimated_tokens_and_cost(pri
     assert event.cost_micros > 0
 
 
+class _Reporter(_Talker):
+    """A backend that reports what it really used, as the real ones do."""
+
+    async def stream_reply(self, messages, persona, config):  # noqa: ANN001, ANN201
+        async for part in super().stream_reply(messages, persona, config):
+            yield part
+        config.report.input_tokens, config.report.output_tokens = 4321, 87
+
+
+async def test_the_vendors_real_token_counts_are_what_gets_recorded(pricing: UsagePricing) -> None:
+    service, log = _engine(pricing, provider=_Reporter())
+
+    _ = [c async for c in service.stream_chunks(_ask("tell me a story please"), context=RequestContext(user_id=USER))]
+
+    [event] = log.events
+    assert (event.input_tokens, event.output_tokens) == (4321, 87)
+
+
+async def test_each_request_gets_its_own_report_so_counts_never_leak_between_users(pricing: UsagePricing) -> None:
+    service, log = _engine(pricing, provider=_Reporter())
+    _ = [c async for c in service.stream_chunks(_ask("one"), context=RequestContext(user_id=USER))]
+
+    quiet, quiet_log = _engine(pricing)  # a backend that reports nothing falls back to the estimate
+    _ = [c async for c in quiet.stream_chunks(_ask("two"), context=RequestContext(user_id=USER))]
+
+    assert quiet_log.events[0].output_tokens == estimate_tokens("Hello there, friend.") != 87
+
+
 async def test_an_anonymous_chat_is_metered_too_without_a_user(pricing: UsagePricing) -> None:
     service, log = _engine(pricing)
 

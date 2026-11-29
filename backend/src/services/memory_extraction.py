@@ -30,7 +30,7 @@ from src.services.usage.meter import UsageMeter
 from src.utils.tokens import estimate_tokens
 from src.services.memory_reconciliation import Delete, Supersede, reconcile, select_shown
 from src.services.provider_router import ProviderResolver
-from src.services.providers.base import ProviderConfig
+from src.services.providers.base import ProviderConfig, TokenReport
 from src.services.providers.exceptions import ProviderError
 
 logger = logging.getLogger(__name__)
@@ -225,15 +225,15 @@ class MemoryExtractor:
             "</excerpt>\n\nList what the USER stated about themselves, as JSON."
         )
         messages = [ChatMessage(role=ChatRole.USER, content=excerpt[:12000])]
-        stream = provider.stream_reply(
-            messages, EXTRACTOR_PERSONA, ProviderConfig(model=config.model, max_tokens=EXTRACTION_MAX_TOKENS)
-        )
+        call = ProviderConfig(model=config.model, max_tokens=EXTRACTION_MAX_TOKENS, report=TokenReport())
+        stream = provider.stream_reply(messages, EXTRACTOR_PERSONA, call)
         raw = "".join([token async for token in stream])
         if self._usage is not None:
             await self._usage.record(
                 "memory_extraction", context, config.catalog_id,
-                input_tokens=estimate_tokens(compose_system_prompt(EXTRACTOR_PERSONA) + excerpt[:12000]),
-                output_tokens=estimate_tokens(raw),
+                input_tokens=call.report.input_tokens
+                or estimate_tokens(compose_system_prompt(EXTRACTOR_PERSONA) + excerpt[:12000]),
+                output_tokens=call.report.output_tokens or estimate_tokens(raw),
             )
         return raw
 

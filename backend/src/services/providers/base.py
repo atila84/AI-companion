@@ -17,6 +17,14 @@ from src.models.chat import ChatMessage
 from src.personas.base import PersonaConfig
 
 
+class TokenReport(BaseModel):
+    """What the vendor says a call used. Filled in by a provider **when the vendor reports it**, so usage can be
+    metered from real counts and fall back to an estimate only when it did not (`None`)."""
+
+    input_tokens: int | None = None
+    output_tokens: int | None = None
+
+
 class ProviderConfig(BaseModel):
     """Provider-agnostic generation settings for a single request.
 
@@ -32,6 +40,9 @@ class ProviderConfig(BaseModel):
     max_tokens: int = Field(default=1024, gt=0)
     #: The catalog entry this resolved from, so usage can be priced (S4.2.1). `None` when unknown.
     catalog_id: str | None = None
+    #: Out-parameter: the provider writes the vendor's token counts here once the stream ends. A caller that wants
+    #: them gives each request its own (`model_copy(update={"report": TokenReport()})`); never share one.
+    report: TokenReport = Field(default_factory=TokenReport, exclude=True)
 
 
 class CompanionModelProvider(ABC):

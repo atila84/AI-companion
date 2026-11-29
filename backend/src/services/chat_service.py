@@ -19,6 +19,7 @@ AGE_VERIFICATION_REQUIRED = "age_verification_required"
 from src.services.image_intent import detect_image_followup, detect_image_prompt
 from src.services.image_router import ImageProviderResolver
 from src.services.provider_router import ProviderResolver
+from src.services.providers.base import TokenReport
 from src.services.providers.exceptions import ProviderError
 from src.services.safety.exceptions import SafetyInterventionError
 from src.services.safety.image_content_guard import ImageContentGuard
@@ -246,6 +247,7 @@ class ChatService:
             compose_system_prompt(persona) + "".join(m.content for m in request.messages)
         )
         produced_chars = 0
+        provider_config = provider_config.model_copy(update={"report": TokenReport()})  # this request's own
         try:
             stream = provider.stream_reply(request.messages, persona, provider_config)
             if is_uncensored:
@@ -271,7 +273,9 @@ class ChatService:
             if produced_chars:
                 await self._meter(
                     "chat", context, provider_config.catalog_id,
-                    input_tokens=input_tokens, output_tokens=tokens_for_chars(produced_chars),
+                    # The vendor's own counts when it gave them (a cut-off stream usually did not), else estimates.
+                    input_tokens=provider_config.report.input_tokens or input_tokens,
+                    output_tokens=provider_config.report.output_tokens or tokens_for_chars(produced_chars),
                 )
 
     async def _meter(self, kind: UsageKind, context: RequestContext, catalog_id: str | None, **amounts: int) -> None:

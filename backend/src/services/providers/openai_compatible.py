@@ -57,8 +57,14 @@ class OpenAICompatibleProvider(CompanionModelProvider):
                 max_tokens=config.max_tokens,
                 messages=chat_messages,
                 stream=True,
+                stream_options={"include_usage": True},
             )
             async for chunk in stream:
+                if chunk.usage is not None:  # the closing chunk: it has usage and no choices
+                    config.report.input_tokens = chunk.usage.prompt_tokens
+                    config.report.output_tokens = chunk.usage.completion_tokens
+                if not chunk.choices:
+                    continue
                 delta = chunk.choices[0].delta.content
                 if delta:
                     yield delta

@@ -29,7 +29,7 @@ All marked `[VALIDATE]` in the code and docs.
 
 - **Prices and plans** (`config.py`): companion and intimate tier prices.
 - **Fair-use limits** per tier (messages, images and videos per day, daily cost budget). Check them against real unit economics (`VISION.md` §5). Run `scripts/usage_report.py` on real usage.
-- **Vendor price table** (`services/usage/pricing.py`): check against the vendors' current price lists.
+- **Vendor price table** (`services/usage/pricing.py`; token counts are now the vendors' real ones, the prices are not): check against the vendors' current price lists.
 - **Which models** you will actually offer, especially the uncensored/intimate one, and who hosts it.
 - **Free-tier memory window**: how long free users' memory is kept (not built until you decide).
 
@@ -42,4 +42,4 @@ All marked `[VALIDATE]` in the code and docs.
 
 ## 5. Not blocked, but I will not do these unless you say so
 
-Building these needs no decision from you, so I carry on with them in this order: real token counts from vendors, free-tier memory limit (after your decision in section 3), and a recall eval that runs against a real model. (Email verification at sign-up is done; it needs section 1 item 3, real email sending, to work for real users.)
+Building these needs no decision from you, so I carry on with them in this order: free-tier memory limit (after your decision in section 3), and a recall eval that runs against a real model. (Email verification at sign-up is done; it needs section 1 item 3, real email sending, to work for real users.)

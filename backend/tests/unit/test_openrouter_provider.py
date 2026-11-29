@@ -19,10 +19,17 @@ from src.services.providers.openrouter_provider import OpenRouterProvider
 
 
 def _chunk(content: str | None) -> SimpleNamespace:
-    return SimpleNamespace(choices=[SimpleNamespace(delta=SimpleNamespace(content=content))])
+    return SimpleNamespace(choices=[SimpleNamespace(delta=SimpleNamespace(content=content))], usage=None)
+
+
+def _usage_chunk() -> SimpleNamespace:
+    """The closing chunk of a real stream: usage, and no choices."""
+    return SimpleNamespace(choices=[], usage=SimpleNamespace(prompt_tokens=210, completion_tokens=33))
 
 
 class _FakeChatCompletionStream:
+    with_usage = True
+
     def __init__(self, tokens: list[str]) -> None:
         self._tokens = tokens
 
@@ -32,6 +39,8 @@ class _FakeChatCompletionStream:
     async def _iter(self) -> AsyncIterator[SimpleNamespace]:
         for token in self._tokens:
             yield _chunk(token)
+        if self.with_usage:
+            yield _usage_chunk()
 
 
 class _FakeCompletions:
@@ -79,6 +88,28 @@ async def test_stream_reply_yields_tokens_in_order(
     received = [token async for token in provider.stream_reply(messages, persona, provider_config)]
 
     assert received == ["Hello", " ", "world"]
+
+
+async def test_the_vendors_own_token_counts_are_reported_and_the_closing_chunk_is_not_text(
+    messages: list[ChatMessage], persona: PersonaConfig, provider_config: ProviderConfig
+) -> None:
+    provider = OpenRouterProvider(_FakeAsyncOpenAI(_FakeCompletions(tokens=["Hi"])))  # type: ignore[arg-type]
+
+    received = [t async for t in provider.stream_reply(messages, persona, provider_config)]
+
+    assert received == ["Hi"]
+    assert (provider_config.report.input_tokens, provider_config.report.output_tokens) == (210, 33)
+
+
+async def test_a_vendor_that_reports_nothing_leaves_the_counts_empty_for_the_estimate(
+    messages: list[ChatMessage], persona: PersonaConfig, provider_config: ProviderConfig, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(_FakeChatCompletionStream, "with_usage", False)
+    provider = OpenRouterProvider(_FakeAsyncOpenAI(_FakeCompletions(tokens=["Hi"])))  # type: ignore[arg-type]
+
+    _ = [t async for t in provider.stream_reply(messages, persona, provider_config)]
+
+    assert provider_config.report.input_tokens is None and provider_config.report.output_tokens is None
 
 
 async def test_stream_reply_skips_empty_deltas(
