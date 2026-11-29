@@ -521,3 +521,10 @@ body {
   margin: 0;
   font-size: 0.85rem;
 }
+
+.age-status {
+  display: flex;
+  gap: 0.75rem;
+  align-items: baseline;
+  font-size: 0.85rem;
+}

@@ -36,9 +36,16 @@ export function CompanionPanel({ onClose }: CompanionPanelProps): React.JSX.Elem
   const [saving, setSaving] = useState(false);
   // Set when the server refused a change because it needs a verified adult; holds the change to retry.
   const [gate, setGate] = useState<{ changes: CompanionChanges; state: AgeState } | null>(null);
+  // The user's standing with age verification, shown at the bottom so it can be started without being refused first.
+  const [ageState, setAgeState] = useState<AgeState | null>(null);
 
   useEffect(() => {
     let cancelled = false;
+    getAgeStatus()
+      .then((status) => {
+        if (!cancelled) setAgeState(status.state);
+      })
+      .catch(() => undefined);
     Promise.all([getCompanion(), listStarters(), listMyPersonas()])
       .then(([current, personas, own]) => {
         if (cancelled) return;
@@ -107,11 +114,24 @@ export function CompanionPanel({ onClose }: CompanionPanelProps): React.JSX.Elem
       setMine((list) => list.filter((p) => p.id !== persona.id));
     });
 
+  /** Start (or re-check) verification from the standing section, with nothing to retry afterwards. */
+  const verifyFromSettings = async (): Promise<void> => {
+    setError(null);
+    try {
+      const status = ageState === "pending" ? await getAgeStatus() : await startAgeVerification();
+      setAgeState(status.state);
+      if (status.state !== "verified" && status.redirect_url) window.location.href = status.redirect_url;
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Something went wrong.");
+    }
+  };
+
   const verifyAge = async (): Promise<void> => {
     if (gate === null) return;
     setError(null);
     try {
       const status = gate.state === "pending" ? await getAgeStatus() : await startAgeVerification();
+      setAgeState(status.state);
       if (status.state === "verified") {
         const retry = gate.changes;
         setGate(null);
@@ -280,6 +300,19 @@ export function CompanionPanel({ onClose }: CompanionPanelProps): React.JSX.Elem
               onCancel={() => setEditing(null)}
             />
           )}
+          <h3 className="companion-heading">Age verification</h3>
+          <div className="age-status">
+            {ageState === "verified" && <span>✓ Verified. You only need to do this once.</span>}
+            {ageState === "unavailable" && <span>Not available yet: 18+ features are switched off.</span>}
+            {ageState === "pending" && <span>Your age check is in progress.</span>}
+            {ageState === "failed" && <span>The last age check did not pass.</span>}
+            {ageState === "none" && <span>Not verified. Needed for 18+ modes and uncensored models.</span>}
+            {(ageState === "none" || ageState === "failed" || ageState === "pending") && (
+              <button className="link-button" onClick={() => void verifyFromSettings()}>
+                {ageState === "pending" ? "Check again" : "Verify my age"}
+              </button>
+            )}
+          </div>
           <p className="auth-hint">Your memories stay with you whichever persona you pick.</p>
         </>
       )}

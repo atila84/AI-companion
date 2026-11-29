@@ -180,7 +180,11 @@ Properties that must survive any persona-authoring feature (`SPEC.md` §3):
   `services/age_verification/` is the vendor seam (`AgeVerificationProvider`, `AGE_VERIFICATION_PROVIDER`):
   `none` (default) = nobody can verify = tier closed; `dev_stub` = everyone verified instantly, **development
   only**. `age_verifications` holds outcome only (a test pins its columns): never add document/selfie/DOB data.
-  Not yet: a real vendor (open decision #2), verify-once UI polish and re-verification policy (S3.1.2).
+  **Verify once (S3.1.2):** the record belongs to the account, so it survives logout and other devices
+  (`test_verify_once_it_is_remembered_across_logins_and_devices`); `start` is a no-op when already verified. Records
+  never expire: if a vendor or regulator requires re-verification, add `expires_at` and check it in `is_verified`.
+  The companion screen shows the user's standing and lets them start verifying without being refused first.
+  Not yet: a real vendor (open decision #2).
 
 ### Saved conversations and encryption at rest
 

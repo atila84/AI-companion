@@ -1,4 +1,4 @@
-import { render, screen, waitFor } from "@testing-library/react";
+import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { Companion, Persona } from "../types/chat";
@@ -37,7 +37,8 @@ const companion = (over: Partial<Companion> = {}): Companion => ({
   ...over,
 });
 
-function setup(mine: Persona[] = []) {
+function setup(mine: Persona[] = [], ageState: "none" | "verified" | "unavailable" | "pending" | "failed" = "none") {
+  vi.mocked(age.getAgeStatus).mockResolvedValue({ state: ageState, redirect_url: null });
   vi.mocked(client.getCompanion).mockResolvedValue(companion());
   vi.mocked(client.listStarters).mockResolvedValue([DEFAULT, ROMANTIC, STORYTELLER]);
   vi.mocked(client.listMyPersonas).mockResolvedValue(mine);
@@ -86,7 +87,7 @@ describe("CompanionPanel", () => {
     await userEvent.selectOptions(await screen.findByLabelText("Mode"), "intimate");
 
     expect(await screen.findByText("Verified adults only (18+)")).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Verify my age" })).toBeInTheDocument();
+    expect(within(screen.getByRole("alert")).getByRole("button", { name: "Verify my age" })).toBeInTheDocument();
     expect(screen.queryByText(/That is for verified adults/)).not.toBeInTheDocument();
   });
 
@@ -97,7 +98,7 @@ describe("CompanionPanel", () => {
     vi.mocked(age.startAgeVerification).mockResolvedValue({ state: "verified", redirect_url: null });
 
     await userEvent.selectOptions(await screen.findByLabelText("Mode"), "intimate");
-    await userEvent.click(await screen.findByRole("button", { name: "Verify my age" }));
+    await userEvent.click(within(await screen.findByRole("alert")).getByRole("button", { name: "Verify my age" }));
 
     await waitFor(() => expect(client.updateCompanion).toHaveBeenCalledTimes(2));
     expect(client.updateCompanion).toHaveBeenLastCalledWith("c1", { mode: "intimate" });
@@ -113,19 +114,20 @@ describe("CompanionPanel", () => {
     vi.stubGlobal("location", location);
 
     await userEvent.selectOptions(await screen.findByLabelText("Mode"), "intimate");
-    await userEvent.click(await screen.findByRole("button", { name: "Verify my age" }));
+    await userEvent.click(within(await screen.findByRole("alert")).getByRole("button", { name: "Verify my age" }));
 
     await waitFor(() => expect(location.href).toBe("https://vendor.example/v"));
   });
 
   it("says plainly that 18+ is off when no provider is configured, with no verify button", async () => {
-    setup();
+    setup([], "unavailable");
     vi.mocked(client.updateCompanion).mockRejectedValueOnce(refusedForAge());
     vi.mocked(age.getAgeStatus).mockResolvedValue({ state: "unavailable", redirect_url: null });
 
     await userEvent.selectOptions(await screen.findByLabelText("Mode"), "intimate");
 
-    expect(await screen.findByText(/not available yet/)).toBeInTheDocument();
+    const card = await screen.findByRole("alert");
+    expect(within(card).getByText(/not available yet/)).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Verify my age" })).not.toBeInTheDocument();
   });
 
@@ -144,7 +146,10 @@ describe("CompanionPanel", () => {
   it("other modes are saved straight away", async () => {
     setup();
 
-    await userEvent.selectOptions(await screen.findByLabelText("Mode"), "roleplay");
+    const mode = await screen.findByLabelText("Mode");
+    vi.mocked(age.getAgeStatus).mockClear();
+
+    await userEvent.selectOptions(mode, "roleplay");
 
     expect(client.updateCompanion).toHaveBeenLastCalledWith("c1", { mode: "roleplay" });
     expect(age.getAgeStatus).not.toHaveBeenCalled();
@@ -213,5 +218,29 @@ describe("CompanionPanel", () => {
     await userEvent.click(screen.getByRole("button", { name: "Delete" }));
     await waitFor(() => expect(client.deletePersona).toHaveBeenCalledWith(mine.id));
     await waitFor(() => expect(screen.queryByRole("button", { name: /Captain Vega/ })).not.toBeInTheDocument());
+  });
+
+  it("shows a verified user that they only need to do it once, with no button", async () => {
+    setup([], "verified");
+
+    expect(await screen.findByText(/Verified. You only need to do this once/)).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Verify my age" })).not.toBeInTheDocument();
+  });
+
+  it("lets an unverified user start verification without being refused first", async () => {
+    setup([], "none");
+    vi.mocked(age.startAgeVerification).mockResolvedValue({ state: "verified", redirect_url: null });
+
+    await userEvent.click(await screen.findByRole("button", { name: "Verify my age" }));
+
+    await waitFor(() => expect(age.startAgeVerification).toHaveBeenCalledOnce());
+    expect(await screen.findByText(/Verified. You only need to do this once/)).toBeInTheDocument();
+  });
+
+  it("explains when verification is not available at all", async () => {
+    setup([], "unavailable");
+
+    expect(await screen.findByText(/18\+ features are switched off/)).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Verify my age" })).not.toBeInTheDocument();
   });
 });

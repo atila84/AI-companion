@@ -301,3 +301,19 @@ async def test_deleting_a_user_deletes_their_verification_records(app, db_sessio
 async def test_the_unconfigured_provider_refuses_to_start_a_check() -> None:
     with pytest.raises(AgeVerificationUnavailableError):
         await NoProvider().start(uuid.uuid4())
+
+
+async def test_verify_once_it_is_remembered_across_logins_and_devices(app, db_session, ada) -> None:
+    """S3.1.2: the record belongs to the account, not the browser session."""
+    await verify(app, db_session, ada)
+    await ada.post("/api/auth/logout", headers=csrf(ada))
+    assert (await ada.get("/api/age-verification")).status_code == 401, "signed out"
+
+    other_device = httpx.AsyncClient(transport=ASGITransport(app=app), base_url="http://test")
+    try:
+        await other_device.post("/api/auth/login", json={"email": "ada@example.com", "password": PASSWORD})
+        assert (await other_device.get("/api/age-verification")).json()["state"] == "verified"
+        assert (await set_mode(other_device, "intimate")).status_code == 200, "no second check is asked for"
+    finally:
+        await other_device.aclose()
+    assert (await db_session.execute(text("select count(*) from age_verifications"))).scalar() == 1
