@@ -679,3 +679,38 @@ async def test_the_users_id_reaches_the_chat_engine_the_extractor_and_the_summar
         await coro
 
     assert seen == {"chat": user, "extract": user, "summary": user}
+
+
+# --- a dropped connection keeps what was already generated (S6.3.1) ---------------------------------------------
+
+
+async def test_a_reply_cut_off_by_a_disconnect_is_saved_as_far_as_it_got() -> None:
+    service, messages, _, _ = build(FakeChat(tok("one "), tok("two "), tok("three"), DONE))
+    turn = await service.prepare_turn(ALICE, request("count please"))
+    stream = service.stream_turn(turn, PersonaConfig())
+
+    async for chunk in stream:
+        if chunk.content == "two ":
+            break
+    await stream.aclose()
+
+    assert [(m.role, m.content) for m in messages.rows] == [("user", "count please"), ("assistant", "one two ")]
+
+
+async def test_a_completed_reply_is_still_saved_exactly_once() -> None:
+    service, messages, _, _ = build(FakeChat(tok("hi"), DONE))
+    turn = await service.prepare_turn(ALICE, request("hello"))
+    stream = service.stream_turn(turn, PersonaConfig())
+    _ = [c async for c in stream]
+    await stream.aclose()
+
+    assert [m.role for m in messages.rows] == ["user", "assistant"]
+
+
+async def test_a_disconnect_before_any_output_saves_no_empty_reply() -> None:
+    service, messages, _, _ = build(FakeChat(tok("x"), DONE))
+    turn = await service.prepare_turn(ALICE, request("hello"))
+    stream = service.stream_turn(turn, PersonaConfig())
+    await stream.aclose()
+
+    assert [m.role for m in messages.rows] == ["user"]

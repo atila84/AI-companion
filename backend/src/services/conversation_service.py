@@ -7,6 +7,7 @@ message. This service loads the earlier history, saves the user's message
 (so a reload the instant a reply finishes already shows it).
 """
 
+import asyncio
 import logging
 from collections.abc import AsyncIterator, Awaitable, Callable, Coroutine
 from typing import Any, Protocol
@@ -352,6 +353,18 @@ class ConversationService:
             "session-summary",
         )
 
+    async def _save_partial(self, session_id: UUID, content: str, media: tuple[str, MediaType] | None) -> None:
+        """Save a reply that was cut off. Never raises: this runs while a dropped connection is being torn down."""
+        try:
+            await self._messages.add(
+                session_id=session_id, role="assistant", content=content,
+                token_count=tokens_for_chars(len(content)) or None,
+                media_url=media[0] if media else None, media_type=media[1] if media else None,
+            )
+            await self._commit()
+        except Exception as exc:  # noqa: BLE001
+            logger.warning("partial reply not saved: %s", type(exc).__name__)
+
     async def stream_turn(
         self,
         turn: PreparedTurn,
@@ -390,32 +403,41 @@ class ConversationService:
             )
 
         context = RequestContext(user_id=user_id, session_id=turn.session_id)
-        async for chunk in self._chat.stream_chunks(
-            turn.request, persona, intimate_allowed=intimate_allowed, context=context
-        ):
-            if chunk.type == StreamChunkType.CRISIS and chunk.content:
-                # Saved as part of the reply, so a reload still shows the resources the user was given.
-                crisis_turn = True
-                text.append(chunk.content + "\n\n")
-            elif chunk.type == StreamChunkType.TOKEN and chunk.content:
-                text.append(chunk.content)
-            elif chunk.type == StreamChunkType.IMAGE and chunk.content:
-                media = (chunk.content, "image")
-            elif chunk.type == StreamChunkType.VIDEO and chunk.content:
-                media = (chunk.content, "video")
-            elif chunk.type in (StreamChunkType.DONE, StreamChunkType.ERROR) and (text or media):
-                reply_text = "".join(text).strip() if crisis_turn else "".join(text)
-                await self._messages.add(
-                    session_id=turn.session_id,
-                    role="assistant",
-                    content=reply_text,
-                    token_count=tokens_for_chars(len(reply_text)) or None,
-                    media_url=media[0] if media else None,
-                    media_type=media[1] if media else None,
-                )
-                await self._commit()
-                if not crisis_turn:  # a disclosure is not mined for "facts", and is never sent to an extractor
-                    self._learn_from(turn, "".join(text), persona, user_id)
-                self._summarize(turn, persona, user_id)
-                text, media = [], None  # saved: do not save twice
-            yield chunk
+        try:
+            async for chunk in self._chat.stream_chunks(
+                turn.request, persona, intimate_allowed=intimate_allowed, context=context
+            ):
+                if chunk.type == StreamChunkType.CRISIS and chunk.content:
+                    # Saved as part of the reply, so a reload still shows the resources the user was given.
+                    crisis_turn = True
+                    text.append(chunk.content + "\n\n")
+                elif chunk.type == StreamChunkType.TOKEN and chunk.content:
+                    text.append(chunk.content)
+                elif chunk.type == StreamChunkType.IMAGE and chunk.content:
+                    media = (chunk.content, "image")
+                elif chunk.type == StreamChunkType.VIDEO and chunk.content:
+                    media = (chunk.content, "video")
+                elif chunk.type in (StreamChunkType.DONE, StreamChunkType.ERROR) and (text or media):
+                    reply_text = "".join(text).strip() if crisis_turn else "".join(text)
+                    await self._messages.add(
+                        session_id=turn.session_id,
+                        role="assistant",
+                        content=reply_text,
+                        token_count=tokens_for_chars(len(reply_text)) or None,
+                        media_url=media[0] if media else None,
+                        media_type=media[1] if media else None,
+                    )
+                    await self._commit()
+                    if not crisis_turn:  # a disclosure is not mined for "facts", and is never sent to an extractor
+                        self._learn_from(turn, "".join(text), persona, user_id)
+                    self._summarize(turn, persona, user_id)
+                    text, media = [], None  # saved: do not save twice
+                yield chunk
+        finally:
+            # A client that disconnects mid-reply closes this generator before the closing chunk. What was already
+            # generated was paid for (it is metered) and the user may have read it, so it is saved too. Shielded:
+            # cancellation must not abort the write.
+            if text or media:
+                partial = "".join(text).strip() if crisis_turn else "".join(text)
+                if partial or media:
+                    await asyncio.shield(self._save_partial(turn.session_id, partial, media))

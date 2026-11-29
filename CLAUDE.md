@@ -209,8 +209,8 @@ chunk**, so a reload never loses either. Saved mode needs a session and the CSRF
   That single-flight is load-bearing: the backend treats a refresh token presented twice as theft and
   ends the session, so two concurrent 401s must not each call `/refresh`. CORS therefore needs
   `allow_credentials=True` and an explicit `cors_allow_origins` list (never `*`).
-- Known gaps: replies cut off by a client disconnect are not saved (the user's message is);
-  `messages.token_count` is not filled until usage tracking lands.
+- A reply cut off by a client disconnect is saved as far as it got (`stream_turn`'s `finally`, shielded from
+  cancellation, `_save_partial`); an empty one is not. `messages.token_count` is filled (estimated).
 
 ### Memory: fact extraction (semantic tier)
 
