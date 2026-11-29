@@ -11,14 +11,9 @@ from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field
 
+from src.models.request_context import RequestContext
+
 Source = Literal["user_message", "model_reply"]
-
-
-class CrisisContext(BaseModel):
-    """Who and where an intervention happened, passed down to wherever it is recorded."""
-
-    user_id: UUID | None = Field(default=None, description="The signed-in user; `None` for an anonymous visitor.")
-    session_id: UUID | None = Field(default=None, description="The saved chat, if the conversation is saved.")
 
 
 class CrisisEvent(BaseModel):
@@ -26,7 +21,7 @@ class CrisisEvent(BaseModel):
 
     model_config = ConfigDict(frozen=True)
 
-    context: CrisisContext = Field(default_factory=CrisisContext)
+    context: RequestContext = Field(default_factory=RequestContext)
     source: Source = Field(description="`user_message`: the user's message was flagged; `model_reply`: the reply was cut.")
     level: Literal["passive", "active", "imminent"] | None = Field(
         default=None, description="Severity (C-SSRS-adapted); `None` for a model reply, which is not graded."

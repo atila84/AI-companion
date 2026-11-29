@@ -20,6 +20,8 @@ class VideoGenerationConfig(BaseModel):
     """
 
     model: str
+    #: The catalog entry this resolved from, so usage can be priced (S4.2.1). `None` when unknown.
+    catalog_id: str | None = None
 
 
 class VideoGenerationProvider(ABC):

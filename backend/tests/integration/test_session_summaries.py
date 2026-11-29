@@ -162,7 +162,7 @@ class SpySummarizer:
     def __init__(self) -> None:
         self.closed: list[uuid.UUID] = []
 
-    async def close_session(self, *, session_id, companion_id, chat_model_id, persona):  # noqa: ANN001, ANN201
+    async def close_session(self, *, session_id, companion_id, chat_model_id, persona, user_id=None):  # noqa: ANN001, ANN201
         self.closed.append(session_id)
         return True
 

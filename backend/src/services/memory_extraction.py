@@ -24,7 +24,10 @@ from pydantic import TypeAdapter, ValidationError
 
 from src.models.chat import ChatMessage, ChatRole
 from src.models.memory import MAX_FACTS_PER_EXCHANGE, MIN_CONFIDENCE, ExtractedFact, MemoryFactRecord
-from src.personas.base import PersonaConfig
+from src.models.request_context import RequestContext
+from src.personas.base import PersonaConfig, compose_system_prompt
+from src.services.usage.meter import UsageMeter
+from src.utils.tokens import estimate_tokens
 from src.services.memory_reconciliation import Delete, Supersede, reconcile, select_shown
 from src.services.provider_router import ProviderResolver
 from src.services.providers.base import ProviderConfig
@@ -177,6 +180,7 @@ class MemoryExtractor:
         *,
         model_id: str | None,
         timeout_seconds: float,
+        usage: UsageMeter | None = None,
     ) -> None:
         """Initialize the extractor.
 
@@ -185,11 +189,13 @@ class MemoryExtractor:
             scope: Opens an independent unit of work (its own database session).
             model_id: Override model; `None` means "the one that served the chat".
             timeout_seconds: Hard stop for one extraction.
+            usage: Records what each extraction costs (S4.2.1); `None` records nothing.
         """
         self._resolver = resolver
         self._scope = scope
         self._model_id = model_id
         self._timeout = timeout_seconds
+        self._usage = usage
 
     @staticmethod
     def worth_extracting(user_text: str, assistant_text: str) -> bool:
@@ -207,6 +213,7 @@ class MemoryExtractor:
         chat_model_id: str | None,
         persona: PersonaConfig,
         shown: list[MemoryFactRecord],
+        context: RequestContext,
     ) -> str:
         provider, config, _ = self._resolver.resolve(self._model_id or chat_model_id, persona)
         known = "\n".join(f"[{i}] {f.key}: {f.value}" for i, f in enumerate(shown, start=1)) or "(none yet)"
@@ -221,7 +228,14 @@ class MemoryExtractor:
         stream = provider.stream_reply(
             messages, EXTRACTOR_PERSONA, ProviderConfig(model=config.model, max_tokens=EXTRACTION_MAX_TOKENS)
         )
-        return "".join([token async for token in stream])
+        raw = "".join([token async for token in stream])
+        if self._usage is not None:
+            await self._usage.record(
+                "memory_extraction", context, config.catalog_id,
+                input_tokens=estimate_tokens(compose_system_prompt(EXTRACTOR_PERSONA) + excerpt[:12000]),
+                output_tokens=estimate_tokens(raw),
+            )
+        return raw
 
     async def remember_exchange(
         self,
@@ -232,6 +246,7 @@ class MemoryExtractor:
         assistant_text: str,
         chat_model_id: str | None,
         persona: PersonaConfig,
+        user_id: UUID | None = None,
     ) -> int:
         """Learn from one exchange: add, correct or forget facts. Never raises.
 
@@ -242,6 +257,7 @@ class MemoryExtractor:
             assistant_text: The companion's reply, for context only.
             chat_model_id: The model the client asked for this turn, if any.
             persona: The companion's persona, so routing matches chat.
+            user_id: Whom the model call's cost is attributed to (S4.2.1).
 
         Returns:
             How many changes were made (added, replaced or forgotten). Zero on any failure.
@@ -253,7 +269,8 @@ class MemoryExtractor:
                 current, reset_before = await unit.facts.list_current(companion_id), await unit.facts.reset_at(companion_id)
             shown = select_shown(current, MAX_SHOWN_FACTS)
             raw = await asyncio.wait_for(
-                self._ask_model(user_text, assistant_text, chat_model_id, persona, shown), self._timeout
+                self._ask_model(user_text, assistant_text, chat_model_id, persona, shown, RequestContext(user_id=user_id)),
+                self._timeout
             )
             facts = parse_extraction(raw)
             if not facts:

@@ -5,7 +5,8 @@ from collections.abc import Callable
 from contextlib import AbstractAsyncContextManager
 from typing import Protocol
 
-from src.models.crisis_event import CrisisContext, CrisisEvent
+from src.models.crisis_event import CrisisEvent
+from src.models.request_context import RequestContext
 from src.repositories.crisis_event_repository import CrisisEventUnitOfWork
 from src.services.safety.crisis import CrisisAssessment
 
@@ -20,7 +21,7 @@ class CrisisEventLog(Protocol):
         ...
 
 
-def event_for(assessment: CrisisAssessment, context: CrisisContext) -> CrisisEvent:
+def event_for(assessment: CrisisAssessment, context: RequestContext) -> CrisisEvent:
     """Build the record for a flagged user message (levels and rule ids only; no text)."""
     return CrisisEvent(
         context=context,
@@ -31,7 +32,7 @@ def event_for(assessment: CrisisAssessment, context: CrisisContext) -> CrisisEve
     )
 
 
-def reply_event(context: CrisisContext) -> CrisisEvent:
+def reply_event(context: RequestContext) -> CrisisEvent:
     """Build the record for a model reply that was cut off by the output scan."""
     return CrisisEvent(context=context, source="model_reply")
 

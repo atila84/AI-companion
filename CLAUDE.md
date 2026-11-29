@@ -297,6 +297,28 @@ contain user content). Rules that must hold:
   add or adjust a scenario here**; a bug found by it (the summary leak above) belongs here as a scenario first.
   Not yet: a mode that runs the same scenarios against a real model to score extraction quality.
 
+### Usage metering (S4.2.1)
+
+Every generation records a `UsageEvent` in `usage_events` (`services/usage/`, `repositories/usage_repository.py`):
+chat replies (in `ChatService`, even if the client disconnects mid-reply), images and videos (**separate kinds**, video
+is the expensive one), and the background fact-extraction and session-summary calls. Rules that must hold:
+- **One place per generation, never raises, never holds text.** `UsageMeter.record` prices and writes in its own
+  session/transaction (`usage_scope`), retries once, logs only the exception type, and cannot fail a reply. A test
+  pins the table's columns. A new thing that calls a model or a media backend **must record a usage event**
+  (`VISION.md` §5; `tasks.md` cross-cutting rule).
+- **Prices are estimates in one table** (`services/usage/pricing.py`, all `[VALIDATE]`) and kept high. A paid model with
+  no price is recorded `priced=False` so reports show the cost is a floor, never a silent zero. Free/local models
+  are recorded at 0 (GPU/electricity not modelled). Tokens are *estimated* (`utils/tokens.py`, 3 chars/token, shared
+  with prompt budgeting); real vendor usage is not read yet.
+- Resolvers put `catalog_id` on the config they return (`ProviderConfig` / `ImageGenerationConfig` /
+  `VideoGenerationConfig`) so usage can be priced; `RequestContext` (user, session) is how attribution flows down.
+- `cost_by_user(start, end)` is a **single query**; `PYTHONPATH=. python ../scripts/usage_report.py 2026-11-01 2026-12-01`
+  prints per-user cost, the median and users above 3x median (the trigger for fair-use limits, open decision #1).
+  `user_id` is `SET NULL` on user deletion so cost accounting never shrinks. `messages.token_count` is now filled.
+- Integration tests meter into memory by default (`quiet_usage_meter` autouse fixture); a test that checks rows overrides it.
+- Observed live: the background extraction call costs more input tokens than the chat reply itself, so check
+  `memory_extraction` before blaming chat for a margin problem.
+
 ### Safety layer
 
 **Crisis screening (S3.2.1, SB 243).** `services/safety/crisis.py` is a deterministic, first-person pattern screen

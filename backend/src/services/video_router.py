@@ -45,5 +45,5 @@ class VideoProviderResolver:
         """
         entry = self._select_entry(requested_model_id)
         provider = build_video_provider(entry.provider_id, self._settings)
-        config = VideoGenerationConfig(model=entry.model)
+        config = VideoGenerationConfig(model=entry.model, catalog_id=entry.id)
         return provider, config

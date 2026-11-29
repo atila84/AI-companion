@@ -7,7 +7,7 @@ Alembic autogenerate; importing this module is enough.
 import uuid
 from datetime import datetime
 
-from sqlalchemy import CheckConstraint, DateTime, ForeignKey, Index, String, Text, UniqueConstraint, func
+from sqlalchemy import BigInteger, CheckConstraint, DateTime, ForeignKey, Index, String, Text, UniqueConstraint, func
 from sqlalchemy.dialects.postgresql import ARRAY, UUID
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -203,6 +203,42 @@ class MemoryFactRow(Base):
             "category IN ('identity','preference','relationship','event','goal','other')", name="category_valid"
         ),
         CheckConstraint("confidence >= 0 AND confidence <= 1", name="confidence_range"),
+    )
+
+
+class UsageEventRow(Base):
+    """The `usage_events` table (S4.2.1): what each generation cost, per user. **Never** message text.
+
+    `user_id` is `SET NULL`, not `CASCADE`: deleting an account must not erase what its usage cost,
+    or the business's own cost accounting would silently shrink.
+    """
+
+    __tablename__ = "usage_events"
+
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    user_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
+    session_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("chat_sessions.id", ondelete="SET NULL"), nullable=True
+    )
+    kind: Mapped[str] = mapped_column(String(24), nullable=False)
+    model_id: Mapped[str | None] = mapped_column(String(100), nullable=True)
+    input_tokens: Mapped[int] = mapped_column(BigInteger, nullable=False, server_default="0")
+    output_tokens: Mapped[int] = mapped_column(BigInteger, nullable=False, server_default="0")
+    units: Mapped[int] = mapped_column(nullable=False, server_default="0")
+    cost_micros: Mapped[int] = mapped_column(BigInteger, nullable=False, server_default="0")
+    priced: Mapped[bool] = mapped_column(nullable=False, server_default="true")
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=func.clock_timestamp()
+    )
+
+    __table_args__ = (
+        CheckConstraint(
+            "kind IN ('chat','image','video','memory_extraction','session_summary')", name="kind_valid"
+        ),
+        CheckConstraint("input_tokens >= 0 AND output_tokens >= 0 AND units >= 0 AND cost_micros >= 0", name="non_negative"),
+        # "Cost per user for a period" is the headline query (S4.2.1), so this index is its whole point.
+        Index("ix_usage_events_user_id_created_at", "user_id", "created_at"),
+        Index("ix_usage_events_created_at", "created_at"),
     )
 
 

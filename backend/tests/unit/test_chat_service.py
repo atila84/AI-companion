@@ -719,12 +719,12 @@ async def test_an_ordinary_message_writes_nothing() -> None:
 async def test_who_and_where_are_recorded_when_known() -> None:
     import uuid
 
-    from src.models.crisis_event import CrisisContext
+    from src.models.request_context import RequestContext
 
     service, _, log = _logged_service()
-    context = CrisisContext(user_id=uuid.uuid4(), session_id=uuid.uuid4())
+    context = RequestContext(user_id=uuid.uuid4(), session_id=uuid.uuid4())
 
-    _ = [c async for c in service.stream_chunks(_say("I want to die"), crisis_context=context)]
+    _ = [c async for c in service.stream_chunks(_say("I want to die"), context=context)]
 
     assert log.events[0].context == context
 

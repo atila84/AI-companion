@@ -22,7 +22,10 @@ from uuid import UUID
 
 from src.models.chat import IMAGE_PLACEHOLDER, VIDEO_PLACEHOLDER, ChatMessage, ChatRole
 from src.models.message import MessageRecord
-from src.personas.base import PersonaConfig
+from src.models.request_context import RequestContext
+from src.personas.base import PersonaConfig, compose_system_prompt
+from src.services.usage.meter import UsageMeter
+from src.utils.tokens import estimate_tokens
 from src.repositories.summary_repository import SummaryUnitOfWork
 from src.services.provider_router import ProviderResolver
 from src.services.providers.base import ProviderConfig
@@ -138,6 +141,7 @@ class SessionSummarizer:
         batch: int,
         model_id: str | None,
         timeout_seconds: float,
+        usage: UsageMeter | None = None,
     ) -> None:
         """Initialize the summarizer.
 
@@ -148,6 +152,7 @@ class SessionSummarizer:
             batch: Roughly how many messages each fold absorbs.
             model_id: Model to summarise with; `None` uses the model that served the chat.
             timeout_seconds: Give up on one model call after this long.
+            usage: Records what each summary costs (S4.2.1); `None` records nothing.
         """
         self._resolver = resolver
         self._scope = scope
@@ -155,9 +160,15 @@ class SessionSummarizer:
         self._batch = batch
         self._model_id = model_id
         self._timeout = timeout_seconds
+        self._usage = usage
 
     async def _ask_model(
-        self, previous: str | None, fold: list[MessageRecord], chat_model_id: str | None, persona: PersonaConfig
+        self,
+        previous: str | None,
+        fold: list[MessageRecord],
+        chat_model_id: str | None,
+        persona: PersonaConfig,
+        context: RequestContext,
     ) -> str:
         provider, config, _ = self._resolver.resolve(self._model_id or chat_model_id, persona)
         transcript = "\n".join(_line(m) for m in fold)
@@ -169,10 +180,24 @@ class SessionSummarizer:
         stream = provider.stream_reply(
             messages, SUMMARIZER_PERSONA, ProviderConfig(model=config.model, max_tokens=SUMMARY_MAX_TOKENS)
         )
-        return "".join([token async for token in stream])
+        raw = "".join([token async for token in stream])
+        if self._usage is not None:
+            await self._usage.record(
+                "session_summary", context, config.catalog_id,
+                input_tokens=estimate_tokens(compose_system_prompt(SUMMARIZER_PERSONA) + prompt[:12000]),
+                output_tokens=estimate_tokens(raw),
+            )
+        return raw
 
     async def _fold_once(
-        self, session_id: UUID, companion_id: UUID, chat_model_id: str | None, persona: PersonaConfig, *, closing: bool
+        self,
+        session_id: UUID,
+        companion_id: UUID,
+        chat_model_id: str | None,
+        persona: PersonaConfig,
+        *,
+        closing: bool,
+        user_id: UUID | None,
     ) -> bool:
         """Run one fold. Returns whether the summary was rewritten. Caller holds the session lock."""
         async with self._scope() as unit:
@@ -190,7 +215,11 @@ class SessionSummarizer:
         if not fold:
             return False
         raw = await asyncio.wait_for(
-            self._ask_model(existing.summary if existing else None, fold, chat_model_id, persona), self._timeout
+            self._ask_model(
+                existing.summary if existing else None, fold, chat_model_id, persona,
+                RequestContext(user_id=user_id, session_id=session_id),
+            ),
+            self._timeout,
         )
         summary = clean_summary(raw)
         if summary is None:
@@ -212,7 +241,13 @@ class SessionSummarizer:
         return True
 
     async def summarize_if_due(
-        self, *, session_id: UUID, companion_id: UUID, chat_model_id: str | None, persona: PersonaConfig
+        self,
+        *,
+        session_id: UUID,
+        companion_id: UUID,
+        chat_model_id: str | None,
+        persona: PersonaConfig,
+        user_id: UUID | None = None,
     ) -> bool:
         """Fold old messages into the session's summary if the verbatim part has grown too long. Never raises.
 
@@ -221,13 +256,16 @@ class SessionSummarizer:
             companion_id: Its companion (stored with the summary).
             chat_model_id: Model the client asked for this turn, so routing matches chat.
             persona: The companion's persona, for routing only.
+            user_id: Whom the model call's cost is attributed to (S4.2.1).
 
         Returns:
             Whether the summary was rewritten.
         """
         try:
             async with _lock_for(session_id):
-                return await self._fold_once(session_id, companion_id, chat_model_id, persona, closing=False)
+                return await self._fold_once(
+                    session_id, companion_id, chat_model_id, persona, closing=False, user_id=user_id
+                )
         except (ProviderError, TimeoutError, OSError) as exc:
             logger.info("session summary skipped: %s", type(exc).__name__)
             return False
@@ -236,7 +274,13 @@ class SessionSummarizer:
             return False
 
     async def close_session(
-        self, *, session_id: UUID, companion_id: UUID, chat_model_id: str | None, persona: PersonaConfig
+        self,
+        *,
+        session_id: UUID,
+        companion_id: UUID,
+        chat_model_id: str | None,
+        persona: PersonaConfig,
+        user_id: UUID | None = None,
     ) -> bool:
         """Summarise *everything* not yet summarised: the session is being left. Never raises.
 
@@ -258,7 +302,9 @@ class SessionSummarizer:
         try:
             async with _lock_for(session_id):
                 for _ in range(MAX_CLOSE_ROUNDS):
-                    if not await self._fold_once(session_id, companion_id, chat_model_id, persona, closing=True):
+                    if not await self._fold_once(
+                        session_id, companion_id, chat_model_id, persona, closing=True, user_id=user_id
+                    ):
                         break
                     wrote = True
         except (ProviderError, TimeoutError, OSError) as exc:
@@ -268,7 +314,12 @@ class SessionSummarizer:
         return wrote
 
     async def close_idle_sessions(
-        self, *, companion_id: UUID, exclude_session_id: UUID | None, persona: PersonaConfig
+        self,
+        *,
+        companion_id: UUID,
+        exclude_session_id: UUID | None,
+        persona: PersonaConfig,
+        user_id: UUID | None = None,
     ) -> int:
         """Close the companion's other sessions that went quiet without being closed (a crash, a closed laptop).
 
@@ -293,6 +344,8 @@ class SessionSummarizer:
             return 0
         closed = 0
         for session_id in ids:
-            if await self.close_session(session_id=session_id, companion_id=companion_id, chat_model_id=None, persona=persona):
+            if await self.close_session(
+                session_id=session_id, companion_id=companion_id, chat_model_id=None, persona=persona, user_id=user_id
+            ):
                 closed += 1
         return closed

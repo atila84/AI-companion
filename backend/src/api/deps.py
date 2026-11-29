@@ -40,6 +40,9 @@ from src.repositories.session_repository import SessionRepository
 from src.repositories.user_repository import UserRepository
 from src.repositories.age_verification_repository import AgeVerificationRepository
 from src.repositories.crisis_event_repository import crisis_scope
+from src.repositories.usage_repository import usage_scope
+from src.services.usage.meter import DbUsageLog, UsageMeter
+from src.services.usage.pricing import UsagePricing
 from src.services.age_verification.base import AgeVerificationProvider
 from src.services.age_verification.providers import build_age_provider
 from src.services.age_verification.service import AgeVerificationService
@@ -94,6 +97,17 @@ def get_video_content_guard() -> VideoContentGuard:
     return VideoContentGuard()
 
 
+@lru_cache
+def _pricing_for(catalog_signature: str) -> UsagePricing:
+    """Build (once) the price lookup for the configured catalogs."""
+    return UsagePricing(get_settings())
+
+
+def get_usage_meter(settings: Settings = Depends(get_settings)) -> UsageMeter:
+    """Return the meter that records what each generation costs; it uses its own database sessions."""
+    return UsageMeter(_pricing_for(repr([e.id for e in settings.model_catalog])), DbUsageLog(usage_scope()))
+
+
 def get_crisis_event_log() -> CrisisEventLog:
     """Return the recorder for crisis interventions (SB 243 reporting); it uses its own database sessions."""
     return DbCrisisEventLog(crisis_scope())
@@ -107,8 +121,9 @@ def get_chat_service(
     video_resolver: VideoProviderResolver = Depends(get_video_resolver),
     video_content_guard: VideoContentGuard = Depends(get_video_content_guard),
     crisis_log: CrisisEventLog = Depends(get_crisis_event_log),
+    usage: UsageMeter = Depends(get_usage_meter),
 ) -> ChatService:
-    """Return a `ChatService` wired to provider resolution, the safety guards and the crisis-event log."""
+    """Return a `ChatService` wired to provider resolution, the safety guards, the crisis-event log and the meter."""
     return ChatService(
         resolver,
         safety_guard,
@@ -117,6 +132,7 @@ def get_chat_service(
         video_resolver,
         video_content_guard,
         crisis_log=crisis_log,
+        usage=usage,
     )
 
 
@@ -267,6 +283,7 @@ def get_chat_session_service(
 def get_memory_extractor(
     resolver: ProviderResolver = Depends(get_provider_resolver),
     settings: Settings = Depends(get_settings),
+    usage: UsageMeter = Depends(get_usage_meter),
 ) -> MemoryExtractor | None:
     """Return the fact extractor, or `None` when memory extraction is switched off.
 
@@ -281,6 +298,7 @@ def get_memory_extractor(
         memory_scope(cipher),
         model_id=settings.memory_extraction_model_id,
         timeout_seconds=settings.memory_extraction_timeout_seconds,
+        usage=usage,
     )
 
 
@@ -306,6 +324,7 @@ def get_memory_service(
 def get_session_summarizer(
     resolver: ProviderResolver = Depends(get_provider_resolver),
     settings: Settings = Depends(get_settings),
+    usage: UsageMeter = Depends(get_usage_meter),
 ) -> SessionSummarizer | None:
     """Return the session summarizer, or `None` when summaries are switched off.
 
@@ -321,6 +340,7 @@ def get_session_summarizer(
         batch=settings.session_summary_batch,
         model_id=settings.session_summary_model_id,
         timeout_seconds=settings.memory_extraction_timeout_seconds,
+        usage=usage,
     )
 
 

@@ -55,5 +55,5 @@ class ProviderResolver:
         """
         entry = self._select_entry(requested_model_id, persona)
         provider = build_provider(entry.provider_id, self._settings)
-        provider_config = ProviderConfig(model=entry.model)
+        provider_config = ProviderConfig(model=entry.model, catalog_id=entry.id)
         return provider, provider_config, entry.uncensored

@@ -30,8 +30,9 @@ from src.repositories.message_repository import MessageRepository
 from src.services.chat_service import ChatService
 from src.models.chat_session import ChatSessionRecord
 from src.services.chat_session_service import ChatSessionNotFoundError
-from src.models.crisis_event import CrisisContext
+from src.models.request_context import RequestContext
 from src.models.memory import MemoryFactRecord
+from src.utils.tokens import tokens_for_chars
 from src.services.memory_assembly import assemble_memory_block, assemble_recall_block
 from src.models.session_summary import SessionSummaryRecord
 from src.services.memory_extraction import MemoryExtractor
@@ -208,7 +209,12 @@ class ConversationService:
         history = [m for m in map(_for_model, recent) if m]
         first_turn = summary is None and not recent
         new_message = request.messages[0]
-        saved = await self._messages.add(session_id=session_id, role="user", content=new_message.content)
+        saved = await self._messages.add(
+            session_id=session_id,
+            role="user",
+            content=new_message.content,
+            token_count=tokens_for_chars(len(new_message.content)) or None,
+        )
         await self._commit()
 
         return PreparedTurn(
@@ -269,7 +275,9 @@ class ConversationService:
             logger.warning("Memory assembly failed: %s", type(exc).__name__)
             return None
 
-    def _learn_from(self, turn: PreparedTurn, reply_text: str, persona: PersonaConfig | None) -> None:
+    def _learn_from(
+        self, turn: PreparedTurn, reply_text: str, persona: PersonaConfig | None, user_id: UUID | None = None
+    ) -> None:
         """Start fact extraction for this exchange without waiting for it.
 
         Detached on purpose: the stream must finish (and the client see `DONE`)
@@ -288,17 +296,21 @@ class ConversationService:
                 assistant_text=reply_text,
                 chat_model_id=turn.request.model_id,
                 persona=persona or PersonaConfig(),
+                user_id=user_id,
             ),
             "memory-extraction",
         )
 
-    def _sweep_idle(self, companion_id: UUID, current: UUID, persona: PersonaConfig | None) -> None:
+    def _sweep_idle(
+        self, companion_id: UUID, current: UUID, persona: PersonaConfig | None, user_id: UUID | None = None
+    ) -> None:
         """A new session has started: close earlier ones that were left without a close."""
         if self._summarizer is None:
             return
         self._spawn(
             self._summarizer.close_idle_sessions(
-                companion_id=companion_id, exclude_session_id=current, persona=persona or PersonaConfig()
+                companion_id=companion_id, exclude_session_id=current, persona=persona or PersonaConfig(),
+                user_id=user_id,
             ),
             "session-close-sweep",
         )
@@ -320,12 +332,12 @@ class ConversationService:
         self._spawn(
             self._summarizer.close_session(
                 session_id=session_id, companion_id=session.companion_id, chat_model_id=None,
-                persona=persona or PersonaConfig(),
+                persona=persona or PersonaConfig(), user_id=user_id,
             ),
             "session-close",
         )
 
-    def _summarize(self, turn: PreparedTurn, persona: PersonaConfig | None) -> None:
+    def _summarize(self, turn: PreparedTurn, persona: PersonaConfig | None, user_id: UUID | None = None) -> None:
         """Start a summary update if one may be due, without waiting for it."""
         if self._summarizer is None or not turn.memory_enabled:
             return
@@ -335,6 +347,7 @@ class ConversationService:
                 companion_id=turn.companion_id,
                 chat_model_id=turn.request.model_id,
                 persona=persona or PersonaConfig(),
+                user_id=user_id,
             ),
             "session-summary",
         )
@@ -366,7 +379,7 @@ class ConversationService:
         media: tuple[str, MediaType] | None = None
         crisis_turn = False
         if turn.first_turn:
-            self._sweep_idle(turn.companion_id, turn.session_id, persona)
+            self._sweep_idle(turn.companion_id, turn.session_id, persona, user_id)
         if turn.memory_block or turn.session_summary or turn.earlier_sessions:
             persona = (persona or PersonaConfig()).model_copy(
                 update={
@@ -376,9 +389,9 @@ class ConversationService:
                 }
             )
 
-        context = CrisisContext(user_id=user_id, session_id=turn.session_id)
+        context = RequestContext(user_id=user_id, session_id=turn.session_id)
         async for chunk in self._chat.stream_chunks(
-            turn.request, persona, intimate_allowed=intimate_allowed, crisis_context=context
+            turn.request, persona, intimate_allowed=intimate_allowed, context=context
         ):
             if chunk.type == StreamChunkType.CRISIS and chunk.content:
                 # Saved as part of the reply, so a reload still shows the resources the user was given.
@@ -391,16 +404,18 @@ class ConversationService:
             elif chunk.type == StreamChunkType.VIDEO and chunk.content:
                 media = (chunk.content, "video")
             elif chunk.type in (StreamChunkType.DONE, StreamChunkType.ERROR) and (text or media):
+                reply_text = "".join(text).strip() if crisis_turn else "".join(text)
                 await self._messages.add(
                     session_id=turn.session_id,
                     role="assistant",
-                    content="".join(text).strip() if crisis_turn else "".join(text),
+                    content=reply_text,
+                    token_count=tokens_for_chars(len(reply_text)) or None,
                     media_url=media[0] if media else None,
                     media_type=media[1] if media else None,
                 )
                 await self._commit()
                 if not crisis_turn:  # a disclosure is not mined for "facts", and is never sent to an extractor
-                    self._learn_from(turn, "".join(text), persona)
-                self._summarize(turn, persona)
+                    self._learn_from(turn, "".join(text), persona, user_id)
+                self._summarize(turn, persona, user_id)
                 text, media = [], None  # saved: do not save twice
             yield chunk

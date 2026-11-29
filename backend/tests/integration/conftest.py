@@ -82,3 +82,30 @@ def quiet_crisis_log() -> "InMemoryCrisisLog":
     app.dependency_overrides[get_crisis_event_log] = lambda: log
     yield log
     app.dependency_overrides.pop(get_crisis_event_log, None)
+
+
+class InMemoryUsageLog:
+    """Collects usage events instead of writing them (same reason as `InMemoryCrisisLog`)."""
+
+    def __init__(self) -> None:
+        self.events: list = []
+
+    async def record(self, event: object) -> None:
+        self.events.append(event)
+
+
+@pytest.fixture(autouse=True)
+def quiet_usage_meter() -> "InMemoryUsageLog":
+    """Every integration test meters into memory unless it overrides `get_usage_meter` itself."""
+    import os
+
+    os.environ.setdefault("ANTHROPIC_API_KEY", "sk-ant-test-key")
+    from src.api.deps import get_settings, get_usage_meter
+    from src.main import app
+    from src.services.usage.meter import UsageMeter
+    from src.services.usage.pricing import UsagePricing
+
+    log = InMemoryUsageLog()
+    app.dependency_overrides[get_usage_meter] = lambda: UsageMeter(UsagePricing(get_settings()), log)
+    yield log
+    app.dependency_overrides.pop(get_usage_meter, None)

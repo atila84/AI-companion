@@ -395,10 +395,10 @@ class FakeSummarizer:
         self.closed: list[tuple[uuid.UUID, PersonaConfig]] = []
         self.swept: list[tuple[uuid.UUID | None, PersonaConfig]] = []
 
-    async def close_session(self, *, session_id, companion_id, chat_model_id, persona):  # noqa: ANN001, ANN201
+    async def close_session(self, *, session_id, companion_id, chat_model_id, persona, user_id=None):  # noqa: ANN001, ANN201
         self.closed.append((session_id, persona))
 
-    async def close_idle_sessions(self, *, companion_id, exclude_session_id, persona):  # noqa: ANN001, ANN201
+    async def close_idle_sessions(self, *, companion_id, exclude_session_id, persona, user_id=None):  # noqa: ANN001, ANN201
         self.swept.append((exclude_session_id, persona))
 
     async def summarize_if_due(self, **kw):  # noqa: ANN003, ANN201
@@ -623,3 +623,49 @@ async def test_an_ordinary_turn_is_still_extracted() -> None:
     await run(service, request("my dog is called Rex, remember it please"))
 
     assert "memory-extraction" in pending
+
+
+# --- usage attribution and message sizes (S4.2.1) -------------------------------------------------------------
+
+
+async def test_saved_messages_get_an_estimated_token_count() -> None:
+    service, messages, _, _ = build(FakeChat(tok("Hello there, friend."), DONE))
+
+    await run(service, request("tell me a story please"))
+
+    assert [(m.role, m.token_count) for m in messages.rows] == [("user", 8), ("assistant", 7)]
+
+
+async def test_the_users_id_reaches_the_chat_engine_the_extractor_and_the_summarizer() -> None:
+    import uuid as _uuid
+
+    seen: dict[str, object] = {}
+
+    class Extractor(FakeMemoryExtractor):
+        async def remember_exchange(self, **kw):  # noqa: ANN003, ANN201
+            seen["extract"] = kw.get("user_id")
+
+    class Summarizer(FakeSummarizer):
+        async def summarize_if_due(self, **kw):  # noqa: ANN003, ANN201
+            seen["summary"] = kw.get("user_id")
+            return False
+
+    class Chat(FakeChat):
+        async def stream_chunks(self, request, persona=None, **kw):  # noqa: ANN001, ANN003, ANN201
+            seen["chat"] = kw["context"].user_id
+            async for c in super().stream_chunks(request, persona, **kw):
+                yield c
+
+    pending: list = []
+    user = _uuid.uuid4()
+    service = ConversationService(
+        FakeSessions(user), FakeMessages(), Chat(tok("a lovely reply to you"), DONE), Commits(), 50,  # type: ignore[arg-type]
+        memory=Extractor(), spawn=lambda coro, name: pending.append(coro),  # type: ignore[arg-type]
+        summarizer=Summarizer(),  # type: ignore[arg-type]
+    )
+    turn = await service.prepare_turn(user, request("my dog is called Rex, remember it please"))
+    _ = [c async for c in service.stream_turn(turn, PersonaConfig(), user_id=user)]
+    for coro in pending:
+        await coro
+
+    assert seen == {"chat": user, "extract": user, "summary": user}

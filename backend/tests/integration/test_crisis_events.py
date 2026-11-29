@@ -17,7 +17,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.api.deps import _auth_rate_limiter, get_crisis_event_log, get_provider_resolver
 from src.db import get_session
-from src.models.crisis_event import CrisisContext, CrisisEvent
+from src.models.crisis_event import CrisisEvent
+from src.models.request_context import RequestContext
 from src.repositories.crisis_event_repository import CrisisEventRepository, CrisisEventUnitOfWork
 from src.services.providers.base import CompanionModelProvider, ProviderConfig
 from src.services.safety.crisis_log import DbCrisisEventLog
@@ -150,7 +151,7 @@ async def test_events_survive_deleting_the_user_and_the_chat(ada, db_session) ->
 
 async def test_the_annual_report_counts_by_level_and_category(db_session) -> None:
     repo = CrisisEventRepository(db_session)
-    ctx = CrisisContext(user_id=None)
+    ctx = RequestContext(user_id=None)
     for level, category in (("passive", "suicide"), ("active", "suicide"), ("active", "self_harm"), ("imminent", "suicide")):
         await repo.add(CrisisEvent(context=ctx, source="user_message", level=level, category=category, signals=("x",)))
     await repo.add(CrisisEvent(context=ctx, source="model_reply"))

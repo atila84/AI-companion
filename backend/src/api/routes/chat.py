@@ -15,7 +15,7 @@ from src.api.deps import (
 )
 from src.models.auth import UserPublic
 from src.models.chat import ChatRequest
-from src.models.crisis_event import CrisisContext
+from src.models.request_context import RequestContext
 from src.personas.base import PersonaConfig
 from src.services.age_verification.service import AgeVerificationService
 from src.services.chat_service import AGE_VERIFICATION_REQUIRED, ChatService
@@ -81,7 +81,7 @@ async def stream_chat(
                 request,
                 persona,
                 intimate_allowed=verified,
-                crisis_context=CrisisContext(user_id=user.id if user else None),
+                context=RequestContext(user_id=user.id if user else None),
             ),
             media_type="text/event-stream",
         )
