@@ -151,10 +151,11 @@ async def test_many_facts_stay_under_budget_and_read_fast(client, db_session) ->
         await repo.add(companion_id=companion, category="other", key=f"fact_{i}", value="a detail " * 8, confidence=0.9, source_message_id=None)
 
     samples: list[float] = []
-    for _ in range(10):
+    for _ in range(20):
         start = time.perf_counter()
         block = assemble_memory_block(await repo.list_current(companion), 400)
         samples.append(time.perf_counter() - start)
 
     assert block is not None and estimate_tokens(block) <= 400
-    assert sorted(samples)[-1] < 0.15, f"slowest of 10: {sorted(samples)[-1]:.3f}s"
+    # p90 of 20, not the single slowest: the AC is a p95 bound, and one scheduler stall must not fail CI.
+    assert sorted(samples)[-2] < 0.15, f"p90 of 20: {sorted(samples)[-2]:.3f}s (all: {sorted(samples)[-3:]})"

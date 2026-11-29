@@ -3,6 +3,8 @@ import { getCurrentUser, logout } from "./api/authClient";
 import { closeSession, createSession, deleteSession, listSessions, renameSession } from "./api/sessionClient";
 import { AuthForm } from "./components/AuthForm";
 import { CompanionPanel } from "./components/CompanionPanel";
+import { useBreakReminder } from "./hooks/useBreakReminder";
+import { useDisclosures } from "./hooks/useDisclosures";
 import { SafetyProtocol } from "./components/SafetyProtocol";
 import { MemoryPanel } from "./components/MemoryPanel";
 import { ChatWindow } from "./components/ChatWindow";
@@ -19,6 +21,8 @@ export function App(): React.JSX.Element {
   const [panel, setPanel] = useState<"memory" | "companion" | null>(null);
   // The crisis protocol is reachable from every screen, signed in or not.
   const [showProtocol, setShowProtocol] = useState(false);
+  const disclosures = useDisclosures();
+  const breakReminder = useBreakReminder();
 
   // On load, find out whether the browser still holds a valid session.
   useEffect(() => {
@@ -117,12 +121,21 @@ export function App(): React.JSX.Element {
       <header className="app-header">
         <h1>AI Companion</h1>
         <p className="disclosure">
-          You are chatting with an AI, not a person.{" "}
+          {disclosures.ai_notice}{" "}
           <button className="link-button" onClick={() => setShowProtocol(true)}>
-            Crisis support and safety
+            About and safety
           </button>
         </p>
       </header>
+
+      {breakReminder.visible && (
+        <div className="break-reminder" role="status">
+          <span>You have been chatting for a while. Maybe stretch, get some water, or take a break.</span>
+          <button className="link-button" onClick={breakReminder.dismiss}>
+            Dismiss
+          </button>
+        </div>
+      )}
 
       {showProtocol && <SafetyProtocol onClose={() => setShowProtocol(false)} />}
 
@@ -143,7 +156,11 @@ export function App(): React.JSX.Element {
               Sign in to keep your chats
             </button>
           </p>
-          <ChatWindow sessionId={null} onOpenProtocol={() => setShowProtocol(true)} />
+          <ChatWindow
+            sessionId={null}
+            onOpenProtocol={() => setShowProtocol(true)}
+            onActivity={breakReminder.noteActivity}
+          />
         </>
       )}
 
@@ -171,6 +188,7 @@ export function App(): React.JSX.Element {
                 sessionId={activeId}
                 onTurnComplete={() => void refreshSessions().catch(() => undefined)}
                 onOpenProtocol={() => setShowProtocol(true)}
+                onActivity={breakReminder.noteActivity}
               />
             )}
           </div>

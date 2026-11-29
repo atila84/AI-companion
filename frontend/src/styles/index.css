@@ -576,3 +576,30 @@ body {
   text-align: left;
   vertical-align: top;
 }
+
+.chat-intro {
+  margin: 0.5rem 0 0;
+  padding: 0.6rem 0.9rem;
+  border-radius: 8px;
+  background: #f0f0f5;
+  font-size: 0.85rem;
+  color: #333;
+}
+
+.break-reminder {
+  display: flex;
+  gap: 1rem;
+  align-items: center;
+  justify-content: space-between;
+  margin: 0 0 0.75rem;
+  padding: 0.6rem 0.9rem;
+  border-radius: 8px;
+  background: #eefaf0;
+  border: 1px solid #b7e1c1;
+  font-size: 0.85rem;
+}
+
+.protocol-title {
+  margin: 1.5rem 0 0.5rem;
+  font-size: 1.05rem;
+}

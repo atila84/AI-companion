@@ -54,3 +54,31 @@ async def test_the_protocol_promises_no_message_text_is_kept_and_none_is(app) ->
         published = (await anon.get("/api/safety/crisis-protocol")).json()["markdown"]
 
     assert "never the words" in published
+
+
+# --- disclosures (S3.2.3) --------------------------------------------------------------------------------------
+
+
+async def test_the_disclosures_are_public(app) -> None:
+    async with httpx.AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as anon:
+        response = await anon.get("/api/safety/disclosures")
+
+    assert response.status_code == 200
+    body = response.json()
+    assert "AI, not a person" in body["ai_notice"] and "minors" in body["suitability_notice"]
+
+
+async def test_the_long_form_contains_the_short_notices_so_the_wording_cannot_drift(app) -> None:
+    async with httpx.AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as anon:
+        body = (await anon.get("/api/safety/disclosures")).json()
+
+    assert body["ai_notice"] in body["markdown"]
+    assert body["suitability_notice"] in body["markdown"]
+
+
+async def test_the_long_form_points_to_the_real_controls_and_the_crisis_numbers(app) -> None:
+    async with httpx.AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as anon:
+        markdown = (await anon.get("/api/safety/disclosures")).json()["markdown"]
+
+    for promise in ("What I remember", "988", "verified they are 18 or older", "break"):
+        assert promise in markdown

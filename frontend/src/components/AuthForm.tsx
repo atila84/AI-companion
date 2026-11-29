@@ -2,6 +2,7 @@ import { useState } from "react";
 import type { FormEvent } from "react";
 import { login, register } from "../api/authClient";
 import { ApiError } from "../api/http";
+import { useDisclosures } from "../hooks/useDisclosures";
 import type { User } from "../types/chat";
 
 interface AuthFormProps {
@@ -17,6 +18,7 @@ export function AuthForm({ onSignedIn, onContinueAnonymously }: AuthFormProps): 
   const [password, setPassword] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const disclosures = useDisclosures();
 
   const submit = async (event: FormEvent): Promise<void> => {
     event.preventDefault();
@@ -57,6 +59,12 @@ export function AuthForm({ onSignedIn, onContinueAnonymously }: AuthFormProps): 
         />
       </label>
       {mode === "register" && <p className="auth-hint">At least 12 characters.</p>}
+      {/* Before anyone creates an account they are told what this is and who it is not for (SB 243). */}
+      {mode === "register" && (
+        <p className="auth-hint auth-suitability">
+          <strong>{disclosures.ai_notice}</strong> {disclosures.suitability_notice}
+        </p>
+      )}
       {error && <div className="chat-error">{error}</div>}
       <button type="submit" disabled={busy}>
         {mode === "login" ? "Sign in" : "Create account"}

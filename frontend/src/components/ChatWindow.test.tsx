@@ -4,9 +4,14 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { StreamChunkType, type StreamChunk } from "../types/chat";
 import { ChatWindow } from "./ChatWindow";
 
+vi.mock("../api/safetyClient", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../api/safetyClient")>()),
+  getDisclosures: vi.fn(),
+}));
 vi.mock("../api/chatClient");
 vi.mock("../api/sessionClient");
 import * as chat from "../api/chatClient";
+import * as safety from "../api/safetyClient";
 
 const chunk = (type: StreamChunkType, content: string | null = null): StreamChunk => ({ type, content });
 
@@ -17,6 +22,7 @@ async function* stream(...chunks: StreamChunk[]): AsyncGenerator<StreamChunk> {
 const CRISIS_TEXT = "I'm really sorry you're hurting.\n\nCall or text 988.";
 
 beforeEach(() => {
+  vi.mocked(safety.getDisclosures).mockRejectedValue(new Error("offline")); // the built-in copy must be enough
   vi.mocked(chat.fetchModelCatalog).mockResolvedValue([]);
   vi.mocked(chat.fetchImageModelCatalog).mockResolvedValue([]);
   vi.mocked(chat.fetchVideoModelCatalog).mockResolvedValue([]);
@@ -96,5 +102,33 @@ describe("ChatWindow crisis handling", () => {
 
     expect(await screen.findByText("Hello!")).toBeInTheDocument();
     expect(screen.queryByRole("note", { name: "Crisis support" })).not.toBeInTheDocument();
+  });
+
+  it("tells the user at the start of every chat that this is an AI and who it may not suit", async () => {
+    render(<ChatWindow sessionId={null} />);
+
+    const intro = await screen.findByRole("note", { name: "About this chat" });
+    expect(intro).toHaveTextContent("You are chatting with an AI, not a person.");
+    expect(intro).toHaveTextContent("may not be suitable for some minors");
+  });
+
+  it("drops the introduction once the conversation has started", async () => {
+    vi.mocked(chat.streamChatReply).mockReturnValue(stream(chunk(StreamChunkType.Token, "Hello!"), chunk(StreamChunkType.Done)));
+    render(<ChatWindow sessionId={null} />);
+
+    await send("hi there");
+
+    await screen.findByText("Hello!");
+    expect(screen.queryByRole("note", { name: "About this chat" })).not.toBeInTheDocument();
+  });
+
+  it("reports activity when the user sends a message", async () => {
+    vi.mocked(chat.streamChatReply).mockReturnValue(stream(chunk(StreamChunkType.Done)));
+    const onActivity = vi.fn();
+    render(<ChatWindow sessionId={null} onActivity={onActivity} />);
+
+    await send("hi there");
+
+    expect(onActivity).toHaveBeenCalledOnce();
   });
 });

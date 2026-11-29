@@ -13,6 +13,7 @@ import {
   type ChatMessage,
   type StoredMessage,
 } from "../types/chat";
+import { useDisclosures } from "../hooks/useDisclosures";
 import { CatalogPicker } from "./CatalogPicker";
 import { MessageInput } from "./MessageInput";
 import { MessageList } from "./MessageList";
@@ -24,6 +25,8 @@ interface ChatWindowProps {
   onTurnComplete?: () => void;
   /** Opens the published crisis protocol from a crisis message. */
   onOpenProtocol?: () => void;
+  /** Called whenever the user sends a message (drives the break reminder). */
+  onActivity?: () => void;
 }
 
 /** Turn a saved message back into what the message list renders, media included. */
@@ -36,7 +39,8 @@ function toChatMessage(stored: StoredMessage): ChatMessage {
   };
 }
 
-export function ChatWindow({ sessionId, onTurnComplete, onOpenProtocol }: ChatWindowProps): React.JSX.Element {
+export function ChatWindow({ sessionId, onTurnComplete, onOpenProtocol, onActivity }: ChatWindowProps): React.JSX.Element {
+  const disclosures = useDisclosures();
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [isStreaming, setIsStreaming] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -86,6 +90,7 @@ export function ChatWindow({ sessionId, onTurnComplete, onOpenProtocol }: ChatWi
   }, [sessionId]);
 
   const handleSend = async (text: string): Promise<void> => {
+    onActivity?.();
     const conversation: ChatMessage[] = [...messages, { role: ChatRole.User, content: text }];
     setMessages([...conversation, { role: ChatRole.Assistant, content: "" }]);
     setIsStreaming(true);
@@ -181,6 +186,11 @@ export function ChatWindow({ sessionId, onTurnComplete, onOpenProtocol }: ChatWi
           emptyHint="none available — set COMFYUI_BASE_URL"
         />
       </div>
+      {messages.length === 0 && (
+        <div className="chat-intro" role="note" aria-label="About this chat">
+          <strong>{disclosures.ai_notice}</strong> {disclosures.suitability_notice}
+        </div>
+      )}
       <MessageList messages={messages} onOpenProtocol={onOpenProtocol} />
       {error && <div className="chat-error">{error}</div>}
       <MessageInput disabled={isStreaming} onSend={handleSend} />

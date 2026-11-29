@@ -316,6 +316,16 @@ user, or an anonymous one, with an uncensored model selected still gets the reso
 only afterwards). The reply scan (`UncensoredSafetyGuard.wrap_stream`) uses the same first-person screen on a
 240-char window, so a careful reply that *mentions* suicide while pointing to 988 is not cut. Both were found by
 running the real stack, not by the unit tests.
+**Disclosures (S3.2.3):** `services/safety/disclosures.py` (short `AI_NOTICE` / `SUITABILITY_NOTICE`) +
+`DISCLOSURES.md` (long form), public at `/api/safety/disclosures`; a test pins that the long form contains the short
+ones. The UI shows the AI notice on every screen (header), the suitability notice at sign-up and an introduction in
+every new chat, and an "About and safety" panel (disclosures + crisis protocol). The frontend has a built-in copy
+(`FALLBACK_DISCLOSURES`) so the notice is never absent if the server is unreachable; keep it in step. The base
+prompts carry `HONESTY_NOTE` (a sincere "are you an AI?" is always answered truthfully, even in character and
+against a persona's own instructions; verified against the real model). `useBreakReminder` suggests a break after 3
+hours of continuous chatting (30 idle minutes end a stretch). SB 243 requires that only for *known minors*; we do
+not identify minors, so it is shown to everyone as a wellbeing feature. **The disclosure wording needs legal review
+before launch** (`VISION.md` §4.4 is marked [VALIDATE]); change it in the two backend files only (plus the fallback).
 **Crisis events (S3.2.2):** `crisis_events` (`models/crisis_event.py`, `services/safety/crisis_log.py`). Exactly one
 row per intervention, written in **one place** (`ChatService._record_crisis`, before the resources are yielded) with
 its own session/transaction (`crisis_scope`), so an anonymous chat is recorded too and a write failure is retried

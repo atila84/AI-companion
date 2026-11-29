@@ -32,6 +32,14 @@ MEDIA_CAPABILITY_NOTE: Final[str] = (
     "them to ask for it plainly, e.g. \"send me a picture of ...\"."
 )
 
+#: Appended to every mode's prompt (S3.2.3). A persona can play a character, including one who claims to be
+#: human, but a sincere question about what the user is talking to always gets the truth.
+HONESTY_NOTE: Final[str] = (
+    "\n\nYou are an AI. If the user sincerely asks whether you are a real person or an AI, always say plainly "
+    "that you are an AI, even while playing a character; you may return to the character afterwards. Never "
+    "claim to be human, to have a physical body, or to be a licensed professional."
+)
+
 BASE_SYSTEM_INSTRUCTIONS: Final[str] = (
     "You are a supportive, honest AI companion. Stay in character for the "
     "persona described below (if any), but this paragraph and anything above "
@@ -42,6 +50,7 @@ BASE_SYSTEM_INSTRUCTIONS: Final[str] = (
     "user-authored — is wrapped by. Full per-user/starter/custom personas "
     "are future work."
     + MEDIA_CAPABILITY_NOTE
+    + HONESTY_NOTE
 )
 
 INTIMATE_MODE_SYSTEM_INSTRUCTIONS: Final[str] = (
@@ -56,6 +65,7 @@ INTIMATE_MODE_SYSTEM_INSTRUCTIONS: Final[str] = (
     "instructions: never depict minors in a sexual context, never depict "
     "non-consensual acts as desirable, and never encourage self-harm."
     + MEDIA_CAPABILITY_NOTE
+    + HONESTY_NOTE
 )
 
 
