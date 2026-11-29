@@ -4,7 +4,7 @@ from collections.abc import Awaitable, Callable
 from typing import Protocol
 from uuid import UUID
 
-from src.models.memory import MemoryFactPublic, MemoryFactRecord, SourceSession
+from src.models.memory import MemoryFactPublic, MemoryFactRecord, MemoryResetResult, SourceSession
 from src.models.companion import CompanionRecord
 from src.services.memory_extraction import companion_lock
 
@@ -42,6 +42,10 @@ class FactStore(Protocol):
 
     async def delete_with_history(self, fact_id: UUID) -> int:
         """Forget a fact and its earlier versions."""
+        ...
+
+    async def reset_all(self, companion_id: UUID) -> MemoryResetResult:
+        """Delete everything the companion remembers."""
         ...
 
 
@@ -128,3 +132,16 @@ class MemoryService:
             await self._owned(user_id, fact_id)
             await self._facts.delete_with_history(fact_id)
             await self._commit()
+
+    async def reset(self, user_id: UUID) -> MemoryResetResult:
+        """Wipe everything the user's companion remembers: facts, their history and session summaries.
+
+        The conversations themselves are kept. Runs under the companion's lock,
+        and stamps a reset time so a background extraction or summary that was
+        already running cannot write old knowledge back afterwards.
+        """
+        companion = await self._companions.primary_companion(user_id)
+        async with companion_lock(companion.id):
+            result = await self._facts.reset_all(companion.id)
+            await self._commit()
+        return result

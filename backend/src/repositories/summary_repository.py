@@ -5,7 +5,7 @@ from contextlib import AbstractAsyncContextManager, asynccontextmanager
 from datetime import datetime
 from uuid import UUID
 
-from sqlalchemy import func as sa_func, or_, select
+from sqlalchemy import and_, func as sa_func, or_, select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.sql import func
@@ -14,7 +14,7 @@ from src.db import get_session_factory
 from src.models.session_summary import SessionSummaryRecord
 from src.repositories.encryption import ContentCipher
 from src.repositories.message_repository import MessageRepository
-from src.repositories.orm import ChatSessionRow, MessageRow, SessionSummaryRow
+from src.repositories.orm import ChatSessionRow, CompanionRow, MessageRow, SessionSummaryRow
 
 
 class SessionSummaryRepository:
@@ -47,6 +47,12 @@ class SessionSummaryRepository:
         result = await self._session.execute(select(SessionSummaryRow).where(SessionSummaryRow.session_id == session_id))
         row = result.scalar_one_or_none()
         return self._to_record(row) if row else None
+
+    async def memory_reset_at(self, companion_id: UUID) -> datetime | None:
+        """When the user last wiped this companion's memory; nothing older may be summarised."""
+        return (
+            await self._session.execute(select(CompanionRow.memory_reset_at).where(CompanionRow.id == companion_id))
+        ).scalar_one_or_none()
 
     async def upsert(
         self,
@@ -109,7 +115,14 @@ class SessionSummaryRepository:
         return [self._to_record(row) for row in (await self._session.execute(query)).scalars().all()]
 
     async def list_idle_unsummarized(
-        self, companion_id: UUID, *, idle_before: datetime, exclude: UUID | None, min_messages: int, limit: int
+        self,
+        companion_id: UUID,
+        *,
+        idle_before: datetime,
+        exclude: UUID | None,
+        min_messages: int,
+        limit: int,
+        reset_at: datetime | None = None,
     ) -> list[UUID]:
         """Find a companion's idle sessions that have enough unsummarised messages to be worth closing.
 
@@ -119,11 +132,14 @@ class SessionSummaryRepository:
             exclude: A session to skip (the one being used right now).
             min_messages: Sessions with fewer messages after their summary are not worth a model call.
             limit: Most sessions to return, most recently active first.
+            reset_at: Messages older than this (a memory wipe) do not count as unsummarised.
 
         Returns:
             Session ids.
         """
         after_summary = or_(SessionSummaryRow.covers_to.is_(None), MessageRow.created_at > SessionSummaryRow.covers_to)
+        if reset_at is not None:
+            after_summary = and_(after_summary, MessageRow.created_at > reset_at)
         pending = (
             select(sa_func.count())
             .select_from(MessageRow)

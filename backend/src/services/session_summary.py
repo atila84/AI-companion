@@ -177,7 +177,9 @@ class SessionSummarizer:
         """Run one fold. Returns whether the summary was rewritten. Caller holds the session lock."""
         async with self._scope() as unit:
             existing = await unit.summaries.get(session_id)
-            cursor = existing.covers_to if existing else None
+            reset_before = await unit.summaries.memory_reset_at(companion_id)
+            # Nothing from before a memory wipe may be summarised again.
+            cursor = max((c for c in (existing.covers_to if existing else None, reset_before) if c), default=None)
             pending = await unit.messages.list_after(session_id, cursor, limit=self._history_limit + MAX_FOLD_MESSAGES * 2)
         if closing:
             fold = pending[:MAX_FOLD_MESSAGES] if len(pending) >= MIN_CLOSE_MESSAGES else []
@@ -192,6 +194,8 @@ class SessionSummarizer:
         if summary is None:
             return False
         async with self._scope() as unit:
+            if await unit.summaries.memory_reset_at(companion_id) != reset_before:
+                return False  # the user wiped memory while the model was summarising
             await unit.summaries.upsert(
                 session_id=session_id,
                 companion_id=companion_id,
@@ -278,6 +282,7 @@ class SessionSummarizer:
                     exclude=exclude_session_id,
                     min_messages=MIN_CLOSE_MESSAGES,
                     limit=MAX_SWEEP_SESSIONS,
+                    reset_at=await unit.summaries.memory_reset_at(companion_id),
                 )
         except Exception as exc:  # noqa: BLE001 - a background job must never raise into the request
             logger.warning("idle session sweep failed: %s", type(exc).__name__)

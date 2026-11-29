@@ -7,7 +7,7 @@ from fastapi import APIRouter, Depends, HTTPException, Response, status
 from src.api.cookies import require_csrf
 from src.api.deps import get_current_user, get_memory_service
 from src.models.auth import UserPublic
-from src.models.memory import MemoryFactPublic, UpdateFactRequest
+from src.models.memory import MemoryFactPublic, MemoryResetResult, ResetMemoryRequest, UpdateFactRequest
 from src.services.memory_service import MemoryFactNotFoundError, MemoryService
 
 router = APIRouter(prefix="/api/memory", tags=["memory"])
@@ -48,3 +48,17 @@ async def delete_fact(
     except MemoryFactNotFoundError:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Fact not found") from None
     return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+
+@router.post("/reset", dependencies=[Depends(require_csrf)])
+async def reset_memory(
+    body: ResetMemoryRequest,
+    user: UserPublic = Depends(get_current_user),
+    service: MemoryService = Depends(get_memory_service),
+) -> MemoryResetResult:
+    """Wipe everything the companion remembers, permanently (rows are deleted, not flagged).
+
+    Facts, their history and session summaries go; the chats themselves stay.
+    Needs `{"confirm": true}` in the body.
+    """
+    return await service.reset(user.id)

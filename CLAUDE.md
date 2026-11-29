@@ -241,6 +241,15 @@ contain user content). Rules that must hold:
   in `PersonaConfig.earlier_sessions`, after the facts and before the current session's own summary. Scoped by
   companion, so it can never cross users. Only sessions that have been summarised (closed, idle-swept or long) can
   be recalled.
+- **Memory management (F2.3).** `GET/PATCH/DELETE /api/memory/facts[/{id}]` and `POST /api/memory/reset`
+  (`api/routes/memory.py`, `services/memory_service.py`), shown by `frontend/src/components/MemoryPanel.tsx`.
+  Every call resolves the **signed-in user's own companion** first, so a fact id from a client is only ever looked
+  up inside it (404 for missing and not-yours alike). Writes run under `companion_lock`, the same lock extraction
+  uses. An edit sets `user_edited` (reconciliation never touches those); a pin only sets `pinned` (assembly puts
+  pinned first, still under the budget). **Reset deletes rows** (facts incl. superseded history, and session
+  summaries), keeps the chats, requires `{"confirm": true}`, and stamps `companions.memory_reset_at`: an
+  extraction/summary that started before the stamp discards its result, and nothing older than it is summarised
+  again. Any new background writer to memory must check the stamp.
 
 ### Safety layer
 

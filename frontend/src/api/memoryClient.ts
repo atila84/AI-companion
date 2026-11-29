@@ -31,3 +31,11 @@ export async function setPinned(id: string, pinned: boolean): Promise<MemoryFact
   );
   return (await response.json()) as MemoryFact;
 }
+
+/** Wipe everything the companion remembers, for good. Chats are kept. */
+export async function resetMemory(): Promise<void> {
+  await ensureOk(
+    await apiFetch("/api/memory/reset", { method: "POST", headers: JSON_HEADERS, body: JSON.stringify({ confirm: true }) }),
+    "Could not reset memory",
+  );
+}

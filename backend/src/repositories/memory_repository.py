@@ -9,9 +9,11 @@ from sqlalchemy.sql import func
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.db import get_session_factory
-from src.models.memory import Category, MemoryFactRecord, SourceSession
+from datetime import datetime
+
+from src.models.memory import Category, MemoryFactRecord, MemoryResetResult, SourceSession
 from src.repositories.encryption import ContentCipher
-from src.repositories.orm import ChatSessionRow, MemoryFactRow, MessageRow
+from src.repositories.orm import ChatSessionRow, CompanionRow, MemoryFactRow, MessageRow, SessionSummaryRow
 
 
 class MemoryRepository:
@@ -131,6 +133,34 @@ class MemoryRepository:
         await self._session.flush()
         await self._session.refresh(row)
         return self._to_record(row)
+
+    async def reset_at(self, companion_id: UUID) -> datetime | None:
+        """When this companion's memory was last wiped, or `None` if never."""
+        return (
+            await self._session.execute(select(CompanionRow.memory_reset_at).where(CompanionRow.id == companion_id))
+        ).scalar_one_or_none()
+
+    async def reset_all(self, companion_id: UUID) -> MemoryResetResult:
+        """Wipe everything this companion remembers: **delete** the rows, do not flag them.
+
+        Removes every fact (including superseded history) and every session
+        summary, and stamps the companion's `memory_reset_at` so background
+        work already in flight cannot write old knowledge back. The chat
+        messages themselves are not touched: they are the user's conversations,
+        not the companion's memory.
+
+        Returns:
+            How many facts and summaries were deleted.
+        """
+        facts = await self._session.execute(delete(MemoryFactRow).where(MemoryFactRow.companion_id == companion_id))
+        summaries = await self._session.execute(
+            delete(SessionSummaryRow).where(SessionSummaryRow.companion_id == companion_id)
+        )
+        await self._session.execute(
+            update(CompanionRow).where(CompanionRow.id == companion_id).values(memory_reset_at=func.clock_timestamp())
+        )
+        await self._session.flush()
+        return MemoryResetResult(facts_deleted=int(facts.rowcount), summaries_deleted=int(summaries.rowcount))
 
     async def source_sessions(self, message_ids: list[UUID]) -> dict[UUID, SourceSession]:
         """Map message ids to the chat they were said in (one query, however many facts).

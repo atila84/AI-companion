@@ -205,6 +205,10 @@ class FakeResolver:
 class FakeFacts:
     def __init__(self) -> None:
         self.rows: list[MemoryFactRecord] = []
+        self.reset: datetime | None = None
+
+    async def reset_at(self, companion_id: uuid.UUID) -> datetime | None:
+        return self.reset
 
     async def list_current(self, companion_id: uuid.UUID) -> list[MemoryFactRecord]:
         return [r for r in self.rows if r.companion_id == companion_id and r.superseded_by is None]
@@ -771,3 +775,29 @@ async def test_a_failure_while_reconciling_degrades_silently() -> None:
     extractor, _, _ = build_scripted(facts_json(change("favourite_colour", "green")), store=store)
 
     assert await remember(extractor, user="Actually, my favourite colour is green") == 0
+
+
+# --- memory reset (S2.3.4) ---------------------------------------------------------
+
+
+async def test_an_extraction_that_started_before_a_memory_wipe_writes_nothing() -> None:
+    """The model call is slow; the user wipes memory meanwhile; old knowledge must not come back."""
+    extractor, provider, _, store, units = build_extractor(facts_json(fact("pet_name", "Rex")))
+
+    class WipeDuringCall(FakeProvider):
+        async def stream_reply(self, messages, persona, config):  # type: ignore[no-untyped-def, override]
+            store.reset = datetime(2026, 1, 1, tzinfo=timezone.utc)  # the user pressed "reset"
+            async for part in super().stream_reply(messages, persona, config):
+                yield part
+
+    extractor._resolver = FakeResolver(WipeDuringCall(facts_json(fact("pet_name", "Rex"))))  # type: ignore[assignment]
+
+    assert await remember(extractor) == 0
+    assert store.rows == [] and all(u.commits == 0 for u in units)
+
+
+async def test_extraction_after_a_wipe_works_normally() -> None:
+    extractor, _, _, store, _ = build_extractor(facts_json(fact("pet_name", "Rex")))
+    store.reset = datetime(2026, 1, 1, tzinfo=timezone.utc)  # wiped earlier, before this exchange began
+
+    assert await remember(extractor) == 1

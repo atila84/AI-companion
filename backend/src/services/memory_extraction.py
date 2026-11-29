@@ -14,6 +14,7 @@ import asyncio
 import json
 import logging
 import weakref
+from datetime import datetime
 from collections.abc import Callable
 from contextlib import AbstractAsyncContextManager
 from typing import Final, Protocol
@@ -153,6 +154,8 @@ class FactStore(Protocol):
 
     async def delete_with_history(self, fact_id: UUID) -> int: ...
 
+    async def reset_at(self, companion_id: UUID) -> datetime | None: ...
+
 
 class MemoryUnitOfWorkLike(Protocol):
     """A fact store plus its transaction."""
@@ -194,10 +197,6 @@ class MemoryExtractor:
         not something they told the companion about themselves.
         """
         return len(user_text.strip()) >= MIN_USER_CHARS and bool(assistant_text.strip())
-
-    async def _read_current(self, companion_id: UUID) -> list[MemoryFactRecord]:
-        async with self._scope() as unit:
-            return await unit.facts.list_current(companion_id)
 
     async def _ask_model(
         self,
@@ -248,7 +247,9 @@ class MemoryExtractor:
         if not self.worth_extracting(user_text, assistant_text):
             return 0
         try:
-            shown = select_shown(await self._read_current(companion_id), MAX_SHOWN_FACTS)
+            async with self._scope() as unit:
+                current, reset_before = await unit.facts.list_current(companion_id), await unit.facts.reset_at(companion_id)
+            shown = select_shown(current, MAX_SHOWN_FACTS)
             raw = await asyncio.wait_for(
                 self._ask_model(user_text, assistant_text, chat_model_id, persona, shown), self._timeout
             )
@@ -256,7 +257,7 @@ class MemoryExtractor:
             if not facts:
                 return 0
             async with companion_lock(companion_id):
-                return await self._apply(companion_id, source_message_id, shown, facts)
+                return await self._apply(companion_id, source_message_id, shown, facts, reset_before)
         except (ProviderError, TimeoutError, OSError) as exc:
             # Expected degradations: no credentials, vendor down, too slow.
             logger.info("memory extraction skipped: %s", type(exc).__name__)
@@ -271,6 +272,7 @@ class MemoryExtractor:
         source_message_id: UUID | None,
         shown: list[MemoryFactRecord],
         facts: list[ExtractedFact],
+        reset_before: datetime | None,
     ) -> int:
         """Reconcile against the facts as they are *now* and write the result.
 
@@ -278,6 +280,8 @@ class MemoryExtractor:
         model was thinking, and deciding from a stale list would duplicate it.
         """
         async with self._scope() as unit:
+            if await unit.facts.reset_at(companion_id) != reset_before:
+                return 0  # the user wiped this companion's memory while the model was thinking
             operations = reconcile(await unit.facts.list_current(companion_id), shown, facts)
             for op in operations:
                 if isinstance(op, Delete):

@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { deleteFact, listFacts, setPinned, updateFact } from "../api/memoryClient";
+import { deleteFact, listFacts, resetMemory, setPinned, updateFact } from "../api/memoryClient";
 import type { MemoryCategory, MemoryFact } from "../types/chat";
 
 const CATEGORY_LABELS: Record<MemoryCategory, string> = {
@@ -57,6 +57,12 @@ export function MemoryPanel({ onClose, onOpenSession }: MemoryPanelProps): React
           ? null
           : current.map((f) => (f.id === saved.id ? saved : f)).sort((a, b) => Number(b.pinned) - Number(a.pinned)),
       );
+    });
+
+  const wipeAll = (): Promise<void> =>
+    run(async () => {
+      await resetMemory();
+      setFacts([]);
     });
 
   const remove = (fact: MemoryFact): Promise<void> =>
@@ -179,6 +185,24 @@ export function MemoryPanel({ onClose, onOpenSession }: MemoryPanelProps): React
             </div>
           );
         })}
+      {facts !== null && facts.length > 0 && (
+        <footer className="memory-footer">
+          <button
+            className="link-button memory-delete"
+            onClick={() => {
+              if (
+                window.confirm(
+                  "Forget everything I know about you? This permanently deletes all remembered facts and chat summaries. Your chats stay. This cannot be undone.",
+                )
+              ) {
+                void wipeAll();
+              }
+            }}
+          >
+            Forget everything
+          </button>
+        </footer>
+      )}
     </section>
   );
 }

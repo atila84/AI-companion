@@ -91,6 +91,10 @@ class FakeUnit:
         await asyncio.sleep(0)
         return self.store.summary
 
+    async def memory_reset_at(self, companion_id: uuid.UUID) -> datetime | None:
+        await asyncio.sleep(0)
+        return self.store.reset_at
+
     async def upsert(self, *, session_id, companion_id, summary, covers_from, covers_to, message_count):  # noqa: ANN001, ANN201
         await asyncio.sleep(0)
         self.store.summary = SessionSummaryRecord(
@@ -106,6 +110,7 @@ class FakeUnit:
 class Store:
     def __init__(self, messages: list[MessageRecord]) -> None:
         self.messages, self.summary, self.commits = messages, None, 0
+        self.reset_at: datetime | None = None
 
     @asynccontextmanager
     async def scope(self) -> AsyncIterator[FakeUnit]:
@@ -315,3 +320,47 @@ async def test_the_idle_sweep_closes_each_session_it_finds_and_survives_a_broken
 
 async def _async(value):  # noqa: ANN001, ANN202
     return value
+
+
+# --- memory reset (S2.3.4) ----------------------------------------------------------
+
+
+async def test_messages_from_before_a_memory_wipe_are_never_summarised() -> None:
+    summarizer, store, provider, _ = build(10)
+    store.reset_at = store.messages[5].created_at  # wiped after m5; m6..m9 are newer
+
+    assert await due_close(summarizer) is True
+
+    sent = provider.prompts[0][0].split("<new_messages>")[1]
+    assert "m5" not in sent and "m6" in sent
+    assert store.summary is not None and store.summary.message_count == 4
+
+
+async def test_a_wipe_that_leaves_too_little_to_summarise_costs_no_model_call() -> None:
+    summarizer, store, provider, _ = build(10)
+    store.reset_at = store.messages[8].created_at
+
+    assert await due_close(summarizer) is False and provider.prompts == []
+
+
+async def test_a_summary_in_flight_during_a_wipe_is_discarded() -> None:
+    store = Store(msgs(10))
+
+    class WipeDuringCall(ScriptedProvider):
+        async def stream_reply(self, messages, persona, config):  # noqa: ANN001, ANN201
+            store.reset_at = T0 + timedelta(days=1)
+            async for part in super().stream_reply(messages, persona, config):
+                yield part
+
+    summarizer = SessionSummarizer(
+        Resolver(WipeDuringCall()), store.scope, history_limit=50, batch=20, model_id=None, timeout_seconds=5
+    )
+
+    assert await due_close(summarizer) is False
+    assert store.summary is None and store.commits == 0
+
+
+async def due_close(summarizer: SessionSummarizer) -> bool:
+    return await summarizer.close_session(
+        session_id=SESSION, companion_id=COMPANION, chat_model_id=None, persona=PersonaConfig()
+    )

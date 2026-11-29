@@ -191,3 +191,18 @@ class UpdateFactRequest(BaseModel):
         if self.value is None and self.pinned is None:
             raise ValueError("Send `value`, `pinned`, or both")
         return self
+
+
+class ResetMemoryRequest(BaseModel):
+    """Body of `POST /api/memory/reset`. The explicit flag stops an accidental empty POST wiping memory."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    confirm: Literal[True] = Field(description="Must be `true`: this permanently deletes everything remembered.")
+
+
+class MemoryResetResult(BaseModel):
+    """What a reset removed."""
+
+    facts_deleted: int = Field(ge=0, description="Facts deleted, including superseded history.")
+    summaries_deleted: int = Field(ge=0, description="Session summaries deleted.")

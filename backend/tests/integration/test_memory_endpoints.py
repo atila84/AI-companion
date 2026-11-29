@@ -287,3 +287,102 @@ async def test_a_pinned_fact_makes_the_prompt_even_when_the_budget_is_tight(ada,
     block = assemble_memory_block(facts, estimate_tokens(HEADER) + 30) or ""
 
     assert "important: keep me" in block and len(block.splitlines()) < 6
+
+
+# --- S2.3.4: reset ------------------------------------------------------------------
+
+
+async def summarise(db: AsyncSession, session_id: uuid.UUID, companion: uuid.UUID, text_: str) -> None:
+    from src.repositories.summary_repository import SessionSummaryRepository
+
+    msgs = [await MessageRepository(db, CIPHER).add(session_id=session_id, role="user", content=f"m{i}") for i in range(4)]
+    await SessionSummaryRepository(db, CIPHER).upsert(
+        session_id=session_id, companion_id=companion, summary=text_,
+        covers_from=msgs[0].created_at, covers_to=msgs[-1].created_at, message_count=4,
+    )
+
+
+async def count(db: AsyncSession, table: str) -> int:
+    return (await db.execute(text(f"select count(*) from {table}"))).scalar() or 0
+
+
+async def test_reset_deletes_every_fact_history_and_summary_for_real(ada, db_session) -> None:
+    """AC: reset is genuinely destructive: rows deleted, not flagged."""
+    companion = await companion_of(ada)
+    old = await remember(db_session, companion, "favourite_colour", "blue")
+    repo = MemoryRepository(db_session, CIPHER)
+    new = await repo.add(companion_id=companion, category="preference", key="favourite_colour", value="green",
+                         confidence=0.9, source_message_id=None)
+    await repo.supersede(old.id, new.id)
+    await remember(db_session, companion, "city", "Berlin")
+    session = uuid.UUID((await ada.post("/api/sessions", json={}, headers=csrf(ada))).json()["id"])
+    await summarise(db_session, session, companion, "They talked about Berlin.")
+
+    response = await ada.post("/api/memory/reset", json={"confirm": True}, headers=csrf(ada))
+
+    assert response.status_code == 200
+    assert response.json() == {"facts_deleted": 3, "summaries_deleted": 1}
+    assert await count(db_session, "memory_facts") == 0, "superseded history is gone too, not just hidden"
+    assert await count(db_session, "session_summaries") == 0
+    assert (await ada.get("/api/memory/facts")).json() == []
+
+
+async def test_reset_keeps_the_conversations_and_stamps_the_companion(ada, db_session) -> None:
+    companion = await companion_of(ada)
+    session = uuid.UUID((await ada.post("/api/sessions", json={}, headers=csrf(ada))).json()["id"])
+    await summarise(db_session, session, companion, "s")
+
+    await ada.post("/api/memory/reset", json={"confirm": True}, headers=csrf(ada))
+
+    assert await count(db_session, "messages") == 4, "chats are the user's conversations, not the companion's memory"
+    assert (await db_session.execute(text("select memory_reset_at from companions"))).scalar() is not None
+
+
+async def test_reset_needs_explicit_confirmation_and_the_csrf_header(ada, db_session) -> None:
+    await remember(db_session, await companion_of(ada), "city", "Berlin")
+    for body in ({}, {"confirm": False}, {"confirm": "yes"}, {"confirm": True, "extra": 1}):
+        assert (await ada.post("/api/memory/reset", json=body, headers=csrf(ada))).status_code == 422
+    assert (await ada.post("/api/memory/reset", json={"confirm": True})).status_code == 403
+    assert await count(db_session, "memory_facts") == 1, "nothing was wiped"
+
+
+async def test_reset_only_touches_the_callers_own_companion(app, ada, db_session) -> None:
+    await remember(db_session, await companion_of(ada), "city", "Berlin")
+    bob = await signed_in(app, "bob@example.com")
+    try:
+        await remember(db_session, await companion_of(bob), "city", "Paris")
+        await bob.post("/api/memory/reset", json={"confirm": True}, headers=csrf(bob))
+    finally:
+        await bob.aclose()
+
+    assert [f["value"] for f in (await ada.get("/api/memory/facts")).json()] == ["Berlin"]
+
+
+async def test_reset_requires_a_login(app) -> None:
+    async with httpx.AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as anon:
+        assert (await anon.post("/api/memory/reset", json={"confirm": True})).status_code in (401, 403)
+
+
+async def test_after_a_reset_old_messages_are_not_summarised_but_new_ones_are(ada, db_session) -> None:
+    from datetime import datetime, timedelta, timezone
+
+    from src.repositories.summary_repository import SessionSummaryRepository
+
+    companion = await companion_of(ada)
+    session = uuid.UUID((await ada.post("/api/sessions", json={}, headers=csrf(ada))).json()["id"])
+    messages = MessageRepository(db_session, CIPHER)
+    for i in range(5):
+        await messages.add(session_id=session, role="user", content=f"before{i}")
+    await db_session.execute(text("update chat_sessions set last_message_at = now() - interval '3 hours'"))
+    repo = SessionSummaryRepository(db_session, CIPHER)
+    cutoff = datetime.now(timezone.utc) - timedelta(minutes=30)
+
+    assert await repo.list_idle_unsummarized(companion, idle_before=cutoff, exclude=None, min_messages=4, limit=5) == [session]
+
+    await ada.post("/api/memory/reset", json={"confirm": True}, headers=csrf(ada))
+    reset_at = await repo.memory_reset_at(companion)
+    assert reset_at is not None
+
+    assert await repo.list_idle_unsummarized(
+        companion, idle_before=cutoff, exclude=None, min_messages=4, limit=5, reset_at=reset_at
+    ) == [], "pre-wipe messages no longer count as pending, so the sweep will not pick this chat forever"
