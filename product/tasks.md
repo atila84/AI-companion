@@ -228,7 +228,7 @@ begins **1 Jul 2027**; the data must already exist by then.
 |---|---|---|
 | S4.1.1 | As a business, I have an approved high-risk merchant account | `BLOCKED` — external lead time |
 | S4.1.2 | As a user, I can subscribe to a paid tier | `DONE` |
-| S4.1.3 | As a user, I can cancel in one obvious place without contacting anyone | `TODO` |
+| S4.1.3 | As a user, I can cancel in one obvious place without contacting anyone | `DONE` |
 
 **S4.1.3 is a chargeback-prevention feature, not a courtesy.** Chargebacks above ~1% end
 billing entirely (`../VISION.md` §4.1).
