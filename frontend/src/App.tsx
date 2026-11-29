@@ -9,6 +9,7 @@ import { BillingPanel } from "./components/BillingPanel";
 import { CompanionPanel } from "./components/CompanionPanel";
 import { useBreakReminder } from "./hooks/useBreakReminder";
 import { useDisclosures } from "./hooks/useDisclosures";
+import { TermsUpdateBanner } from "./components/TermsUpdateBanner";
 import { LegalPanel } from "./components/LegalPanel";
 import { SafetyProtocol } from "./components/SafetyProtocol";
 import { MemoryPanel } from "./components/MemoryPanel";
@@ -213,6 +214,7 @@ export function App(): React.JSX.Element {
         </>
       )}
 
+      {auth.status === "signedIn" && <TermsUpdateBanner onRead={() => setShowLegal(true)} />}
       {!showProtocol && !showLegal && auth.status === "signedIn" && (
         <div className="workspace">
           <SessionSidebar
