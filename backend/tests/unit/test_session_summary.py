@@ -237,3 +237,81 @@ def test_the_summary_comes_after_the_base_prompt_and_is_framed_as_background() -
 
 def test_without_a_summary_the_prompt_is_unchanged() -> None:
     assert compose_system_prompt(PersonaConfig()) == BASE_SYSTEM_INSTRUCTIONS
+
+
+# --- closing a session --------------------------------------------------------------
+
+
+async def close(summarizer: SessionSummarizer) -> bool:
+    return await summarizer.close_session(
+        session_id=SESSION, companion_id=COMPANION, chat_model_id=None, persona=PersonaConfig(mode="intimate")
+    )
+
+
+async def test_closing_folds_even_a_short_session_that_never_hit_the_window() -> None:
+    summarizer, store, _, _ = build(10)
+
+    assert await close(summarizer) is True
+
+    assert store.summary is not None and store.summary.message_count == 10
+    assert store.summary.covers_to == store.messages[-1].created_at
+
+
+async def test_closing_a_trivial_session_costs_no_model_call() -> None:
+    summarizer, store, provider, _ = build(3)
+    assert await close(summarizer) is False
+    assert store.summary is None and provider.prompts == []
+
+
+async def test_closing_twice_summarises_once() -> None:
+    summarizer, _, provider, _ = build(10)
+    assert await close(summarizer) is True
+    assert await close(summarizer) is False
+    assert len(provider.prompts) == 1
+
+
+async def test_a_resumed_session_is_closed_again_over_only_the_new_messages() -> None:
+    summarizer, store, provider, _ = build(10)
+    await close(summarizer)
+    store.messages += msgs(6, start=10)
+
+    assert await close(summarizer) is True
+
+    assert store.summary is not None and store.summary.message_count == 16
+    assert "m9" not in provider.prompts[1][0].split("<new_messages>")[1], "already-summarised messages are not resent"
+
+
+async def test_a_huge_backlog_is_closed_in_a_bounded_number_of_model_calls() -> None:
+    summarizer, store, provider, _ = build(400)
+    await close(summarizer)
+    assert len(provider.prompts) == 3
+
+
+async def test_a_failed_close_raises_nothing_and_stores_nothing() -> None:
+    summarizer, store, _, _ = build(10, ProviderError("down"))
+    assert await close(summarizer) is False and store.summary is None
+
+
+async def test_closing_routes_by_the_companions_persona() -> None:
+    summarizer, _, provider, _ = build(10)
+    await close(summarizer)
+    assert provider.prompts and provider.prompts[0][1].name == "Summarizer"
+
+
+async def test_the_idle_sweep_closes_each_session_it_finds_and_survives_a_broken_query() -> None:
+    summarizer, store, _, _ = build(10)
+    found = [SESSION]
+    FakeUnit.list_idle_unsummarized = lambda self, companion_id, **kw: _async(found)  # type: ignore[attr-defined]
+
+    assert await summarizer.close_idle_sessions(companion_id=COMPANION, exclude_session_id=None, persona=PersonaConfig()) == 1
+    assert store.summary is not None
+
+    def boom(self, companion_id, **kw):  # noqa: ANN001, ANN202
+        raise RuntimeError("db down")
+
+    FakeUnit.list_idle_unsummarized = boom  # type: ignore[attr-defined]
+    assert await summarizer.close_idle_sessions(companion_id=COMPANION, exclude_session_id=None, persona=PersonaConfig()) == 0
+
+
+async def _async(value):  # noqa: ANN001, ANN202
+    return value

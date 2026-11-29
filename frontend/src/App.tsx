@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import { getCurrentUser, logout } from "./api/authClient";
-import { createSession, deleteSession, listSessions, renameSession } from "./api/sessionClient";
+import { closeSession, createSession, deleteSession, listSessions, renameSession } from "./api/sessionClient";
 import { AuthForm } from "./components/AuthForm";
 import { ChatWindow } from "./components/ChatWindow";
 import { SessionSidebar } from "./components/SessionSidebar";
@@ -48,6 +48,19 @@ export function App(): React.JSX.Element {
     };
   }, [auth.status, refreshSessions]);
 
+  // Leaving a chat (switching, signing out, closing the page) asks the server to summarise it.
+  useEffect(() => {
+    if (activeId === null) return;
+    const onPageHide = (): void => void closeSession(activeId);
+    window.addEventListener("pagehide", onPageHide);
+    return () => window.removeEventListener("pagehide", onPageHide);
+  }, [activeId]);
+
+  const handleSelect = (id: string): void => {
+    if (activeId !== null && id !== activeId) void closeSession(activeId);
+    setActiveId(id);
+  };
+
   const run = async (action: () => Promise<void>): Promise<void> => {
     setError(null);
     try {
@@ -59,6 +72,7 @@ export function App(): React.JSX.Element {
 
   const handleNew = (): Promise<void> =>
     run(async () => {
+      if (activeId !== null) void closeSession(activeId);
       const created = await createSession();
       await refreshSessions();
       setActiveId(created.id);
@@ -83,6 +97,7 @@ export function App(): React.JSX.Element {
 
   const handleSignOut = (): Promise<void> =>
     run(async () => {
+      if (activeId !== null) await closeSession(activeId);
       await logout();
       setSessions([]);
       setActiveId(null);
@@ -123,7 +138,7 @@ export function App(): React.JSX.Element {
             sessions={sessions}
             activeId={activeId}
             email={auth.user.email}
-            onSelect={setActiveId}
+            onSelect={handleSelect}
             onNew={handleNew}
             onRename={handleRename}
             onDelete={handleDelete}

@@ -13,6 +13,7 @@ before this story).
 
 import asyncio
 import logging
+from datetime import datetime, timedelta, timezone
 import weakref
 from collections.abc import Callable
 from contextlib import AbstractAsyncContextManager
@@ -34,6 +35,14 @@ logger = logging.getLogger(__name__)
 SUMMARY_MAX_CHARS: Final[int] = 1500
 #: Most messages folded in by one model call, bounding that call's prompt after a long backlog.
 MAX_FOLD_MESSAGES: Final[int] = 60
+#: A closed session shorter than this (messages after its summary) is not worth a model call.
+MIN_CLOSE_MESSAGES: Final[int] = 4
+#: Most model calls one close may spend, so a huge backlog cannot run away.
+MAX_CLOSE_ROUNDS: Final[int] = 3
+#: How long a session must be quiet before another session's start closes it for the user.
+IDLE_CLOSE_AFTER: Final[timedelta] = timedelta(minutes=30)
+#: Most idle sessions closed per sweep.
+MAX_SWEEP_SESSIONS: Final[int] = 3
 #: Per-message excerpt cap inside the summarization prompt.
 MESSAGE_EXCERPT_CHARS: Final[int] = 600
 SUMMARY_MAX_TOKENS: Final[int] = 500
@@ -162,6 +171,38 @@ class SessionSummarizer:
         )
         return "".join([token async for token in stream])
 
+    async def _fold_once(
+        self, session_id: UUID, companion_id: UUID, chat_model_id: str | None, persona: PersonaConfig, *, closing: bool
+    ) -> bool:
+        """Run one fold. Returns whether the summary was rewritten. Caller holds the session lock."""
+        async with self._scope() as unit:
+            existing = await unit.summaries.get(session_id)
+            cursor = existing.covers_to if existing else None
+            pending = await unit.messages.list_after(session_id, cursor, limit=self._history_limit + MAX_FOLD_MESSAGES * 2)
+        if closing:
+            fold = pending[:MAX_FOLD_MESSAGES] if len(pending) >= MIN_CLOSE_MESSAGES else []
+        else:
+            fold = messages_to_fold(pending, self._history_limit, self._batch)
+        if not fold:
+            return False
+        raw = await asyncio.wait_for(
+            self._ask_model(existing.summary if existing else None, fold, chat_model_id, persona), self._timeout
+        )
+        summary = clean_summary(raw)
+        if summary is None:
+            return False
+        async with self._scope() as unit:
+            await unit.summaries.upsert(
+                session_id=session_id,
+                companion_id=companion_id,
+                summary=summary,
+                covers_from=existing.covers_from if existing else fold[0].created_at,
+                covers_to=fold[-1].created_at,
+                message_count=(existing.message_count if existing else 0) + len(fold),
+            )
+            await unit.commit()
+        return True
+
     async def summarize_if_due(
         self, *, session_id: UUID, companion_id: UUID, chat_model_id: str | None, persona: PersonaConfig
     ) -> bool:
@@ -178,32 +219,7 @@ class SessionSummarizer:
         """
         try:
             async with _lock_for(session_id):
-                async with self._scope() as unit:
-                    existing = await unit.summaries.get(session_id)
-                    cursor = existing.covers_to if existing else None
-                    pending = await unit.messages.list_after(
-                        session_id, cursor, limit=self._history_limit + MAX_FOLD_MESSAGES * 2
-                    )
-                fold = messages_to_fold(pending, self._history_limit, self._batch)
-                if not fold:
-                    return False
-                raw = await asyncio.wait_for(
-                    self._ask_model(existing.summary if existing else None, fold, chat_model_id, persona), self._timeout
-                )
-                summary = clean_summary(raw)
-                if summary is None:
-                    return False
-                async with self._scope() as unit:
-                    await unit.summaries.upsert(
-                        session_id=session_id,
-                        companion_id=companion_id,
-                        summary=summary,
-                        covers_from=existing.covers_from if existing else fold[0].created_at,
-                        covers_to=fold[-1].created_at,
-                        message_count=(existing.message_count if existing else 0) + len(fold),
-                    )
-                    await unit.commit()
-                return True
+                return await self._fold_once(session_id, companion_id, chat_model_id, persona, closing=False)
         except (ProviderError, TimeoutError, OSError) as exc:
             logger.info("session summary skipped: %s", type(exc).__name__)
             return False
@@ -211,3 +227,63 @@ class SessionSummarizer:
             logger.warning("session summary failed: %s", type(exc).__name__)
             return False
 
+    async def close_session(
+        self, *, session_id: UUID, companion_id: UUID, chat_model_id: str | None, persona: PersonaConfig
+    ) -> bool:
+        """Summarise *everything* not yet summarised: the session is being left. Never raises.
+
+        Unlike `summarize_if_due` this folds the recent messages too, so a later
+        session can recall this one in full. Idempotent: closing twice finds
+        nothing left to fold. If the session resumes, new messages simply start
+        a fresh verbatim stretch after the summary.
+
+        Args:
+            session_id: The chat session being left.
+            companion_id: Its companion.
+            chat_model_id: Model to route by, if known; `None` falls back to the default for `persona`.
+            persona: The companion's persona, so an intimate session is summarised by the same tier that served it.
+
+        Returns:
+            Whether the summary was rewritten at least once.
+        """
+        wrote = False
+        try:
+            async with _lock_for(session_id):
+                for _ in range(MAX_CLOSE_ROUNDS):
+                    if not await self._fold_once(session_id, companion_id, chat_model_id, persona, closing=True):
+                        break
+                    wrote = True
+        except (ProviderError, TimeoutError, OSError) as exc:
+            logger.info("session close summary skipped: %s", type(exc).__name__)
+        except Exception as exc:  # noqa: BLE001 - a background job must never raise into the request
+            logger.warning("session close summary failed: %s", type(exc).__name__)
+        return wrote
+
+    async def close_idle_sessions(
+        self, *, companion_id: UUID, exclude_session_id: UUID | None, persona: PersonaConfig
+    ) -> int:
+        """Close the companion's other sessions that went quiet without being closed (a crash, a closed laptop).
+
+        Run when a new session starts, which is exactly when earlier sessions
+        start to matter. Never raises.
+
+        Returns:
+            How many sessions were closed.
+        """
+        try:
+            async with self._scope() as unit:
+                ids = await unit.summaries.list_idle_unsummarized(
+                    companion_id,
+                    idle_before=datetime.now(timezone.utc) - IDLE_CLOSE_AFTER,
+                    exclude=exclude_session_id,
+                    min_messages=MIN_CLOSE_MESSAGES,
+                    limit=MAX_SWEEP_SESSIONS,
+                )
+        except Exception as exc:  # noqa: BLE001 - a background job must never raise into the request
+            logger.warning("idle session sweep failed: %s", type(exc).__name__)
+            return 0
+        closed = 0
+        for session_id in ids:
+            if await self.close_session(session_id=session_id, companion_id=companion_id, chat_model_id=None, persona=persona):
+                closed += 1
+        return closed

@@ -48,3 +48,18 @@ export async function listMessages(sessionId: string): Promise<StoredMessage[]> 
   );
   return (await response.json()) as StoredMessage[];
 }
+
+/**
+ * Tell the server the user has left a chat, so it can be summarised for later recall.
+ *
+ * Best effort and silent: a failed close costs nothing but a later summary (the
+ * server also closes idle chats on its own). `keepalive` lets the request
+ * outlive a page that is being closed.
+ */
+export async function closeSession(id: string): Promise<void> {
+  try {
+    await apiFetch(`/api/sessions/${id}/close`, { method: "POST", keepalive: true });
+  } catch {
+    // Intentionally ignored.
+  }
+}

@@ -73,6 +73,7 @@ class PreparedTurn(BaseModel):
     request: ChatRequest
     memory_block: str | None = None
     session_summary: str | None = None
+    first_turn: bool = False
 
 
 def _for_model(message: MessageRecord) -> ChatMessage | None:
@@ -184,6 +185,7 @@ class ConversationService:
             session_id, limit=self._history_limit, after=summary.covers_to if summary else None
         )
         history = [m for m in map(_for_model, recent) if m]
+        first_turn = summary is None and not recent
         new_message = request.messages[0]
         saved = await self._messages.add(session_id=session_id, role="user", content=new_message.content)
         await self._commit()
@@ -195,6 +197,7 @@ class ConversationService:
             request=request.model_copy(update={"messages": [*history, new_message], "session_id": None}),
             memory_block=memory_block,
             session_summary=summary.summary if summary else None,
+            first_turn=first_turn,
         )
 
     async def _summary_of(self, session_id: UUID) -> SessionSummaryRecord | None:
@@ -245,6 +248,39 @@ class ConversationService:
             "memory-extraction",
         )
 
+    def _sweep_idle(self, companion_id: UUID, current: UUID, persona: PersonaConfig | None) -> None:
+        """A new session has started: close earlier ones that were left without a close."""
+        if self._summarizer is None:
+            return
+        self._spawn(
+            self._summarizer.close_idle_sessions(
+                companion_id=companion_id, exclude_session_id=current, persona=persona or PersonaConfig()
+            ),
+            "session-close-sweep",
+        )
+
+    async def close_session(self, user_id: UUID, session_id: UUID, persona: PersonaConfig | None) -> None:
+        """The user is leaving a session: summarise it in the background so later sessions can recall it.
+
+        Args:
+            user_id: The signed-in user.
+            session_id: The session being left.
+            persona: The companion's persona, so routing matches the chat.
+
+        Raises:
+            ChatSessionNotFoundError: Not found, or not the user's.
+        """
+        session = await self._require_owned(user_id, session_id)
+        if self._summarizer is None:
+            return
+        self._spawn(
+            self._summarizer.close_session(
+                session_id=session_id, companion_id=session.companion_id, chat_model_id=None,
+                persona=persona or PersonaConfig(),
+            ),
+            "session-close",
+        )
+
     def _summarize(self, turn: PreparedTurn, persona: PersonaConfig | None) -> None:
         """Start a summary update if one may be due, without waiting for it."""
         if self._summarizer is None:
@@ -275,6 +311,8 @@ class ConversationService:
         """
         text: list[str] = []
         media: tuple[str, MediaType] | None = None
+        if turn.first_turn:
+            self._sweep_idle(turn.companion_id, turn.session_id, persona)
         if turn.memory_block or turn.session_summary:
             persona = (persona or PersonaConfig()).model_copy(
                 update={"memory_block": turn.memory_block, "session_summary": turn.session_summary}

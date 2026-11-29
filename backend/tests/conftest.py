@@ -13,3 +13,5 @@ os.environ.setdefault("MESSAGE_ENCRYPTION_KEYS", TEST_ENCRYPTION_KEY)
 #: reach a real provider by accident; tests that cover it inject their own fakes.
 os.environ.setdefault("MEMORY_EXTRACTION_ENABLED", "false")
 os.environ.setdefault("SESSION_SUMMARY_ENABLED", "false")
+#: `Settings` requires a database URL; nothing in the unit suite connects to it. Integration tests override it.
+os.environ.setdefault("DATABASE_URL", "postgresql+asyncpg://localhost/ai_companion")

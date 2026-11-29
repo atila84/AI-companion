@@ -5,7 +5,7 @@ from contextlib import AbstractAsyncContextManager, asynccontextmanager
 from datetime import datetime
 from uuid import UUID
 
-from sqlalchemy import select
+from sqlalchemy import func as sa_func, or_, select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.sql import func
@@ -14,7 +14,7 @@ from src.db import get_session_factory
 from src.models.session_summary import SessionSummaryRecord
 from src.repositories.encryption import ContentCipher
 from src.repositories.message_repository import MessageRepository
-from src.repositories.orm import SessionSummaryRow
+from src.repositories.orm import ChatSessionRow, MessageRow, SessionSummaryRow
 
 
 class SessionSummaryRepository:
@@ -87,6 +87,44 @@ class SessionSummaryRepository:
         row = (await self._session.execute(statement)).scalar_one()
         await self._session.refresh(row)
         return self._to_record(row)
+
+    async def list_idle_unsummarized(
+        self, companion_id: UUID, *, idle_before: datetime, exclude: UUID | None, min_messages: int, limit: int
+    ) -> list[UUID]:
+        """Find a companion's idle sessions that have enough unsummarised messages to be worth closing.
+
+        Args:
+            companion_id: Whose sessions to look at.
+            idle_before: Only sessions whose last message is older than this.
+            exclude: A session to skip (the one being used right now).
+            min_messages: Sessions with fewer messages after their summary are not worth a model call.
+            limit: Most sessions to return, most recently active first.
+
+        Returns:
+            Session ids.
+        """
+        after_summary = or_(SessionSummaryRow.covers_to.is_(None), MessageRow.created_at > SessionSummaryRow.covers_to)
+        pending = (
+            select(sa_func.count())
+            .select_from(MessageRow)
+            .where(MessageRow.session_id == ChatSessionRow.id, after_summary)
+            .correlate(ChatSessionRow, SessionSummaryRow)
+            .scalar_subquery()
+        )
+        query = (
+            select(ChatSessionRow.id)
+            .outerjoin(SessionSummaryRow, SessionSummaryRow.session_id == ChatSessionRow.id)
+            .where(
+                ChatSessionRow.companion_id == companion_id,
+                ChatSessionRow.last_message_at < idle_before,
+                pending >= min_messages,
+            )
+            .order_by(ChatSessionRow.last_message_at.desc())
+            .limit(limit)
+        )
+        if exclude is not None:
+            query = query.where(ChatSessionRow.id != exclude)
+        return list((await self._session.execute(query)).scalars().all())
 
 
 class SummaryUnitOfWork:

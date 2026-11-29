@@ -379,3 +379,79 @@ async def test_facts_are_read_for_the_sessions_own_companion() -> None:
     service, _ = build_with_memory(facts)
     turn = await service.prepare_turn(ALICE, request("hi"))
     assert facts.asked == [turn.companion_id]
+
+
+# --- closing sessions ---------------------------------------------------------------
+
+
+class FakeSummarizer:
+    def __init__(self) -> None:
+        self.closed: list[tuple[uuid.UUID, PersonaConfig]] = []
+        self.swept: list[tuple[uuid.UUID | None, PersonaConfig]] = []
+
+    async def close_session(self, *, session_id, companion_id, chat_model_id, persona):  # noqa: ANN001, ANN201
+        self.closed.append((session_id, persona))
+
+    async def close_idle_sessions(self, *, companion_id, exclude_session_id, persona):  # noqa: ANN001, ANN201
+        self.swept.append((exclude_session_id, persona))
+
+    async def summarize_if_due(self, **kw):  # noqa: ANN003, ANN201
+        return False
+
+
+def build_closing():  # noqa: ANN201
+    pending: list = []
+    messages, summarizer = FakeMessages(), FakeSummarizer()
+    service = ConversationService(
+        FakeSessions(), messages, FakeChat(tok("hi"), DONE), Commits(), 50,  # type: ignore[arg-type]
+        spawn=lambda coro, name: pending.append(coro), summarizer=summarizer,  # type: ignore[arg-type]
+    )
+    return service, summarizer, pending
+
+
+async def drain(pending: list) -> None:
+    for coro in pending:
+        await coro
+
+
+async def test_closing_a_session_starts_a_background_close_with_the_companions_persona() -> None:
+    service, summarizer, pending = build_closing()
+    persona = PersonaConfig(mode="intimate")
+
+    await service.close_session(ALICE, SESSION, persona)
+    assert summarizer.closed == [], "not awaited in the request path"
+    await drain(pending)
+
+    assert summarizer.closed == [(SESSION, persona)]
+
+
+async def test_closing_someone_elses_session_is_not_found_and_starts_nothing() -> None:
+    service, summarizer, pending = build_closing()
+    with pytest.raises(ChatSessionNotFoundError):
+        await service.close_session(BOB, SESSION, PersonaConfig())
+    assert pending == []
+
+
+async def test_closing_with_summaries_off_is_a_quiet_no_op() -> None:
+    service, _ = build_with_memory(FakeFacts())
+    await service.close_session(ALICE, SESSION, PersonaConfig())
+
+
+async def test_the_first_turn_of_a_session_sweeps_earlier_idle_sessions_with_the_right_persona() -> None:
+    service, summarizer, pending = build_closing()
+    persona = PersonaConfig(mode="intimate")
+
+    turn = await service.prepare_turn(ALICE, request("hello"))
+    _ = [c async for c in service.stream_turn(turn, persona)]
+    await drain(pending)
+
+    assert summarizer.swept == [(SESSION, persona)]
+
+
+async def test_later_turns_do_not_sweep() -> None:
+    service, summarizer, pending = build_closing()
+    for text in ("one", "two"):
+        turn = await service.prepare_turn(ALICE, request(text))
+        _ = [c async for c in service.stream_turn(turn, PersonaConfig())]
+    await drain(pending)
+    assert len(summarizer.swept) == 1

@@ -150,3 +150,106 @@ async def test_a_stored_summary_shapes_the_next_turn_and_trims_history(client, d
     request, persona = chat.calls[-1]
     assert [m.content for m in request.messages] == ["fresh reply", "so?"], "covered messages are not resent"
     assert persona is not None and "Lisbon" in compose_system_prompt(persona)
+
+
+# --- closing sessions ---------------------------------------------------------------
+
+
+class SpySummarizer:
+    def __init__(self) -> None:
+        self.closed: list[uuid.UUID] = []
+
+    async def close_session(self, *, session_id, companion_id, chat_model_id, persona):  # noqa: ANN001, ANN201
+        self.closed.append(session_id)
+        return True
+
+    async def close_idle_sessions(self, **kw):  # noqa: ANN003, ANN201
+        return 0
+
+    async def summarize_if_due(self, **kw):  # noqa: ANN003, ANN201
+        return False
+
+
+async def age(db: AsyncSession, session_id: uuid.UUID, minutes: int) -> None:
+    await db.execute(
+        text("update chat_sessions set last_message_at = now() - make_interval(mins => :m) where id = :id"),
+        {"m": minutes, "id": session_id},
+    )
+
+
+async def fill(db: AsyncSession, session_id: uuid.UUID, n: int) -> list:
+    repo = MessageRepository(db, CIPHER)
+    return [await repo.add(session_id=session_id, role="user", content=f"m{i}") for i in range(n)]
+
+
+async def test_the_idle_query_finds_quiet_sessions_with_enough_unsummarised_messages(client, db_session) -> None:
+    import datetime as dt
+
+    quiet, companion = await ids(client)
+    busy, _ = await ids(client)
+    short, _ = await ids(client)
+    done, _ = await ids(client)
+    await fill(db_session, quiet, 6)
+    await fill(db_session, short, 2)
+    covered = await fill(db_session, done, 6)
+    await fill(db_session, busy, 6)
+    await SessionSummaryRepository(db_session, CIPHER).upsert(
+        session_id=done, companion_id=companion, summary="s", covers_from=covered[0].created_at,
+        covers_to=covered[-1].created_at, message_count=6,
+    )
+    for sid in (quiet, short, done):
+        await age(db_session, sid, 120)
+    repo = SessionSummaryRepository(db_session, CIPHER)
+    cutoff = dt.datetime.now(dt.timezone.utc) - dt.timedelta(minutes=30)
+
+    found = await repo.list_idle_unsummarized(companion, idle_before=cutoff, exclude=None, min_messages=4, limit=10)
+
+    assert found == [quiet], "busy: not idle; short: too few; done: already summarised"
+    assert await repo.list_idle_unsummarized(companion, idle_before=cutoff, exclude=quiet, min_messages=4, limit=10) == []
+
+
+async def test_a_session_with_new_messages_after_its_summary_is_found_again(client, db_session) -> None:
+    import datetime as dt
+
+    sid, companion = await ids(client)
+    first = await fill(db_session, sid, 5)
+    repo = SessionSummaryRepository(db_session, CIPHER)
+    await repo.upsert(session_id=sid, companion_id=companion, summary="s", covers_from=first[0].created_at,
+                      covers_to=first[-1].created_at, message_count=5)
+    await fill(db_session, sid, 4)
+    await age(db_session, sid, 90)
+
+    found = await repo.list_idle_unsummarized(
+        companion, idle_before=dt.datetime.now(dt.timezone.utc) - dt.timedelta(minutes=30),
+        exclude=None, min_messages=4, limit=5,
+    )
+    assert found == [sid]
+
+
+async def test_the_close_endpoint_returns_202_and_starts_the_close(app, client, db_session) -> None:
+    spy = SpySummarizer()
+    app.dependency_overrides[get_session_summarizer] = lambda: spy
+    sid, _ = await ids(client)
+
+    response = await client.post(f"/api/sessions/{sid}/close", headers=csrf(client))
+    await __import__("asyncio").sleep(0.05)
+
+    assert response.status_code == 202 and spy.closed == [sid]
+
+
+async def test_closing_needs_the_csrf_header(client) -> None:
+    sid, _ = await ids(client)
+    assert (await client.post(f"/api/sessions/{sid}/close")).status_code == 403
+
+
+async def test_closing_someone_elses_or_a_missing_session_is_404(app, client) -> None:
+    sid, _ = await ids(client)
+    async with httpx.AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as bob:
+        await bob.post("/api/auth/register", json={"email": "bob@example.com", "password": PASSWORD})
+        assert (await bob.post(f"/api/sessions/{sid}/close", headers=csrf(bob))).status_code == 404
+        assert (await bob.post(f"/api/sessions/{uuid.uuid4()}/close", headers=csrf(bob))).status_code == 404
+
+
+async def test_closing_requires_a_login(app) -> None:
+    async with httpx.AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as anon:
+        assert (await anon.post(f"/api/sessions/{uuid.uuid4()}/close")).status_code in (401, 403)

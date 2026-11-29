@@ -228,8 +228,13 @@ contain user content). Rules that must hold:
   oldest into the summary, about every `SESSION_SUMMARY_BATCH` (20) messages. On failure nothing changes and the
   next turn retries, so the window just slides as before. It summarises with the chat model unless
   `SESSION_SUMMARY_MODEL_ID` is set; `SESSION_SUMMARY_ENABLED=false` turns it off (tests do). The summary goes in
-  `PersonaConfig.session_summary`, composed after the facts, framed as background. Not yet: summarising at
-  "session close" (there is no close event), and recalling *other* sessions' summaries (S2.2.2).
+  `PersonaConfig.session_summary`, composed after the facts, framed as background. **Closing a session** folds
+  *everything* not yet summarised (`SessionSummarizer.close_session`, >= 4 messages, <= 3 model calls, idempotent):
+  `POST /api/sessions/{id}/close` (202, CSRF, 404 if not yours) is sent by the frontend when the user switches or
+  creates a chat, signs out, or on `pagehide` (`keepalive`); and when a session's first turn starts, the server
+  closes the companion's other sessions idle for 30+ minutes (`close_idle_sessions`), covering crashes and closed
+  laptops. Closing routes by the companion's persona so an intimate chat is summarised by the tier that served it.
+  Not yet: recalling *other* sessions' summaries (S2.2.2).
 
 ### Safety layer
 
