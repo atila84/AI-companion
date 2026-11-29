@@ -5,10 +5,11 @@ from uuid import UUID
 from fastapi import APIRouter, Depends, HTTPException, status
 
 from src.api.cookies import require_csrf
-from src.api.deps import get_companion_service, get_current_user
+from src.api.deps import get_companion_service, get_current_user, get_entitlements
 from src.models.auth import UserPublic
 from src.models.companion import CompanionPublic, PersonaPublic, UpdateCompanionRequest
 from src.services.age_verification.base import AgeVerificationRequiredError
+from src.services.billing.entitlements import Entitlements, UpgradeRequiredError
 from src.services.chat_service import AGE_VERIFICATION_REQUIRED
 from src.services.companion_service import CompanionNotFoundError, CompanionService, PersonaNotFoundError
 
@@ -36,6 +37,7 @@ async def update_companion(
     body: UpdateCompanionRequest,
     user: UserPublic = Depends(get_current_user),
     service: CompanionService = Depends(get_companion_service),
+    entitlements: Entitlements = Depends(get_entitlements),
 ) -> CompanionPublic:
     """Rename a companion, switch its persona, or change its mode.
 
@@ -52,6 +54,13 @@ async def update_companion(
         HTTPException: 404 if the companion is not the user's, 422 if the persona is unavailable, 403
             (`age_verification_required`) when entering the 18+ mode without a verified age check.
     """
+    if body.mode == "intimate":
+        try:
+            entitlements.require(user.tier, "uncensored")
+        except UpgradeRequiredError as exc:
+            raise HTTPException(
+                status.HTTP_403_FORBIDDEN, "upgrade_required", headers={"X-Required-Tier": exc.needed_tier}
+            ) from None
     try:
         return await service.update(user.id, companion_id, body)
     except CompanionNotFoundError:

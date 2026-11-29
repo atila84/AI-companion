@@ -26,6 +26,7 @@ from src.config import split_keys
 from src.repositories.companion_repository import CompanionRepository, PersonaRepository
 from src.repositories.session_deps import (
     get_age_verification_repository,
+    get_subscription_repository,
     get_usage_repository,
     get_chat_session_repository,
     get_commit,
@@ -41,6 +42,10 @@ from src.repositories.session_repository import SessionRepository
 from src.repositories.user_repository import UserRepository
 from src.repositories.age_verification_repository import AgeVerificationRepository
 from src.repositories.crisis_event_repository import crisis_scope
+from src.repositories.subscription_repository import SubscriptionRepository
+from src.services.billing.entitlements import Entitlements
+from src.services.billing.providers import build_billing_provider
+from src.services.billing.service import BillingService
 from src.services.usage.fair_use import FairUseService
 from src.repositories.usage_repository import UsageRepository, usage_scope
 from src.services.usage.meter import DbUsageLog, UsageMeter
@@ -97,6 +102,20 @@ def get_video_resolver(settings: Settings = Depends(get_settings)) -> VideoProvi
 def get_video_content_guard() -> VideoContentGuard:
     """Return the `VideoContentGuard` applied to every video prompt."""
     return VideoContentGuard()
+
+
+def get_billing_service(
+    subscriptions: SubscriptionRepository = Depends(get_subscription_repository),
+    commit: Callable[[], Awaitable[None]] = Depends(get_commit),
+    settings: Settings = Depends(get_settings),
+) -> BillingService:
+    """Return a `BillingService` wired to this request's session and the configured payment provider."""
+    return BillingService(subscriptions, build_billing_provider(settings), settings, commit)
+
+
+def get_entitlements(settings: Settings = Depends(get_settings)) -> Entitlements:
+    """Return the tier-feature gate (a no-op until a billing provider is configured)."""
+    return Entitlements(settings)
 
 
 @lru_cache

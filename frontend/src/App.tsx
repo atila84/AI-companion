@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from "react";
 import { getCurrentUser, logout } from "./api/authClient";
 import { closeSession, createSession, deleteSession, listSessions, renameSession } from "./api/sessionClient";
 import { AuthForm } from "./components/AuthForm";
+import { BillingPanel } from "./components/BillingPanel";
 import { CompanionPanel } from "./components/CompanionPanel";
 import { useBreakReminder } from "./hooks/useBreakReminder";
 import { useDisclosures } from "./hooks/useDisclosures";
@@ -18,7 +19,7 @@ export function App(): React.JSX.Element {
   const [sessions, setSessions] = useState<ChatSession[]>([]);
   const [activeId, setActiveId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [panel, setPanel] = useState<"memory" | "companion" | null>(null);
+  const [panel, setPanel] = useState<"memory" | "companion" | "billing" | null>(null);
   // The crisis protocol is reachable from every screen, signed in or not.
   const [showProtocol, setShowProtocol] = useState(false);
   const disclosures = useDisclosures();
@@ -177,12 +178,14 @@ export function App(): React.JSX.Element {
             onSignOut={handleSignOut}
             onOpenMemory={() => setPanel("memory")}
             onOpenCompanion={() => setPanel("companion")}
+            onOpenBilling={() => setPanel("billing")}
             usageKey={sessions.map((s) => s.last_message_at).join("|")}
           />
           <div className="workspace-main">
             {error && <div className="chat-error">{error}</div>}
             {panel === "memory" && <MemoryPanel onClose={() => setPanel(null)} onOpenSession={handleSelect} />}
             {panel === "companion" && <CompanionPanel onClose={() => setPanel(null)} />}
+            {panel === "billing" && <BillingPanel onClose={() => setPanel(null)} />}
             {panel === null && activeId !== null && (
               <ChatWindow
                 key={activeId}

@@ -12,6 +12,7 @@ from src.api.deps import (
     get_fair_use_service,
     get_chat_persona,
     get_chat_service,
+    get_entitlements,
     get_conversation_service,
     get_optional_user,
 )
@@ -21,6 +22,7 @@ from src.models.request_context import RequestContext
 from src.personas.base import PersonaConfig
 from src.services.age_verification.service import AgeVerificationService
 from src.api.rate_limit import RateLimiter
+from src.services.billing.entitlements import Entitlements, UpgradeRequiredError
 from src.services.chat_service import AGE_VERIFICATION_REQUIRED, ChatService
 from src.services.usage.fair_use import FairUseService, UsageLimitReached
 from src.services.chat_session_service import ChatSessionNotFoundError
@@ -31,6 +33,8 @@ router = APIRouter(prefix="/api/chat", tags=["chat"])
 
 #: Stable code for "you have used your allowance"; the UI maps it to a sentence, `Retry-After` says when.
 USAGE_LIMIT_REACHED = "usage_limit_reached"
+#: Stable code for "this needs a paid tier"; `X-Required-Tier` says which.
+UPGRADE_REQUIRED = "upgrade_required"
 
 
 @router.post("/stream")
@@ -44,6 +48,7 @@ async def stream_chat(
     age: AgeVerificationService = Depends(get_age_verification_service),
     fair_use: FairUseService = Depends(get_fair_use_service),
     anonymous_limiter: RateLimiter = Depends(get_anonymous_chat_limiter),
+    entitlements: Entitlements = Depends(get_entitlements),
 ) -> StreamingResponse:
     """Stream a companion reply as Server-Sent Events.
 
@@ -67,6 +72,7 @@ async def stream_chat(
         age: Answers whether the user is a verified adult.
         fair_use: Enforces the user's tier limits (S4.2.2).
         anonymous_limiter: Bounds what an anonymous visitor can cost, by client address.
+        entitlements: Refuses features the user's tier does not include (a no-op until billing is configured).
 
     Returns:
         A `text/event-stream` response.
@@ -78,6 +84,24 @@ async def stream_chat(
     """
     # The 18+ tier needs a verified adult, by API as well as UI (S3.1.1). Decided before anything is
     # saved or streamed, so a refused request leaves no trace.
+    # What a paid tier unlocks (S4.1.2): media, video, the 18+ tier. Safety is never gated, so a crisis disclosure
+    # skips this; a tier check runs before the age check, so someone is asked to subscribe before being asked to verify.
+    if not chat_service.is_crisis(request):
+        kind = chat_service.generation_kind(request)
+        wanted = [f for f, needed in (
+            ("media", kind in ("image", "video")),
+            ("video", kind == "video"),
+            ("uncensored", chat_service.requires_intimate_tier(request, persona)),
+        ) if needed]
+        try:
+            for feature in wanted:
+                entitlements.require(user.tier if user else "free", feature)
+        except UpgradeRequiredError as exc:
+            raise HTTPException(
+                status.HTTP_403_FORBIDDEN, UPGRADE_REQUIRED,
+                headers={"X-Required-Tier": exc.needed_tier, "X-Required-Feature": exc.feature},
+            ) from None
+
     verified = user is not None and await age.is_verified(user.id)
     # A crisis disclosure is never refused for age: `ChatService` answers it with resources first (and, for a
     # milder one, then declines only the 18+ model), so safety outranks the gate.

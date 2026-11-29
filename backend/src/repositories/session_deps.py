@@ -20,6 +20,7 @@ from src.repositories.message_repository import MessageRepository
 from src.repositories.chat_session_repository import ChatSessionRepository
 from src.repositories.age_verification_repository import AgeVerificationRepository
 from src.repositories.usage_repository import UsageRepository
+from src.repositories.subscription_repository import SubscriptionRepository
 from src.repositories.companion_repository import CompanionRepository, PersonaRepository
 from src.repositories.summary_repository import SessionSummaryRepository
 from src.repositories.session_repository import SessionRepository
@@ -91,3 +92,8 @@ async def get_age_verification_repository(session: AsyncSession = Depends(get_se
 async def get_usage_repository(session: AsyncSession = Depends(get_session)) -> UsageRepository:
     """Return a `UsageRepository` bound to this request's session (for reads; recording uses its own sessions)."""
     return UsageRepository(session)
+
+
+async def get_subscription_repository(session: AsyncSession = Depends(get_session)) -> SubscriptionRepository:
+    """Return a `SubscriptionRepository` bound to this request's session."""
+    return SubscriptionRepository(session)

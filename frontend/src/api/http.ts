@@ -25,7 +25,15 @@ const FRIENDLY_CODES: Record<string, string> = {
     "That is for verified adults (18+). Open \"Your companion\" and verify your age to use it.",
   age_verification_unavailable: "Age verification is not available yet, so 18+ features are switched off.",
   usage_limit_reached: "You have reached your usage limit for now.",
+  upgrade_required: "That is part of a paid plan.",
+  already_subscribed: "You already have a subscription.",
+  billing_unavailable: "Subscriptions are not available yet.",
 };
+
+/** The display name of a plan id, for sentences like "That needs the Companion plan". */
+export function planName(id: string): string {
+  return id.charAt(0).toUpperCase() + id.slice(1);
+}
 
 /** "about 3 hours", "about 20 minutes": when something frees up, in words a person can act on. */
 export function describeWait(seconds: number): string {
@@ -114,6 +122,10 @@ export async function ensureOk(response: Response, fallback: string): Promise<Re
       message = FRIENDLY_CODES[body.detail] ?? body.detail;
       code = body.detail;
       const retryAfter = Number(response.headers.get("Retry-After"));
+      const needed = response.headers.get("X-Required-Tier");
+      if (code === "upgrade_required" && needed) {
+        message = `That needs the ${planName(needed)} plan. Open "Plan & billing" in the sidebar to upgrade.`;
+      }
       if (code === "usage_limit_reached" && retryAfter > 0) {
         message += ` More frees up in ${describeWait(retryAfter)}; your usage is shown in the sidebar.`;
       }

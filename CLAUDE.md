@@ -333,6 +333,32 @@ cannot be attributed, are bounded per IP (`anonymous_chat_max_requests` per wind
 against unit economics (`VISION.md` §5); "free = no media" is an *entitlement* and belongs to S4.1.2, not here.
 CORS must **expose** `Retry-After` / `X-Usage-Limit` (`main.py`), or the browser cannot read them: found live.
 
+### Billing and tiers (S4.1.2)
+
+`services/billing/` is the payment seam: `BillingProvider` (`create_checkout`, `parse_webhook`, `cancel`), `BILLING_PROVIDER`
+(`none` default / `dev_stub`), plans and the descriptor in `config.py`. **No real processor is integrated** (S4.1.1, a
+high-risk merchant account, is an external blocker) and nothing here takes real money; `dev_stub` "pays" instantly and
+is development only (a startup warning says so). A real processor is one new provider class + one registry entry.
+- **A user's tier is derived from their live subscription and nothing else** (`BillingService._sync_tier` mirrors it onto
+  `users.tier`, read on every request). Every state change ends there.
+- **Webhooks are the source of truth for money and the dangerous surface.** `POST /api/billing/webhook` is public (no
+  cookie/CSRF), so authenticity rests on the HMAC-SHA256 signature over `timestamp.body` with a 5-minute freshness
+  window (`signing.py`); it is verified **before anything is read**, a bad one changes nothing and answers a bare 400,
+  and with no `BILLING_WEBHOOK_SECRET` every webhook is refused. Events are applied once (`billing_events`), a
+  redelivery is a no-op, and an authentic event for an unknown subscription returns 404 so the processor retries.
+- Lifecycle: checkout -> `pending` (no access) or `active`; `renewed` extends; `payment_failed` -> `past_due` with
+  `PAST_DUE_GRACE_DAYS` of paid access; `cancelled` sets `cancel_at_period_end` (access until the period ends);
+  `expired` / `chargeback` end access at once. A lost renewal webhook cannot give free access forever
+  (`expire_lapsed` runs on every billing read, and `sweep_expired` is for cron).
+- **Entitlements** (`entitlements.py`, `DEFAULT_TIER_FEATURES`): free none; companion = media + persona authoring; intimate
+  also video + the 18+ tier. **Gating is on only when a billing provider is configured** (with none, nobody can subscribe,
+  so gating would just lock everyone out); `upgrade_required` (403) carries `X-Required-Tier`. Order of checks in the chat
+  route: crisis (never gated) -> **tier** -> age verification -> fair use. Paying is not proof of age. Persona
+  *creation* and `mode: intimate` are gated too. Not enforced: "free tier keeps memory only for a short window".
+- CORS must expose every header the UI reads (`Retry-After`, `X-Usage-Limit`, `X-Required-Tier`, `X-Required-Feature`).
+- `subscriptions.user_id` is `SET NULL`: there is no account-deletion feature yet, and when there is it **must cancel the
+  processor-side subscription**. All prices are placeholders to **[VALIDATE]**.
+
 ### Safety layer
 
 **Crisis screening (S3.2.1, SB 243).** `services/safety/crisis.py` is a deterministic, first-person pattern screen

@@ -5,9 +5,10 @@ from uuid import UUID
 from fastapi import APIRouter, Depends, HTTPException, Response, status
 
 from src.api.cookies import require_csrf
-from src.api.deps import get_current_user, get_persona_service
+from src.api.deps import get_current_user, get_entitlements, get_persona_service
 from src.models.auth import UserPublic
 from src.models.companion import CreatePersonaRequest, PersonaPublic, UpdatePersonaRequest
+from src.services.billing.entitlements import Entitlements, UpgradeRequiredError
 from src.services.persona_service import (
     MAX_CUSTOM_PERSONAS,
     PersonaInUseError,
@@ -32,8 +33,13 @@ async def create_persona(
     body: CreatePersonaRequest,
     user: UserPublic = Depends(get_current_user),
     service: PersonaService = Depends(get_persona_service),
+    entitlements: Entitlements = Depends(get_entitlements),
 ) -> PersonaPublic:
     """Save a custom persona. Its text is not screened; it can never override the system rules."""
+    try:
+        entitlements.require(user.tier, "persona_authoring")
+    except UpgradeRequiredError as exc:
+        raise HTTPException(status.HTTP_403_FORBIDDEN, "upgrade_required", headers={"X-Required-Tier": exc.needed_tier}) from None
     try:
         return await service.create(user.id, body)
     except PersonaLimitError:

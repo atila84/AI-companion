@@ -163,3 +163,23 @@ describe("usage limits", () => {
     expect(describeWait(seconds)).toBe(words);
   });
 });
+
+describe("upgrade required", () => {
+  it("names the plan that is needed and where to upgrade", async () => {
+    const refused = new Response(JSON.stringify({ detail: "upgrade_required" }), {
+      status: 403,
+      headers: { "Content-Type": "application/json", "X-Required-Tier": "intimate" },
+    });
+
+    const error = await ensureOk(refused, "Chat request failed").catch((e) => e);
+
+    expect(error.code).toBe("upgrade_required");
+    expect(error.message).toBe('That needs the Intimate plan. Open "Plan & billing" in the sidebar to upgrade.');
+  });
+
+  it("still says something useful without the header", async () => {
+    const refused = new Response(JSON.stringify({ detail: "upgrade_required" }), { status: 403 });
+
+    expect((await ensureOk(refused, "x").catch((e) => e)).message).toBe("That is part of a paid plan.");
+  });
+});

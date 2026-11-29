@@ -292,6 +292,39 @@ class TierLimits(BaseModel):
     cost_budget_usd_per_day: float | None = Field(default=None, ge=0)
 
 
+class Plan(BaseModel):
+    """One paid plan (`VISION.md` §8). **Prices are placeholders to [VALIDATE]** against willingness to pay.
+
+    Attributes:
+        name: Shown to users.
+        price_cents: Per period, in the smallest currency unit.
+        currency: ISO 4217 code.
+        period_days: Billing period length.
+    """
+
+    name: str
+    price_cents: int = Field(gt=0)
+    currency: str = "USD"
+    period_days: int = Field(default=30, gt=0)
+
+
+def _default_plans() -> dict[str, Plan]:
+    """The two paid tiers. The tier name is the plan id; `free` is simply no subscription."""
+    return {
+        "companion": Plan(name="Companion", price_cents=900),
+        "intimate": Plan(name="Intimate", price_cents=1900),
+    }
+
+
+#: What each tier unlocks (`VISION.md` §8). A feature a tier lacks is refused with `upgrade_required`.
+#: Not enforced: "persistent memory beyond a short window" for free (needs expiry of facts; deferred).
+DEFAULT_TIER_FEATURES: dict[str, frozenset[str]] = {
+    "free": frozenset(),
+    "companion": frozenset({"media", "persona_authoring"}),
+    "intimate": frozenset({"media", "video", "persona_authoring", "uncensored"}),
+}
+
+
 def _default_tier_limits() -> dict[str, TierLimits]:
     """Placeholder fair-use limits per tier. **[VALIDATE]** against real unit economics (`VISION.md` §5:
     margin inverts at ~6x median usage) and the pricing table before launch."""
@@ -405,6 +438,17 @@ class Settings(BaseSettings):
             nobody reaches intimate mode or an uncensored model. `dev_stub` marks
             everyone verified instantly and exists only for local development.
             Real vendors are added in `services/age_verification/providers.py`.
+        billing_provider: Which payment provider takes subscriptions (S4.1.2). `none` (the default) means billing
+            is not set up: nobody can subscribe, and **paid-tier features are not gated** (so local development
+            and an unlaunched app keep working). Any other value turns tier gating on. `dev_stub` activates
+            instantly with no real payment: development only. Real processors are added in
+            `services/billing/providers.py`.
+        billing_webhook_secret: Shared secret that signs provider webhooks (HMAC-SHA256). A webhook without a
+            valid signature is rejected; with no secret configured, every webhook is rejected.
+        billing_descriptor: What appears on the customer's card statement and receipts. Must be recognisable:
+            an unrecognised charge becomes a chargeback (`VISION.md` §4.1).
+        plans: Paid plans by id (`companion`, `intimate`).
+        past_due_grace_days: How long a failed renewal keeps paid access before the subscription lapses.
         fair_use_enabled: Enforce per-tier usage limits (S4.2.2). Turn off only for local development.
         tier_limits: Per-tier limits (`TierLimits`). A user whose tier is not listed gets the `free` limits.
         fair_use_window_hours: Length of the rolling window the limits apply to.
@@ -466,6 +510,11 @@ class Settings(BaseSettings):
     memory_extraction_timeout_seconds: int = Field(default=30, gt=0)
     memory_prompt_token_budget: int = Field(default=400, ge=0, le=4000)
     episodic_prompt_token_budget: int = Field(default=600, ge=0, le=4000)
+    billing_provider: Literal["none", "dev_stub"] = "none"
+    billing_webhook_secret: SecretStr | None = None
+    billing_descriptor: str = Field(default="AICOMPANION*MEMBERSHIP", min_length=3, max_length=22)
+    plans: dict[str, Plan] = Field(default_factory=_default_plans)
+    past_due_grace_days: int = Field(default=3, ge=0, le=30)
     fair_use_enabled: bool = True
     tier_limits: dict[str, TierLimits] = Field(default_factory=_default_tier_limits)
     fair_use_window_hours: int = Field(default=24, gt=0, le=168)

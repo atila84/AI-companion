@@ -13,6 +13,7 @@ interface SessionSidebarProps {
   onSignOut: () => void;
   onOpenMemory: () => void;
   onOpenCompanion: () => void;
+  onOpenBilling: () => void;
   /** Changes after every turn so the usage meter re-reads. */
   usageKey?: unknown;
 }
@@ -29,6 +30,7 @@ export function SessionSidebar({
   onSignOut,
   onOpenMemory,
   onOpenCompanion,
+  onOpenBilling,
   usageKey,
 }: SessionSidebarProps): React.JSX.Element {
   const [editingId, setEditingId] = useState<string | null>(null);
@@ -86,6 +88,9 @@ export function SessionSidebar({
         ))}
       </ul>
       <UsageMeter refreshKey={usageKey} />
+      <button className="link-button sidebar-memory" onClick={onOpenBilling}>
+        Plan &amp; billing
+      </button>
       <button className="link-button sidebar-memory" onClick={onOpenCompanion}>
         Your companion
       </button>

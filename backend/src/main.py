@@ -20,6 +20,7 @@ from src.api.routes.models import router as models_router
 from src.api.routes.age_verification import router as age_verification_router
 from src.api.routes.memory import router as memory_router
 from src.api.routes.usage import router as usage_router
+from src.api.routes.billing import router as billing_router
 from src.api.routes.safety import router as safety_router
 from src.api.routes.personas import router as personas_router
 from src.config import get_settings
@@ -84,6 +85,11 @@ def create_app() -> FastAPI:
         )
         raise
 
+    if settings.billing_provider == "dev_stub":
+        sys.stderr.write("WARNING: BILLING_PROVIDER=dev_stub: subscriptions are free and instant. Development only.\n")
+        if settings.billing_webhook_secret is None:
+            sys.stderr.write("WARNING: BILLING_WEBHOOK_SECRET is not set: every billing webhook will be rejected.\n")
+
     app = FastAPI(title="AI Companion API", lifespan=lifespan)
     app.add_exception_handler(RequestValidationError, redacted_validation_handler)
     app.add_middleware(
@@ -97,7 +103,7 @@ def create_app() -> FastAPI:
         allow_headers=["*"],
         # A browser hides every response header except a short safelist from cross-origin JavaScript. These two
         # are how the UI learns *when* a usage limit frees up (S4.2.2); without them it can only say "no".
-        expose_headers=["Retry-After", "X-Usage-Limit"],
+        expose_headers=["Retry-After", "X-Usage-Limit", "X-Required-Tier", "X-Required-Feature"],
     )
     app.include_router(health_router)
     app.include_router(auth_router)
@@ -106,6 +112,7 @@ def create_app() -> FastAPI:
     app.include_router(chat_router)
     app.include_router(age_verification_router)
     app.include_router(safety_router)
+    app.include_router(billing_router)
     app.include_router(usage_router)
     app.include_router(memory_router)
     app.include_router(personas_router)

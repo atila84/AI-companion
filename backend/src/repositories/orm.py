@@ -206,6 +206,50 @@ class MemoryFactRow(Base):
     )
 
 
+class SubscriptionRow(Base):
+    """The `subscriptions` table (S4.1.2). No card data and no personal data: the processor holds those.
+
+    `user_id` is `SET NULL`: a subscription is a financial record that must outlive an account, and the
+    provider-side subscription must be cancelled when an account goes (there is no deletion feature yet).
+    """
+
+    __tablename__ = "subscriptions"
+
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    user_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("users.id", ondelete="SET NULL"), nullable=True, index=True
+    )
+    plan: Mapped[str] = mapped_column(String(32), nullable=False)
+    status: Mapped[str] = mapped_column(String(16), nullable=False)
+    provider: Mapped[str] = mapped_column(String(32), nullable=False)
+    provider_ref: Mapped[str] = mapped_column(String(255), nullable=False)
+    current_period_end: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    cancel_at_period_end: Mapped[bool] = mapped_column(nullable=False, server_default="false")
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=func.clock_timestamp()
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=func.clock_timestamp()
+    )
+
+    __table_args__ = (
+        CheckConstraint("status IN ('pending','active','past_due','expired')", name="status_valid"),
+        UniqueConstraint("provider", "provider_ref", name="provider_ref_unique"),
+    )
+
+
+class BillingEventRow(Base):
+    """The `billing_events` table: webhook notifications already applied, so a redelivery is harmless."""
+
+    __tablename__ = "billing_events"
+
+    event_id: Mapped[str] = mapped_column(String(255), primary_key=True)
+    provider: Mapped[str] = mapped_column(String(32), nullable=False)
+    received_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=func.clock_timestamp()
+    )
+
+
 class UsageEventRow(Base):
     """The `usage_events` table (S4.2.1): what each generation cost, per user. **Never** message text.
 
