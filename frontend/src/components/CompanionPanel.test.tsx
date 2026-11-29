@@ -1,0 +1,162 @@
+import { render, screen, waitFor } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import type { Companion, Persona } from "../types/chat";
+import { CompanionPanel } from "./CompanionPanel";
+
+vi.mock("../api/companionClient");
+import * as client from "../api/companionClient";
+
+const persona = (over: Partial<Persona>): Persona => ({
+  id: crypto.randomUUID(),
+  slug: null,
+  name: "Persona",
+  backstory: "",
+  personality: "",
+  tone: "",
+  system_text: "",
+  default_mode: "companionship",
+  ...over,
+});
+
+const DEFAULT = persona({ slug: "companion", name: "Default Companion" });
+const STORYTELLER = persona({ slug: "storyteller", name: "Storyteller", backstory: "A game master.", default_mode: "roleplay" });
+const ROMANTIC = persona({ slug: "romantic-partner", name: "Romantic Partner", default_mode: "intimate" });
+
+const companion = (over: Partial<Companion> = {}): Companion => ({
+  id: "c1",
+  name: "Default Companion",
+  mode: "companionship",
+  persona: DEFAULT,
+  created_at: "2026-01-01T00:00:00Z",
+  ...over,
+});
+
+function setup(mine: Persona[] = []) {
+  vi.mocked(client.getCompanion).mockResolvedValue(companion());
+  vi.mocked(client.listStarters).mockResolvedValue([DEFAULT, ROMANTIC, STORYTELLER]);
+  vi.mocked(client.listMyPersonas).mockResolvedValue(mine);
+  vi.mocked(client.updateCompanion).mockImplementation(async (_id, changes) =>
+    companion({ ...(changes.mode ? { mode: changes.mode } : {}) }),
+  );
+  render(<CompanionPanel onClose={vi.fn()} />);
+}
+
+beforeEach(() => {
+  vi.stubGlobal("confirm", vi.fn(() => true));
+});
+
+describe("CompanionPanel", () => {
+  it("shows the starters, marks the current one and flags the adult persona", async () => {
+    setup();
+
+    expect(await screen.findByRole("button", { name: /Storyteller/ })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /Default Companion.*Current/ })).toHaveAttribute("aria-pressed", "true");
+    expect(screen.getByRole("button", { name: /Romantic Partner.*18\+/ })).toBeInTheDocument();
+  });
+
+  it("picking an ordinary starter sends only the persona, so the server decides name and mode", async () => {
+    setup();
+
+    await userEvent.click(await screen.findByRole("button", { name: /Storyteller/ }));
+
+    await waitFor(() => expect(client.updateCompanion).toHaveBeenCalledWith("c1", { persona_id: STORYTELLER.id }));
+    expect(window.confirm).not.toHaveBeenCalled();
+  });
+
+  it("picking the adult persona asks first, then explicitly requests the intimate mode", async () => {
+    setup();
+
+    await userEvent.click(await screen.findByRole("button", { name: /Romantic Partner/ }));
+
+    expect(window.confirm).toHaveBeenCalledWith(expect.stringMatching(/18 or older/));
+    await waitFor(() => expect(client.updateCompanion).toHaveBeenCalledWith("c1", { persona_id: ROMANTIC.id, mode: "intimate" }));
+  });
+
+  it("declining the adults-only question changes nothing", async () => {
+    setup();
+    vi.stubGlobal("confirm", vi.fn(() => false));
+
+    await userEvent.click(await screen.findByRole("button", { name: /Romantic Partner/ }));
+
+    expect(client.updateCompanion).not.toHaveBeenCalled();
+  });
+
+  it("switching the mode to intimate asks first; other modes do not", async () => {
+    setup();
+    const select = await screen.findByLabelText("Mode");
+
+    await userEvent.selectOptions(select, "roleplay");
+    expect(window.confirm).not.toHaveBeenCalled();
+    expect(client.updateCompanion).toHaveBeenLastCalledWith("c1", { mode: "roleplay" });
+
+    await userEvent.selectOptions(select, "intimate");
+    expect(window.confirm).toHaveBeenCalledOnce();
+    expect(client.updateCompanion).toHaveBeenLastCalledWith("c1", { mode: "intimate" });
+  });
+
+  it("renames the companion on blur, ignoring blank or unchanged names", async () => {
+    setup();
+    const name = await screen.findByLabelText("Name");
+
+    await userEvent.click(name);
+    await userEvent.tab();
+    expect(client.updateCompanion).not.toHaveBeenCalled();
+
+    await userEvent.clear(name);
+    await userEvent.type(name, "Nova");
+    await userEvent.tab();
+    await waitFor(() => expect(client.updateCompanion).toHaveBeenCalledWith("c1", { name: "Nova" }));
+  });
+
+  it("creates a custom character and lists it", async () => {
+    setup();
+    const created = persona({ name: "Captain Vega", backstory: "A retired captain." });
+    vi.mocked(client.createPersona).mockResolvedValue(created);
+
+    await userEvent.click(await screen.findByRole("button", { name: "+ Create your own character" }));
+    expect(screen.getByRole("button", { name: "Save character" })).toBeDisabled();
+    await userEvent.type(screen.getByLabelText("Name", { selector: "input[required]" }), "Captain Vega");
+    await userEvent.type(screen.getByLabelText("Backstory"), "A retired captain.");
+    await userEvent.click(screen.getByRole("button", { name: "Save character" }));
+
+    await waitFor(() =>
+      expect(client.createPersona).toHaveBeenCalledWith(expect.objectContaining({ name: "Captain Vega", backstory: "A retired captain." })),
+    );
+    expect(await screen.findByRole("button", { name: /Captain Vega/ })).toBeInTheDocument();
+  });
+
+  it("tells the author their text can never change the safety rules", async () => {
+    setup();
+
+    await userEvent.click(await screen.findByRole("button", { name: "+ Create your own character" }));
+
+    expect(screen.getByText(/can never change the app's safety rules/)).toBeInTheDocument();
+  });
+
+  it("shows the server's reason when a character cannot be saved", async () => {
+    setup();
+    vi.mocked(client.createPersona).mockRejectedValue(new Error("You can have at most 20 custom personas"));
+
+    await userEvent.click(await screen.findByRole("button", { name: "+ Create your own character" }));
+    await userEvent.type(screen.getByLabelText("Name", { selector: "input[required]" }), "Too many");
+    await userEvent.click(screen.getByRole("button", { name: "Save character" }));
+
+    expect(await screen.findByText("You can have at most 20 custom personas")).toBeInTheDocument();
+  });
+
+  it("deletes a custom character only after confirmation", async () => {
+    const mine = persona({ name: "Captain Vega" });
+    setup([mine]);
+    vi.mocked(client.deletePersona).mockResolvedValue(undefined);
+    vi.stubGlobal("confirm", vi.fn(() => false));
+
+    await userEvent.click(await screen.findByRole("button", { name: "Delete" }));
+    expect(client.deletePersona).not.toHaveBeenCalled();
+
+    vi.stubGlobal("confirm", vi.fn(() => true));
+    await userEvent.click(screen.getByRole("button", { name: "Delete" }));
+    await waitFor(() => expect(client.deletePersona).toHaveBeenCalledWith(mine.id));
+    await waitFor(() => expect(screen.queryByRole("button", { name: /Captain Vega/ })).not.toBeInTheDocument());
+  });
+});
