@@ -1,10 +1,12 @@
 """What the user sees and controls of their companion's memory (F2.3)."""
 
+from collections.abc import Awaitable, Callable
 from typing import Protocol
 from uuid import UUID
 
 from src.models.memory import MemoryFactPublic, MemoryFactRecord, SourceSession
 from src.models.companion import CompanionRecord
+from src.services.memory_extraction import companion_lock
 
 
 class CompanionLookup(Protocol):
@@ -26,19 +28,48 @@ class FactStore(Protocol):
         """Map message ids to their chat."""
         ...
 
+    async def get_current(self, companion_id: UUID, fact_id: UUID) -> MemoryFactRecord | None:
+        """Return one live fact of the companion."""
+        ...
+
+    async def set_value(self, fact_id: UUID, value: str) -> MemoryFactRecord:
+        """Replace a fact's value as a user edit."""
+        ...
+
+    async def delete_with_history(self, fact_id: UUID) -> int:
+        """Forget a fact and its earlier versions."""
+        ...
+
+
+class MemoryFactNotFoundError(Exception):
+    """Raised when a fact does not exist *or belongs to someone else* (one error, so ids cannot be probed)."""
+
 
 class MemoryService:
     """Lists a user's companion's memory. Every call is scoped to the signed-in user's own companion."""
 
-    def __init__(self, companions: CompanionLookup, facts: FactStore) -> None:
+    def __init__(
+        self, companions: CompanionLookup, facts: FactStore, commit: Callable[[], Awaitable[None]]
+    ) -> None:
         """Initialize the service.
 
         Args:
             companions: Finds the user's companion; the only way in, so ids from a client are never trusted.
             facts: Fact persistence.
+            commit: Commits the current transaction.
         """
         self._companions = companions
         self._facts = facts
+        self._commit = commit
+
+    @staticmethod
+    def _public(fact: MemoryFactRecord, sources: dict[UUID, SourceSession]) -> MemoryFactPublic:
+        return MemoryFactPublic(
+            id=fact.id, category=fact.category, key=fact.key, value=fact.value, pinned=fact.pinned,
+            user_edited=fact.user_edited,
+            source=sources.get(fact.source_message_id) if fact.source_message_id else None,
+            updated_at=fact.updated_at,
+        )
 
     async def list_facts(self, user_id: UUID) -> list[MemoryFactPublic]:
         """Return everything the companion remembers, pinned first and then most recently changed.
@@ -50,11 +81,40 @@ class MemoryService:
         facts = await self._facts.list_current(companion.id)
         sources = await self._facts.source_sessions([f.source_message_id for f in facts if f.source_message_id])
         ranked = sorted(facts, key=lambda f: (not f.pinned, -f.updated_at.timestamp()))
-        return [
-            MemoryFactPublic(
-                id=f.id, category=f.category, key=f.key, value=f.value, pinned=f.pinned,
-                user_edited=f.user_edited, source=sources.get(f.source_message_id) if f.source_message_id else None,
-                updated_at=f.updated_at,
-            )
-            for f in ranked
-        ]
+        return [self._public(f, sources) for f in ranked]
+
+    async def _owned(self, user_id: UUID, fact_id: UUID) -> tuple[CompanionRecord, MemoryFactRecord]:
+        companion = await self._companions.primary_companion(user_id)
+        fact = await self._facts.get_current(companion.id, fact_id)
+        if fact is None:
+            raise MemoryFactNotFoundError(str(fact_id))
+        return companion, fact
+
+    async def edit_value(self, user_id: UUID, fact_id: UUID, value: str) -> MemoryFactPublic:
+        """Correct a fact's value. It is then protected from extraction (`user_edited`).
+
+        Runs under the companion's lock so a background extraction cannot
+        interleave with the edit and overwrite it.
+
+        Raises:
+            MemoryFactNotFoundError: Not found, superseded, or not the user's.
+        """
+        companion = await self._companions.primary_companion(user_id)
+        async with companion_lock(companion.id):
+            await self._owned(user_id, fact_id)
+            updated = await self._facts.set_value(fact_id, value)
+            await self._commit()
+        return self._public(updated, await self._facts.source_sessions(
+            [updated.source_message_id] if updated.source_message_id else []))
+
+    async def forget(self, user_id: UUID, fact_id: UUID) -> None:
+        """Delete a fact and every earlier version of it, for good.
+
+        Raises:
+            MemoryFactNotFoundError: Not found, superseded, or not the user's.
+        """
+        companion = await self._companions.primary_companion(user_id)
+        async with companion_lock(companion.id):
+            await self._owned(user_id, fact_id)
+            await self._facts.delete_with_history(fact_id)
+            await self._commit()

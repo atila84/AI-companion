@@ -242,9 +242,10 @@ def get_memory_extractor(
 def get_memory_service(
     companions: CompanionService = Depends(get_companion_service),
     facts: MemoryRepository = Depends(get_memory_repository),
+    commit: Callable[[], Awaitable[None]] = Depends(get_commit),
 ) -> MemoryService:
     """Return a `MemoryService` wired to this request's session."""
-    return MemoryService(companions, facts)
+    return MemoryService(companions, facts, commit)
 
 
 def get_session_summarizer(

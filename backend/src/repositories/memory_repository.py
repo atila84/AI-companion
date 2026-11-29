@@ -91,6 +91,37 @@ class MemoryRepository:
         )
         return [self._to_record(row) for row in result.scalars().all()]
 
+    async def get_current(self, companion_id: UUID, fact_id: UUID) -> MemoryFactRecord | None:
+        """Return one live fact of this companion, or `None` (missing, superseded, or someone else's)."""
+        result = await self._session.execute(
+            select(MemoryFactRow).where(
+                MemoryFactRow.id == fact_id,
+                MemoryFactRow.companion_id == companion_id,
+                MemoryFactRow.superseded_by.is_(None),
+            )
+        )
+        row = result.scalar_one_or_none()
+        return self._to_record(row) if row else None
+
+    async def set_value(self, fact_id: UUID, value: str) -> MemoryFactRecord:
+        """Replace a fact's value as the user's own edit.
+
+        Marks it `user_edited`, so extraction will never overwrite it.
+
+        Args:
+            fact_id: The fact to change.
+            value: Plaintext; encrypted here.
+        """
+        row = await self._session.get(MemoryFactRow, fact_id)
+        if row is None:  # pragma: no cover - callers check ownership first
+            raise LookupError(f"No fact {fact_id}")
+        row.value_ciphertext = self._cipher.encrypt(value)
+        row.user_edited = True
+        row.updated_at = func.clock_timestamp()
+        await self._session.flush()
+        await self._session.refresh(row)
+        return self._to_record(row)
+
     async def source_sessions(self, message_ids: list[UUID]) -> dict[UUID, SourceSession]:
         """Map message ids to the chat they were said in (one query, however many facts).
 

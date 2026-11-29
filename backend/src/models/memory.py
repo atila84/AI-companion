@@ -167,3 +167,17 @@ class MemoryFactPublic(BaseModel):
     user_edited: bool = Field(description="The user changed it; extraction will never overwrite it.")
     source: SourceSession | None = Field(description="The chat it was learned in; `None` if that chat was deleted.")
     updated_at: datetime = Field(description="When it last changed.")
+
+
+class UpdateFactRequest(BaseModel):
+    """Body of `PATCH /api/memory/facts/{id}`: the user correcting what the companion remembers."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    value: str = Field(min_length=1, max_length=VALUE_MAX, description="The corrected value.")
+
+    @field_validator("value", mode="before")
+    @classmethod
+    def _tidy(cls, raw: object) -> object:
+        """Collapse whitespace so the value cannot forge a new line in a later system prompt."""
+        return _collapse(raw) if isinstance(raw, str) else raw

@@ -123,7 +123,8 @@ def parse_extraction(raw: str) -> list[ExtractedFact]:
 _companion_locks: "weakref.WeakValueDictionary[UUID, asyncio.Lock]" = weakref.WeakValueDictionary()
 
 
-def _lock_for(companion_id: UUID) -> asyncio.Lock:
+def companion_lock(companion_id: UUID) -> asyncio.Lock:
+    """Return the lock that serialises every write to one companion's memory (extraction and user edits)."""
     lock = _companion_locks.get(companion_id)
     if lock is None:
         lock = asyncio.Lock()
@@ -254,7 +255,7 @@ class MemoryExtractor:
             facts = parse_extraction(raw)
             if not facts:
                 return 0
-            async with _lock_for(companion_id):
+            async with companion_lock(companion_id):
                 return await self._apply(companion_id, source_message_id, shown, facts)
         except (ProviderError, TimeoutError, OSError) as exc:
             # Expected degradations: no credentials, vendor down, too slow.

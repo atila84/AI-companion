@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { listFacts } from "../api/memoryClient";
+import { deleteFact, listFacts, updateFact } from "../api/memoryClient";
 import type { MemoryCategory, MemoryFact } from "../types/chat";
 
 const CATEGORY_LABELS: Record<MemoryCategory, string> = {
@@ -27,6 +27,32 @@ interface MemoryPanelProps {
 export function MemoryPanel({ onClose, onOpenSession }: MemoryPanelProps): React.JSX.Element {
   const [facts, setFacts] = useState<MemoryFact[] | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [editingId, setEditingId] = useState<string | null>(null);
+  const [draft, setDraft] = useState("");
+
+  const run = async (action: () => Promise<void>): Promise<void> => {
+    setError(null);
+    try {
+      await action();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Something went wrong.");
+    }
+  };
+
+  const saveEdit = (fact: MemoryFact): Promise<void> =>
+    run(async () => {
+      const value = draft.trim();
+      setEditingId(null);
+      if (!value || value === fact.value) return;
+      const saved = await updateFact(fact.id, value);
+      setFacts((current) => current?.map((f) => (f.id === saved.id ? saved : f)) ?? null);
+    });
+
+  const remove = (fact: MemoryFact): Promise<void> =>
+    run(async () => {
+      await deleteFact(fact.id);
+      setFacts((current) => current?.filter((f) => f.id !== fact.id) ?? null);
+    });
 
   useEffect(() => {
     let cancelled = false;
@@ -69,13 +95,60 @@ export function MemoryPanel({ onClose, onOpenSession }: MemoryPanelProps): React
                   <li key={fact.id} className="memory-fact">
                     <div className="memory-fact-main">
                       <span className="memory-key">{labelFor(fact.key)}</span>
-                      <span className="memory-value">{fact.value}</span>
+                      {editingId === fact.id ? (
+                        <input
+                          className="memory-edit"
+                          autoFocus
+                          value={draft}
+                          maxLength={300}
+                          aria-label={`New value for ${labelFor(fact.key)}`}
+                          onChange={(e) => setDraft(e.target.value)}
+                          onKeyDown={(e) => {
+                            if (e.key === "Enter") void saveEdit(fact);
+                            if (e.key === "Escape") setEditingId(null);
+                          }}
+                        />
+                      ) : (
+                        <span className="memory-value">{fact.value}</span>
+                      )}
                       {fact.pinned && (
                         <span className="memory-badge" title="Always remembered">
                           Pinned
                         </span>
                       )}
                       {fact.user_edited && <span className="memory-badge">Edited by you</span>}
+                    </div>
+                    <div className="memory-actions">
+                      {editingId === fact.id ? (
+                        <>
+                          <button className="link-button" onClick={() => void saveEdit(fact)}>
+                            Save
+                          </button>
+                          <button className="link-button" onClick={() => setEditingId(null)}>
+                            Cancel
+                          </button>
+                        </>
+                      ) : (
+                        <>
+                          <button
+                            className="link-button"
+                            onClick={() => {
+                              setDraft(fact.value);
+                              setEditingId(fact.id);
+                            }}
+                          >
+                            Edit
+                          </button>
+                          <button
+                            className="link-button memory-delete"
+                            onClick={() => {
+                              if (window.confirm(`Make me forget "${labelFor(fact.key)}: ${fact.value}"?`)) void remove(fact);
+                            }}
+                          >
+                            Forget
+                          </button>
+                        </>
+                      )}
                     </div>
                     {fact.source && (
                       <button

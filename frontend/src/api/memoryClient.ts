@@ -6,3 +6,19 @@ export async function listFacts(): Promise<MemoryFact[]> {
   const response = await ensureOk(await apiFetch("/api/memory/facts"), "Could not load memory");
   return (await response.json()) as MemoryFact[];
 }
+
+const JSON_HEADERS = { "Content-Type": "application/json" };
+
+/** Correct a fact's value. The server then protects it from automatic overwrite. */
+export async function updateFact(id: string, value: string): Promise<MemoryFact> {
+  const response = await ensureOk(
+    await apiFetch(`/api/memory/facts/${id}`, { method: "PATCH", headers: JSON_HEADERS, body: JSON.stringify({ value }) }),
+    "Could not save the change",
+  );
+  return (await response.json()) as MemoryFact;
+}
+
+/** Make the companion forget a fact for good. */
+export async function deleteFact(id: string): Promise<void> {
+  await ensureOk(await apiFetch(`/api/memory/facts/${id}`, { method: "DELETE" }), "Could not delete the fact");
+}
