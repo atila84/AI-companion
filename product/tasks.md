@@ -272,7 +272,7 @@ review after Epics 1-4; none of it was in the original plan, all of it is table 
 
 | id | Story | Status |
 |---|---|---|
-| S6.1.1 | As a user, I can delete my account and everything in it | `TODO` |
+| S6.1.1 | As a user, I can delete my account and everything in it | `DONE` |
 | S6.1.2 | As a user, I can download all my data | `TODO` |
 
 - Deleting must cancel the processor-side subscription (`subscriptions.user_id` is `SET NULL` for this reason)
