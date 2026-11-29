@@ -282,4 +282,5 @@ def get_conversation_service(
         memory_budget_tokens=settings.memory_prompt_token_budget,
         summaries=summaries,
         summarizer=summarizer,
+        recall_budget_tokens=settings.episodic_prompt_token_budget,
     )

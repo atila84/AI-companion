@@ -455,3 +455,59 @@ async def test_later_turns_do_not_sweep() -> None:
         _ = [c async for c in service.stream_turn(turn, PersonaConfig())]
     await drain(pending)
     assert len(summarizer.swept) == 1
+
+
+# --- recalling earlier sessions (S2.2.2) -------------------------------------------
+
+
+class FakeSummaries:
+    def __init__(self, found: list | None = None, *, fail: bool = False) -> None:
+        self.found, self.fail, self.asked = found or [], fail, []
+
+    async def get(self, session_id):  # noqa: ANN001, ANN201
+        return None
+
+    async def list_recent_for_companion(self, companion_id, *, exclude, limit):  # noqa: ANN001, ANN201
+        self.asked.append((companion_id, exclude, limit))
+        if self.fail:
+            raise RuntimeError("cannot decrypt")
+        return self.found
+
+
+def build_recalling(summaries: FakeSummaries, budget: int = 600):  # noqa: ANN201
+    chat = FakeChat(tok("hi"), DONE)
+    service = ConversationService(
+        FakeSessions(), FakeMessages(), chat, Commits(), 50, summaries=summaries, recall_budget_tokens=budget  # type: ignore[arg-type]
+    )
+    return service, chat
+
+
+def _summary(text: str):  # noqa: ANN202
+    from tests.unit.test_memory_assembly import summ
+
+    return summ(text)
+
+
+async def test_earlier_sessions_reach_the_prompt_and_exclude_the_current_one() -> None:
+    summaries = FakeSummaries([_summary("They planned a trip to Lisbon.")])
+    service, chat = build_recalling(summaries)
+
+    turn = await service.prepare_turn(ALICE, request("hi"))
+    _ = [c async for c in service.stream_turn(turn, PersonaConfig())]
+
+    assert chat.persona is not None and "Lisbon" in (chat.persona.earlier_sessions or "")
+    assert summaries.asked[0][1] == SESSION, "the session being continued is excluded"
+
+
+async def test_zero_recall_budget_never_reads_summaries() -> None:
+    summaries = FakeSummaries([_summary("x")])
+    service, chat = build_recalling(summaries, budget=0)
+    await run(service, request("hi"))
+    assert summaries.asked == [] and chat.persona is not None and chat.persona.earlier_sessions is None
+
+
+async def test_a_broken_recall_degrades_to_no_recall() -> None:
+    service, chat = build_recalling(FakeSummaries(fail=True))
+    chunks = await run(service, request("hi"))
+    assert [c.type for c in chunks] == [T, D]
+    assert chat.persona is not None and chat.persona.earlier_sessions is None

@@ -98,6 +98,8 @@ class PersonaConfig(BaseModel):
     memory_block: str | None = None
     """What the companion remembers about the user (`memory_assembly`), appended
     last so it can never precede or override the base instructions."""
+    earlier_sessions: str | None = None
+    """Summaries of this companion's earlier conversations (`memory_assembly.assemble_recall_block`)."""
     session_summary: str | None = None
     """Summary of the older part of this conversation (`session_summary` service)."""
 
@@ -120,6 +122,8 @@ def compose_system_prompt(persona: PersonaConfig) -> str:
         parts.append(persona.persona_instructions)
     if persona.memory_block:
         parts.append(persona.memory_block)
+    if persona.earlier_sessions:
+        parts.append(persona.earlier_sessions)
     if persona.session_summary:
         parts.append(f"{SESSION_SUMMARY_HEADER}\n{persona.session_summary}")
     return "\n\n".join(parts)

@@ -88,6 +88,26 @@ class SessionSummaryRepository:
         await self._session.refresh(row)
         return self._to_record(row)
 
+    async def list_recent_for_companion(
+        self, companion_id: UUID, *, exclude: UUID | None, limit: int
+    ) -> list[SessionSummaryRecord]:
+        """Return a companion's most recently active session summaries, newest first.
+
+        Args:
+            companion_id: Whose sessions to read (a companion belongs to one user, so this is the ownership check).
+            exclude: A session to leave out, normally the one being continued.
+            limit: Most summaries to return.
+        """
+        query = (
+            select(SessionSummaryRow)
+            .where(SessionSummaryRow.companion_id == companion_id)
+            .order_by(SessionSummaryRow.covers_to.desc())
+            .limit(limit)
+        )
+        if exclude is not None:
+            query = query.where(SessionSummaryRow.session_id != exclude)
+        return [self._to_record(row) for row in (await self._session.execute(query)).scalars().all()]
+
     async def list_idle_unsummarized(
         self, companion_id: UUID, *, idle_before: datetime, exclude: UUID | None, min_messages: int, limit: int
     ) -> list[UUID]:

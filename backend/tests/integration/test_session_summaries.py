@@ -253,3 +253,51 @@ async def test_closing_someone_elses_or_a_missing_session_is_404(app, client) ->
 async def test_closing_requires_a_login(app) -> None:
     async with httpx.AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as anon:
         assert (await anon.post(f"/api/sessions/{uuid.uuid4()}/close")).status_code in (401, 403)
+
+
+# --- recalling earlier sessions (S2.2.2) --------------------------------------------
+
+
+async def summarise(db: AsyncSession, session_id: uuid.UUID, companion_id: uuid.UUID, text_: str) -> None:
+    msgs = await fill(db, session_id, 4)
+    await SessionSummaryRepository(db, CIPHER).upsert(
+        session_id=session_id, companion_id=companion_id, summary=text_,
+        covers_from=msgs[0].created_at, covers_to=msgs[-1].created_at, message_count=4,
+    )
+
+
+async def test_recent_summaries_are_scoped_to_the_companion_ordered_and_exclude_the_current(client, db_session) -> None:
+    first, companion = await ids(client)
+    second, _ = await ids(client)
+    current, _ = await ids(client)
+    await summarise(db_session, first, companion, "older chat")
+    await summarise(db_session, second, companion, "newer chat")
+    await summarise(db_session, current, companion, "this chat")
+    repo = SessionSummaryRepository(db_session, CIPHER)
+
+    found = await repo.list_recent_for_companion(companion, exclude=current, limit=5)
+
+    assert [r.summary for r in found] == ["newer chat", "older chat"]
+    assert await repo.list_recent_for_companion(uuid.uuid4(), exclude=None, limit=5) == []
+    assert len(await repo.list_recent_for_companion(companion, exclude=None, limit=1)) == 1
+
+
+async def test_a_new_session_is_told_about_the_earlier_one_and_never_about_another_users(app, client, db_session, chat) -> None:
+    earlier, companion = await ids(client)
+    await summarise(db_session, earlier, companion, "They adopted a greyhound named Comet.")
+    async with httpx.AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as bob:
+        await bob.post("/api/auth/register", json={"email": "bob@example.com", "password": PASSWORD})
+        bob_session, bob_companion = await ids(bob)
+        await summarise(db_session, bob_session, bob_companion, "Bob's private secret.")
+
+        fresh, _ = await ids(client)
+        await client.post("/api/chat/stream", json={"session_id": str(fresh), "messages": [{"role": "user", "content": "hi"}]},
+                          headers=csrf(client))
+        mine = chat.calls[-1][1]
+        bob_fresh, _ = await ids(bob)
+        await bob.post("/api/chat/stream", json={"session_id": str(bob_fresh), "messages": [{"role": "user", "content": "hi"}]},
+                       headers=csrf(bob))
+        theirs = chat.calls[-1][1]
+
+    assert mine is not None and "Comet" in compose_system_prompt(mine) and "Bob" not in compose_system_prompt(mine)
+    assert theirs is not None and "private secret" in compose_system_prompt(theirs) and "Comet" not in compose_system_prompt(theirs)

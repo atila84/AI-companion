@@ -31,13 +31,16 @@ from src.services.chat_service import ChatService
 from src.models.chat_session import ChatSessionRecord
 from src.services.chat_session_service import ChatSessionNotFoundError
 from src.models.memory import MemoryFactRecord
-from src.services.memory_assembly import assemble_memory_block
+from src.services.memory_assembly import assemble_memory_block, assemble_recall_block
 from src.models.session_summary import SessionSummaryRecord
 from src.services.memory_extraction import MemoryExtractor
 from src.services.session_summary import SessionSummarizer
 from src.utils.background import spawn_background
 
 logger = logging.getLogger(__name__)
+
+#: Summaries fetched per turn; the token budget decides how many actually fit.
+RECALL_MAX_SESSIONS = 5
 
 
 class FactReader(Protocol):
@@ -53,6 +56,12 @@ class SummaryReader(Protocol):
 
     async def get(self, session_id: UUID) -> SessionSummaryRecord | None:
         """Return the session's summary, if it has one."""
+        ...
+
+    async def list_recent_for_companion(
+        self, companion_id: UUID, *, exclude: UUID | None, limit: int
+    ) -> list[SessionSummaryRecord]:
+        """Return the companion's other sessions' summaries, newest first."""
         ...
 
 
@@ -73,6 +82,7 @@ class PreparedTurn(BaseModel):
     request: ChatRequest
     memory_block: str | None = None
     session_summary: str | None = None
+    earlier_sessions: str | None = None
     first_turn: bool = False
 
 
@@ -109,6 +119,7 @@ class ConversationService:
         memory_budget_tokens: int = 0,
         summaries: SummaryReader | None = None,
         summarizer: SessionSummarizer | None = None,
+        recall_budget_tokens: int = 0,
     ) -> None:
         """Initialize the service.
 
@@ -125,6 +136,7 @@ class ConversationService:
             memory_budget_tokens: Cap on the facts block; `0` disables it.
             summaries: Reads a session's rolling summary; `None` disables summaries.
             summarizer: Keeps summaries up to date in the background.
+            recall_budget_tokens: Cap on the earlier-sessions block; `0` disables recall.
         """
         self._sessions = sessions
         self._messages = messages
@@ -136,6 +148,7 @@ class ConversationService:
         self._memory_budget = memory_budget_tokens
         self._summaries = summaries
         self._summarizer = summarizer
+        self._recall_budget = recall_budget_tokens
         self._spawn: Callable[[Coroutine[Any, Any, Any], str], Any] = spawn
 
     async def list_messages(self, user_id: UUID, session_id: UUID, *, limit: int = 100) -> list[MessagePublic]:
@@ -180,6 +193,7 @@ class ConversationService:
 
         memory_block = await self._remembered(session.companion_id)
         summary = await self._summary_of(session_id)
+        earlier = await self._earlier_sessions(session.companion_id, session_id)
         # With a summary, only what came after it is sent verbatim: the two never overlap or leave a gap.
         recent = await self._messages.list_recent(
             session_id, limit=self._history_limit, after=summary.covers_to if summary else None
@@ -197,8 +211,20 @@ class ConversationService:
             request=request.model_copy(update={"messages": [*history, new_message], "session_id": None}),
             memory_block=memory_block,
             session_summary=summary.summary if summary else None,
+            earlier_sessions=earlier,
             first_turn=first_turn,
         )
+
+    async def _earlier_sessions(self, companion_id: UUID, current: UUID) -> str | None:
+        """Build the block recalling the companion's other sessions; a failure means "recall nothing"."""
+        if self._summaries is None or self._recall_budget <= 0:
+            return None
+        try:
+            found = await self._summaries.list_recent_for_companion(companion_id, exclude=current, limit=RECALL_MAX_SESSIONS)
+            return assemble_recall_block(found, self._recall_budget)
+        except Exception as exc:  # noqa: BLE001 - degrade to no recall, never fail the turn
+            logger.warning("Earlier-session recall failed: %s", type(exc).__name__)
+            return None
 
     async def _summary_of(self, session_id: UUID) -> SessionSummaryRecord | None:
         """Read the session's summary; a failure means "no summary", never a failed turn."""
@@ -313,9 +339,13 @@ class ConversationService:
         media: tuple[str, MediaType] | None = None
         if turn.first_turn:
             self._sweep_idle(turn.companion_id, turn.session_id, persona)
-        if turn.memory_block or turn.session_summary:
+        if turn.memory_block or turn.session_summary or turn.earlier_sessions:
             persona = (persona or PersonaConfig()).model_copy(
-                update={"memory_block": turn.memory_block, "session_summary": turn.session_summary}
+                update={
+                    "memory_block": turn.memory_block,
+                    "session_summary": turn.session_summary,
+                    "earlier_sessions": turn.earlier_sessions,
+                }
             )
 
         async for chunk in self._chat.stream_chunks(turn.request, persona):

@@ -234,7 +234,13 @@ contain user content). Rules that must hold:
   creates a chat, signs out, or on `pagehide` (`keepalive`); and when a session's first turn starts, the server
   closes the companion's other sessions idle for 30+ minutes (`close_idle_sessions`), covering crashes and closed
   laptops. Closing routes by the companion's persona so an intimate chat is summarised by the tier that served it.
-  Not yet: recalling *other* sessions' summaries (S2.2.2).
+- **Recalling earlier sessions (S2.2.2).** `prepare_turn` also reads the companion's *other* sessions' summaries
+  (`SessionSummaryRepository.list_recent_for_companion`, newest first, <= 5), and
+  `memory_assembly.assemble_recall_block` fits them under `EPISODIC_PROMPT_TOKEN_BUDGET` (default 600, `0` = off,
+  separate from the facts budget): whole summaries first, the newest cut at a word if it alone is too long. It goes
+  in `PersonaConfig.earlier_sessions`, after the facts and before the current session's own summary. Scoped by
+  companion, so it can never cross users. Only sessions that have been summarised (closed, idle-swept or long) can
+  be recalled.
 
 ### Safety layer
 
