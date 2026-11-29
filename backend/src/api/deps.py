@@ -25,7 +25,9 @@ from src.repositories.session_deps import _cipher_for
 from src.config import split_keys
 from src.repositories.companion_repository import CompanionRepository, PersonaRepository
 from src.repositories.session_deps import (
+    get_email_verification_repository,
     get_age_verification_repository,
+    get_email_verification_repository,
     get_password_reset_repository,
     get_export_sources,
     get_subscription_repository,
@@ -46,9 +48,11 @@ from src.repositories.age_verification_repository import AgeVerificationReposito
 from src.repositories.crisis_event_repository import crisis_scope
 from src.repositories.subscription_repository import SubscriptionRepository
 from src.repositories.export_sources import ExportSources
+from src.repositories.email_verification_repository import EmailVerificationRepository
 from src.repositories.password_reset_repository import PasswordResetRepository
 from src.services.account_export import AccountExportService
 from src.services.account_service import AccountService
+from src.services.email_verification_service import EmailVerificationService
 from src.services.password_service import PasswordService
 from src.services.billing.entitlements import Entitlements
 from src.services.email.mailer import Mailer, shared_mailer
@@ -451,3 +455,14 @@ def get_password_service(
 ) -> PasswordService:
     """Return a `PasswordService` wired to this request's session."""
     return PasswordService(users, resets, sessions, hasher, mailer, settings, commit)
+
+
+def get_email_verification_service(
+    users: UserRepository = Depends(get_user_repository),
+    links: EmailVerificationRepository = Depends(get_email_verification_repository),
+    mailer: Mailer = Depends(get_mailer),
+    settings: Settings = Depends(get_settings),
+    commit: Callable[[], Awaitable[None]] = Depends(get_commit),
+) -> EmailVerificationService:
+    """Return an `EmailVerificationService` wired to this request's session."""
+    return EmailVerificationService(users, links, mailer, settings, commit)

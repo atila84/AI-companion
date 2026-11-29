@@ -50,6 +50,7 @@ async def client_for(app, *, register: str | None = "ada@example.com") -> httpx.
     client = httpx.AsyncClient(transport=ASGITransport(app=app), base_url="http://test")
     if register:
         await client.post("/api/auth/register", json={"email": register, "password": OLD})
+        _CONSOLE.sent.clear()  # the verification email sent at sign-up is not what these tests count
     return client
 
 

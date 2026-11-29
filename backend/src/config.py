@@ -452,6 +452,8 @@ class Settings(BaseSettings):
             an unrecognised charge becomes a chargeback (`VISION.md` §4.1).
         plans: Paid plans by id (`companion`, `intimate`).
         frontend_base_url: Where the web app is served; links in emails (password reset) point here.
+        email_verification_ttl_hours: How long an address-verification link works.
+        email_verification_max_per_hour: Verification emails one account may be sent per hour.
         password_reset_ttl_minutes: How long a reset link works.
         password_reset_max_per_hour: Reset emails one account may be sent per hour (a mailbox must not be flooded).
         email_backend: How email (receipts) is sent. `console` (default) only writes to the log: nothing is delivered.
@@ -531,6 +533,8 @@ class Settings(BaseSettings):
     plans: dict[str, Plan] = Field(default_factory=_default_plans)
     past_due_grace_days: int = Field(default=3, ge=0, le=30)
     frontend_base_url: str = "http://localhost:5173"
+    email_verification_ttl_hours: int = Field(default=48, gt=0, le=720)
+    email_verification_max_per_hour: int = Field(default=3, gt=0, le=20)
     password_reset_ttl_minutes: int = Field(default=60, gt=0, le=1440)
     password_reset_max_per_hour: int = Field(default=3, gt=0, le=20)
     email_backend: Literal["console", "smtp"] = "console"

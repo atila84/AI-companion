@@ -52,7 +52,10 @@ async def start_checkout(
     user: UserPublic = Depends(get_current_user),
     service: BillingService = Depends(get_billing_service),
 ) -> CheckoutResult:
-    """Subscribe to a plan. 404 unknown plan, 409 already subscribed, 503 billing not set up."""
+    """Subscribe to a plan. 403 `email_not_verified` until the address is confirmed (a payment must be able to reach
+    a real inbox: receipts, and cancellation help), 404 unknown plan, 409 already subscribed, 503 billing not set up."""
+    if not user.email_verified:
+        raise HTTPException(status.HTTP_403_FORBIDDEN, "email_not_verified")
     try:
         state, url = await service.subscribe(user.id, body.plan)
     except PlanNotFoundError:

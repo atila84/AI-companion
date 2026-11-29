@@ -58,6 +58,17 @@ def verify_everyone(app: object) -> None:
     app.dependency_overrides[get_age_verification_service] = lambda: _AlwaysVerified()  # type: ignore[attr-defined]
 
 
+async def confirm_email(app: object, email: str) -> None:
+    """Mark an account's address as verified, as if the person had followed the emailed link (the link flow itself
+    is tested in `test_email_verification.py`). Uses the app's overridden session so it sees the test's data."""
+    from sqlalchemy import text
+
+    from src.db import get_session
+
+    async for session in app.dependency_overrides[get_session]():  # type: ignore[attr-defined]
+        await session.execute(text("update users set email_verified_at = clock_timestamp() where email = :e"), {"e": email.lower()})
+
+
 class InMemoryCrisisLog:
     """Collects crisis events instead of writing them, so a test that happens to send a crisis message
     neither touches the database through the app's global engine nor leaks rows into other tests."""

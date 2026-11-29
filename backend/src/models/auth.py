@@ -47,6 +47,12 @@ class UserRecord(BaseModel):
     google_sub: str | None = Field(default=None, description="Google account id, if linked.")
     tier: str = Field(description="Subscription tier.")
     created_at: datetime = Field(description="Creation time (UTC).")
+    email_verified_at: datetime | None = Field(default=None, description="When ownership of the email was proved.")
+
+    @property
+    def email_verified(self) -> bool:
+        """Whether the person has proved they own the address."""
+        return self.email_verified_at is not None
 
     @property
     def has_password(self) -> bool:
@@ -64,6 +70,13 @@ class UserPublic(BaseModel):
     has_password: bool = Field(
         default=True, description="Whether the account has a password; a Google-only account confirms by email instead."
     )
+    email_verified: bool = Field(default=False, description="Whether the person has proved they own the address.")
+
+
+class VerifyEmailRequest(BaseModel):
+    """Body of `POST /api/auth/verify-email`."""
+
+    token: str = Field(min_length=1, max_length=200, description="The token from the emailed link.")
 
 
 class LoginRequest(BaseModel):

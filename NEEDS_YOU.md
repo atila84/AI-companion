@@ -42,4 +42,4 @@ All marked `[VALIDATE]` in the code and docs.
 
 ## 5. Not blocked, but I will not do these unless you say so
 
-Building these needs no decision from you, so I will carry on with them in this order: email verification at sign-up, real token counts from vendors, free-tier memory limit (after your decision in section 3), and a recall eval that runs against a real model.
+Building these needs no decision from you, so I carry on with them in this order: real token counts from vendors, free-tier memory limit (after your decision in section 3), and a recall eval that runs against a real model. (Email verification at sign-up is done; it needs section 1 item 3, real email sending, to work for real users.)

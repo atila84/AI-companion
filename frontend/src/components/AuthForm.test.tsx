@@ -71,7 +71,7 @@ describe("AuthForm terms", () => {
     vi.mocked(safety.getDisclosures).mockRejectedValue(new Error("offline"));
     const legal = await import("../api/legalClient");
     vi.spyOn(legal, "getLegal").mockResolvedValue({ version: "2026-11-29", terms_markdown: "", privacy_markdown: "" });
-    vi.mocked(auth.register).mockResolvedValue({ id: "1", email: "a@example.com", tier: "free", created_at: "", has_password: true });
+    vi.mocked(auth.register).mockResolvedValue({ id: "1", email: "a@example.com", tier: "free", created_at: "", has_password: true, email_verified: true });
     render(<AuthForm onSignedIn={vi.fn()} onContinueAnonymously={vi.fn()} />);
     await userEvent.click(screen.getByRole("button", { name: "Need an account? Create one" }));
     await userEvent.type(screen.getByLabelText("Email"), "a@example.com");

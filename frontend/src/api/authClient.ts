@@ -94,3 +94,21 @@ export async function changePassword(current: string, next: string): Promise<voi
 export async function logoutEverywhere(): Promise<void> {
   await ensureOk(await apiFetch("/api/auth/logout-everywhere", { method: "POST" }), "Could not sign out everywhere");
 }
+
+/** Confirm an address with the emailed token. Throws `ApiError(400)` for a link that is unknown, expired or used. */
+export async function verifyEmail(token: string): Promise<void> {
+  const response = await apiFetch("/api/auth/verify-email", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ token }),
+  });
+  if (response.status === 400) {
+    throw new ApiError(400, "That link has expired or was already used. Ask for a new one.", "invalid_or_expired_link");
+  }
+  await ensureOk(response, "Could not confirm your email");
+}
+
+/** Ask for a new confirmation link. The answer is the same whether or not one was sent. */
+export async function resendVerification(): Promise<void> {
+  await ensureOk(await apiFetch("/api/auth/resend-verification", { method: "POST" }), "Could not send the link");
+}

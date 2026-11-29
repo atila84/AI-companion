@@ -19,6 +19,9 @@ from src.db import get_session
 from src.services.billing import signing
 from src.services.providers.base import CompanionModelProvider, ProviderConfig
 
+from src.services.email.mailer import _CONSOLE
+from tests.integration.conftest import confirm_email
+
 PASSWORD = "correct horse battery"
 SECRET = SecretStr("whsec_integration")
 
@@ -70,6 +73,8 @@ def billing_off(app) -> None:  # noqa: ANN001
 async def signed_in(app, email: str = "ada@example.com") -> httpx.AsyncClient:
     client = httpx.AsyncClient(transport=ASGITransport(app=app), base_url="http://test")
     await client.post("/api/auth/register", json={"email": email, "password": PASSWORD})
+    await confirm_email(app, email)
+    _CONSOLE.sent.clear()  # the welcome/verification email is not what these tests count
     return client
 
 
@@ -298,7 +303,6 @@ async def test_with_billing_off_the_same_requests_are_not_gated(app, ada) -> Non
 
 # --- S4.1.3: cancel in one request, receipts, the descriptor, billing history ---------------------------------------
 
-from src.services.email.mailer import _CONSOLE  # noqa: E402
 
 
 @pytest.fixture(autouse=True)

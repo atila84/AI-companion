@@ -15,6 +15,17 @@ def reset_link_email(link: str, minutes: int) -> tuple[str, str]:
     )
 
 
+def verify_email_email(link: str, hours: int) -> tuple[str, str]:
+    """The email carrying an address-verification link. Returns `(subject, body)`."""
+    return (
+        f"Confirm your {PRODUCT} email address",
+        "Welcome! Please confirm that this is your email address by opening this link within "
+        f"{hours} hours:\n\n{link}\n\n"
+        "Until you do, some things (such as subscribing) are switched off. "
+        "If you did not create an account, you can ignore this email.",
+    )
+
+
 def google_only_email() -> tuple[str, str]:
     """Sent when a reset is requested for an account that signs in with Google and so has no password to reset."""
     return (

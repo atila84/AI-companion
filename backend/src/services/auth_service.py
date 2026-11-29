@@ -103,6 +103,15 @@ class AuthService:
         await self._commit()
 
     async def sign_in_with_google(self, identity: GoogleIdentity) -> UserPublic:
+        """Find, link or create the account for a Google identity, and mark its address verified (Google did)."""
+        user = await self._resolve_google(identity)
+        if not user.email_verified:
+            await self._users.mark_email_verified(user.id)
+            await self._commit()
+            user = user.model_copy(update={"email_verified": True})
+        return user
+
+    async def _resolve_google(self, identity: GoogleIdentity) -> UserPublic:
         """Find, link or create the account for a Google identity.
 
         In order:
@@ -143,8 +152,9 @@ class AuthService:
         else:
             record = await self._users.link_google_account(by_email.id, identity.sub)
 
+        await self._users.mark_email_verified(record.id)  # Google verified it; same transaction as the create/link
         await self._commit()
-        return UserPublic.model_validate(record, from_attributes=True)
+        return UserPublic.model_validate(record, from_attributes=True).model_copy(update={"email_verified": True})
 
     async def login(self, request: LoginRequest) -> UserPublic:
         """Check an email and password.

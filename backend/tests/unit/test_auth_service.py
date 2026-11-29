@@ -3,6 +3,7 @@
 The repository is faked, so none of this touches a database.
 """
 
+from pydantic import SecretStr
 import uuid
 from datetime import datetime, timezone
 
@@ -24,6 +25,11 @@ class FakeUsers:
     def __init__(self, race: bool = False) -> None:
         self.rows: dict[str, UserRecord] = {}
         self.race = race
+
+    async def mark_email_verified(self, user_id: object) -> None:
+        for key, user in self.rows.items():
+            if user.id == user_id and user.email_verified_at is None:
+                self.rows[key] = user.model_copy(update={"email_verified_at": datetime.now(timezone.utc)})
 
     async def get_by_email(self, email: str) -> UserRecord | None:
         return self.rows.get(email)
@@ -115,7 +121,7 @@ async def test_register_response_has_no_credential_fields() -> None:
     # `has_password` is a harmless boolean (the account panel needs it to know how to ask for proof); a field that
     # could hold a secret would change this set and fail here.
     assert "hash" not in dumped and _request().password.get_secret_value() not in dumped
-    assert set(user.model_dump()) == {"id", "email", "tier", "created_at", "has_password"}
+    assert set(user.model_dump()) == {"id", "email", "tier", "created_at", "has_password", "email_verified"}
     assert user.has_password is True
 
 
@@ -428,3 +434,22 @@ def test_has_password_tells_a_google_only_account_apart_without_exposing_anythin
     assert UserPublic.model_validate(with_pw, from_attributes=True).has_password is True
     assert UserPublic.model_validate(google, from_attributes=True).has_password is False
     assert "argon2" not in UserPublic.model_validate(with_pw, from_attributes=True).model_dump_json()
+
+
+async def test_google_sign_in_counts_as_a_verified_address() -> None:
+    service, users, _ = _google_service()
+
+    user = await service.sign_in_with_google(_identity())
+
+    assert user.email_verified is True
+    assert users.rows["ada@example.com"].email_verified_at is not None
+
+
+async def test_a_password_account_that_later_signs_in_with_google_becomes_verified() -> None:
+    service, users, _ = _google_service()
+    await service.register(RegisterRequest(email="ada@example.com", password=SecretStr("correct horse battery")))
+    assert users.rows["ada@example.com"].email_verified_at is None
+
+    await service.sign_in_with_google(_identity())
+
+    assert users.rows["ada@example.com"].email_verified_at is not None

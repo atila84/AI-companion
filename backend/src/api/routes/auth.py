@@ -13,6 +13,7 @@ from src.api.cookies import (
     set_session_cookies,
 )
 from src.api.deps import (
+    get_email_verification_service,
     get_auth_rate_limiter,
     get_auth_service,
     get_current_user,
@@ -21,6 +22,7 @@ from src.api.deps import (
 )
 from src.config import Settings, get_settings
 from src.models.auth import LoginRequest, RegisterRequest, UserPublic
+from src.services.email_verification_service import EmailVerificationService
 from src.services.auth_service import (
     AuthService,
     EmailAlreadyRegisteredError,
@@ -40,6 +42,7 @@ async def register(
     service: AuthService = Depends(get_auth_service),
     sessions: SessionService = Depends(get_session_service),
     settings: Settings = Depends(get_settings),
+    verification: EmailVerificationService = Depends(get_email_verification_service),
     _: None = Depends(get_auth_rate_limiter),
 ) -> UserPublic:
     """Create an account.
@@ -79,6 +82,7 @@ async def register(
         ) from None
     if body.accepted_terms_version is not None:
         await service.record_terms(user.id, body.accepted_terms_version)
+    await verification.send(user.id)
     set_session_cookies(response, await sessions.issue(user.id), settings.auth_cookie_secure)
     return user
 

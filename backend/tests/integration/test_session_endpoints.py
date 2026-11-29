@@ -88,7 +88,7 @@ async def test_login_rejects_wrong_password_and_unknown_email_identically(client
 async def test_login_response_never_contains_tokens_or_password(client: httpx.AsyncClient) -> None:
     response = await signed_in(client)
 
-    assert set(response.json()) == {"id", "email", "tier", "created_at", "has_password"}
+    assert set(response.json()) == {"id", "email", "tier", "created_at", "has_password", "email_verified"}
     assert client.cookies.get("access_token") not in response.text
 
 

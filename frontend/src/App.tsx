@@ -2,7 +2,9 @@ import { useCallback, useEffect, useState } from "react";
 import { getCurrentUser, logout } from "./api/authClient";
 import { closeSession, createSession, deleteSession, listSessions, renameSession } from "./api/sessionClient";
 import { AuthForm } from "./components/AuthForm";
-import { takeResetToken } from "./api/resetLink";
+import { takeResetToken, takeVerifyToken } from "./api/resetLink";
+import { verifyEmail } from "./api/authClient";
+import { VerifyEmailBanner } from "./components/VerifyEmailBanner";
 import { ResetPasswordForm } from "./components/ResetPasswordForm";
 import { AccountPanel } from "./components/AccountPanel";
 import { BillingPanel } from "./components/BillingPanel";
@@ -32,12 +34,22 @@ export function App(): React.JSX.Element {
   // not linger in history, a screenshot, or a Referer header.
   const [resetToken, setResetToken] = useState<string | null>(() => takeResetToken());
   const [resetDone, setResetDone] = useState(false);
+  const [verifyNotice, setVerifyNotice] = useState<string | null>(null);
   const disclosures = useDisclosures();
   const breakReminder = useBreakReminder();
 
-  // On load, find out whether the browser still holds a valid session.
+  // On load: confirm the address if the page was opened from a verification link, then find out whether the
+  // browser still holds a valid session (after, so the user it returns already shows as verified).
   useEffect(() => {
-    getCurrentUser()
+    const token = takeVerifyToken();
+    const confirmed: Promise<void> = token
+      ? verifyEmail(token).then(
+          () => setVerifyNotice("Thanks, your email address is confirmed."),
+          () => setVerifyNotice("That confirmation link has expired or was already used. Sign in and ask for a new one."),
+        )
+      : Promise.resolve();
+    void confirmed
+      .then(() => getCurrentUser())
       .then((user) => setAuth(user ? { status: "signedIn", user } : { status: "anonymous" }))
       .catch(() => setAuth({ status: "anonymous" }));
   }, []);
@@ -214,6 +226,12 @@ export function App(): React.JSX.Element {
         </>
       )}
 
+      {verifyNotice && (
+        <div className="chat-error" role="status">
+          {verifyNotice}
+        </div>
+      )}
+      {auth.status === "signedIn" && !auth.user.email_verified && <VerifyEmailBanner email={auth.user.email} />}
       {auth.status === "signedIn" && <TermsUpdateBanner onRead={() => setShowLegal(true)} />}
       {!showProtocol && !showLegal && auth.status === "signedIn" && (
         <div className="workspace">

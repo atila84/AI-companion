@@ -29,13 +29,15 @@ from src.repositories.summary_repository import SessionSummaryRepository
 from src.repositories.usage_repository import UsageRepository
 from tests.conftest import TEST_ENCRYPTION_KEY
 
+from tests.integration.conftest import confirm_email
+
 PASSWORD = "correct horse battery"
 CIPHER = FernetCipher([TEST_ENCRYPTION_KEY])
 
 #: Every table with a foreign key to `users`, and what must happen to its rows when the user goes. A new table
 #: that references users **fails the guard below until it is classified here**, so deletion cannot silently
 #: leave personal data behind.
-CASCADES = {"auth_sessions", "personas", "companions", "age_verifications", "password_resets"}  # (messages, memory_facts, session_summaries via companions)
+CASCADES = {"auth_sessions", "personas", "companions", "age_verifications", "password_resets", "email_verifications"}  # (messages, memory_facts, session_summaries via companions)
 RETAINED = {"usage_events", "crisis_events", "subscriptions", "invoices"}  # financial and safety records, person unlinked
 
 
@@ -64,6 +66,7 @@ async def app(db_session: AsyncSession):
 async def signed_in(app, email: str) -> httpx.AsyncClient:
     client = httpx.AsyncClient(transport=ASGITransport(app=app), base_url="http://test")
     await client.post("/api/auth/register", json={"email": email, "password": PASSWORD})
+    await confirm_email(app, email)
     return client
 
 

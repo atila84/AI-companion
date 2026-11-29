@@ -13,8 +13,8 @@ vi.mock("../api/authClient", async (importOriginal) => ({
 import * as auth from "../api/authClient";
 import * as client from "../api/accountClient";
 
-const USER: User = { id: "u1", email: "ada@example.com", tier: "free", created_at: "2026-01-01T00:00:00Z", has_password: true };
-const GOOGLE: User = { ...USER, has_password: false };
+const USER: User = { id: "u1", email: "ada@example.com", tier: "free", created_at: "2026-01-01T00:00:00Z", has_password: true, email_verified: true };
+const GOOGLE: User = { ...USER, has_password: false, email_verified: true };
 
 beforeEach(() => {
   vi.stubGlobal("URL", { createObjectURL: vi.fn(() => "blob:x"), revokeObjectURL: vi.fn() });

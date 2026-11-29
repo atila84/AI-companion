@@ -80,6 +80,15 @@ class UserRepository(SQLAlchemyRepository[UserRow, UserRecord]):
                 raise DuplicateEmailError(email) from exc
             raise
 
+    async def mark_email_verified(self, user_id: UUID) -> None:
+        """Record that the user owns their address. Idempotent: the first time wins."""
+        row = await self._session.get(UserRow, user_id)
+        if row is None:
+            raise LookupError(f"No user with id {user_id}")
+        if row.email_verified_at is None:
+            row.email_verified_at = func.clock_timestamp()
+            await self._session.flush()
+
     async def record_terms(self, user_id: UUID, version: str) -> None:
         """Record that the user accepted `version` of the Terms and Privacy Policy, now."""
         row = await self._session.get(UserRow, user_id)

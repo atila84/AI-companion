@@ -74,6 +74,8 @@ export interface User {
   created_at: string;
   /** `false` for a Google-only account, which confirms sensitive actions by retyping its email. */
   has_password: boolean;
+  /** Whether the person has proved they own the address (needed to subscribe). */
+  email_verified: boolean;
 }
 
 /** A named chat thread. Mirrors backend `ChatSessionPublic`. */

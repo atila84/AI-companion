@@ -399,6 +399,16 @@ addresses and sends the email in the background (no timing leak); Google-only ac
 max 3 emails/hour/account. A reset or change **ends every other session** and emails a notice; the web app removes
 `?reset_token=` from the address bar at once (`takeResetToken`).
 
+### Email verification (S6.6.1)
+
+`services/email_verification_service.py`, `routes/email_verification.py`, `email_verifications` (token **hash**, single-use
+atomic consume, expiring, newer replaces older, throttled per hour, sent in the background), `users.email_verified_at`.
+Sign-up emails a link (`?verify_token=`, removed from the address bar on load); **Google sign-in counts as verified**
+(Google did it, same transaction). `UserPublic.email_verified` is pinned in the public-field guards. **Subscribing
+(`/api/billing/checkout`) needs a verified address** (`403 email_not_verified`); signing in, chatting and password reset do
+not. Tests that subscribe use `confirm_email(app, email)` from `tests/integration/conftest.py`. A new table that references
+`users` must be classified in `test_account_deletion.py` (this one is `CASCADES`).
+
 ### Production safety (S6.4.1)
 
 `APP_ENV=production` makes `Settings` **refuse to start** with an unsafe setting (`_production_is_safe`), listing every
