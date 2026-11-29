@@ -208,7 +208,7 @@ Postgres. All chat content encrypted at rest (`../SPEC.md` §7).
 |---|---|---|
 | `users` | email, password_hash, google_sub, tier, created_at | |
 | `age_verifications` | user_id, vendor, vendor_ref, method, result, verified_at | Never store raw ID documents |
-| `companions` | user_id, name, persona_id, mode | One per user in v1; schema allows many |
+| `companions` | user_id, name, persona_id, mode | Several per user since S7.2; each owns its chats, mode and memory |
 | `personas` | user_id (null = starter), name, backstory, personality, tone, system_text | |
 | `chat_sessions` | companion_id, title, last_message_at | Multiple named sessions. Named `chat_sessions` so it is never confused with `auth_sessions` (login state) |
 | `messages` | session_id, role, content, media_url, media_type, token_count | Content encrypted |

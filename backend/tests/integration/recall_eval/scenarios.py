@@ -137,6 +137,18 @@ SCENARIOS: list[Scenario] = [
         probe=Probe(must_contain=["city: Berlin"], must_not_contain=["falconry", "hobby"]),
     ),
     Scenario(
+        name="nothing_leaks_between_companions",
+        description="What the user told one companion (facts and whole chats) never appears with another (S7.2).",
+        sibling=[session(
+            turn("My sister is Anna and she lives in Oslo.", FactSpec(key="sister_name", value="Anna")),
+            turn("We are planning a trip to the fjords together."),
+            turn("I want to see the viking museum on the way."),
+            turn("And of course eat plenty of brown cheese there."),
+        )],
+        sessions=[session(turn("I live in Berlin near the river.", FactSpec(key="city", value="Berlin")))],
+        probe=Probe(must_contain=["city: Berlin"], must_not_contain=["Anna", "fjords", "viking", "cheese"]),
+    ),
+    Scenario(
         name="nothing_leaks_between_users",
         description="Another user's facts and chats never appear in this user's prompt.",
         bystander=[session(

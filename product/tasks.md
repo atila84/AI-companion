@@ -364,6 +364,6 @@ Not a phase — conditions of done, per `../CLAUDE.md` and the global standards.
 ## Deferred
 
 Voice · group chats · avatars/animation · native mobile · multi-language · non-US markets ·
-multiple simultaneous companions · digital pet mode.
+digital pet mode.
 
 Rationale in `product.md` §3 and `../SPEC.md` §10.

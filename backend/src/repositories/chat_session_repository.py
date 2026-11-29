@@ -20,12 +20,17 @@ class ChatSessionRepository(SQLAlchemyRepository[ChatSessionRow, ChatSessionReco
     model = ChatSessionRow
     schema = ChatSessionRecord
 
-    async def list_for_user(self, user_id: UUID, *, limit: int = 100, offset: int = 0) -> list[ChatSessionRecord]:
-        """Return a user's sessions, most recently active first."""
+    async def list_for_user(
+        self, user_id: UUID, *, companion_id: UUID | None = None, limit: int = 100, offset: int = 0
+    ) -> list[ChatSessionRecord]:
+        """Return a user's sessions (optionally with one companion), most recently active first."""
+        mine = [CompanionRow.user_id == user_id]
+        if companion_id is not None:
+            mine.append(CompanionRow.id == companion_id)
         result = await self._session.execute(
             select(ChatSessionRow)
             .join(CompanionRow, CompanionRow.id == ChatSessionRow.companion_id)
-            .where(CompanionRow.user_id == user_id)
+            .where(*mine)
             .order_by(ChatSessionRow.last_message_at.desc(), ChatSessionRow.created_at.desc())
             .limit(limit)
             .offset(offset)

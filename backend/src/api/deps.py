@@ -10,11 +10,14 @@ from collections.abc import Awaitable, Callable
 from datetime import timedelta
 from functools import lru_cache
 
+from uuid import UUID
+
 from fastapi import Depends, HTTPException, Request, status
 
 from src.api.rate_limit import RateLimiter
 from src.config import Settings, get_settings
 from src.api.cookies import ACCESS_COOKIE
+from src.models.chat import ChatRequest
 from src.models.auth import UserPublic
 from src.personas.base import PersonaConfig
 from src.repositories.chat_session_repository import ChatSessionRepository
@@ -67,7 +70,7 @@ from src.services.age_verification.providers import build_age_provider
 from src.services.age_verification.service import AgeVerificationService
 from src.services.safety.crisis_log import CrisisEventLog, DbCrisisEventLog
 from src.services.auth_service import AuthService
-from src.services.chat_session_service import ChatSessionService
+from src.services.chat_session_service import ChatSessionNotFoundError, ChatSessionService
 from src.services.companion_service import CompanionService
 from src.services.conversation_service import ConversationService
 from src.services.memory_extraction import MemoryExtractor
@@ -304,28 +307,87 @@ async def get_optional_user(
         return None
 
 
-async def get_chat_persona(
-    user: UserPublic | None = Depends(get_optional_user),
-    companions: CompanionService = Depends(get_companion_service),
-    age: AgeVerificationService = Depends(get_age_verification_service),
-) -> PersonaConfig:
-    """Return the persona this chat turn should use.
+class ChatPersonaResolver:
+    """Decides which persona and mode a chat turn runs under (S7.2).
 
-    A signed-in user gets their companion's persona and mode. Anonymous
-    requests get the default persona, so chat keeps working before the
-    frontend has a login flow.
-
-    A companion left in `intimate` mode by a user who is **not** a verified adult (verification
-    revoked, a provider change, data from before verification existed) is played in
-    `companionship` instead: the stored mode is untouched, but the 18+ tier is never reachable
-    without a verified record.
+    **A saved chat is played by the companion it belongs to**, the same one its memory comes from. Resolving
+    it from anywhere else (the user's first companion, say) would let an intimate chat and a companionship
+    chat swap modes, and the 18+ gate would then check the wrong one.
     """
-    if user is None:
-        return PersonaConfig()
-    persona = await companions.chat_persona(user.id)
-    if persona.mode == "intimate" and not await age.is_verified(user.id):
-        return persona.model_copy(update={"mode": "companionship"})
-    return persona
+
+    def __init__(
+        self, companions: CompanionService, sessions: ChatSessionRepository, age: AgeVerificationService
+    ) -> None:
+        """Initialize the resolver.
+
+        Args:
+            companions: Turns a companion into a persona.
+            sessions: Finds a chat's companion, owner-scoped.
+            age: Answers whether the user is a verified adult.
+        """
+        self._companions = companions
+        self._sessions = sessions
+        self._age = age
+
+    async def resolve(self, user: UserPublic | None, session_id: UUID | None) -> PersonaConfig:
+        """Return the persona for this turn.
+
+        Anonymous requests get the default persona. A companion left in `intimate` mode by a user who is
+        **not** a verified adult (verification revoked, a provider change) is played in `companionship`
+        instead: the stored mode is untouched, but the 18+ tier is never reachable without a verified record.
+
+        Args:
+            user: The signed-in user, if any.
+            session_id: The saved chat, or `None` for a stateless one (played by the oldest companion).
+
+        Raises:
+            ChatSessionNotFoundError: The chat does not exist or is not the user's.
+        """
+        if user is None:
+            return PersonaConfig()
+        companion_id: UUID | None = None
+        if session_id is not None:
+            session = await self._sessions.get_for_user(session_id, user.id)
+            if session is None:
+                raise ChatSessionNotFoundError(str(session_id))
+            companion_id = session.companion_id
+        persona = await self._companions.chat_persona(user.id, companion_id)
+        if persona.mode == "intimate" and not await self._age.is_verified(user.id):
+            return persona.model_copy(update={"mode": "companionship"})
+        return persona
+
+
+def get_chat_persona_resolver(
+    companions: CompanionService = Depends(get_companion_service),
+    sessions: ChatSessionRepository = Depends(get_chat_session_repository),
+    age: AgeVerificationService = Depends(get_age_verification_service),
+) -> ChatPersonaResolver:
+    """Return a `ChatPersonaResolver` wired to this request's session."""
+    return ChatPersonaResolver(companions, sessions, age)
+
+
+async def get_chat_persona(
+    request: ChatRequest,
+    user: UserPublic | None = Depends(get_optional_user),
+    resolver: ChatPersonaResolver = Depends(get_chat_persona_resolver),
+) -> PersonaConfig:
+    """Return the persona for a chat request, from the chat named in its body. 404 if it is not the user's."""
+    try:
+        return await resolver.resolve(user, request.session_id)
+    except ChatSessionNotFoundError:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Session not found") from None
+
+
+async def get_session_persona(
+    session_id: UUID,
+    user: UserPublic | None = Depends(get_optional_user),
+    resolver: ChatPersonaResolver = Depends(get_chat_persona_resolver),
+) -> PersonaConfig:
+    """Return the persona for a route with a `{session_id}` path. 404 if it is not the user's."""
+    try:
+        return await resolver.resolve(user, session_id)
+    except ChatSessionNotFoundError:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Session not found") from None
 
 
 def get_chat_session_service(

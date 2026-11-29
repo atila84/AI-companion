@@ -12,8 +12,8 @@ from src.services.memory_extraction import companion_lock
 class CompanionLookup(Protocol):
     """Resolves the user's companion (`CompanionService` fits)."""
 
-    async def primary_companion(self, user_id: UUID) -> CompanionRecord:
-        """Return the user's main companion."""
+    async def resolve(self, user_id: UUID, companion_id: UUID | None) -> CompanionRecord:
+        """Return the named companion if it is the user's; `None` means their oldest."""
         ...
 
 
@@ -74,7 +74,7 @@ class MemoryFactNotFoundError(Exception):
 
 
 class MemoryService:
-    """Lists a user's companion's memory. Every call is scoped to the signed-in user's own companion."""
+    """Lists a user's companion's memory. Every call resolves a companion the signed-in user owns."""
 
     def __init__(
         self,
@@ -105,27 +105,31 @@ class MemoryService:
             updated_at=fact.updated_at,
         )
 
-    async def list_facts(self, user_id: UUID) -> list[MemoryFactPublic]:
+    async def list_facts(self, user_id: UUID, companion_id: UUID | None = None) -> list[MemoryFactPublic]:
         """Return everything the companion remembers, pinned first and then most recently changed.
 
         Args:
             user_id: The signed-in user.
+            companion_id: Whose memory; `None` means the oldest companion.
+
+        Raises:
+            CompanionNotFoundError: The companion is not the user's.
         """
-        companion = await self._companions.primary_companion(user_id)
+        companion = await self._companions.resolve(user_id, companion_id)
         facts = await self._facts.list_current(companion.id)
         sources = await self._facts.source_sessions([f.source_message_id for f in facts if f.source_message_id])
         ranked = sorted(facts, key=lambda f: (not f.pinned, -f.updated_at.timestamp()))
         return [self._public(f, sources) for f in ranked]
 
-    async def _owned(self, user_id: UUID, fact_id: UUID) -> tuple[CompanionRecord, MemoryFactRecord]:
-        companion = await self._companions.primary_companion(user_id)
+    async def _fact(self, companion: CompanionRecord, fact_id: UUID) -> MemoryFactRecord:
         fact = await self._facts.get_current(companion.id, fact_id)
         if fact is None:
             raise MemoryFactNotFoundError(str(fact_id))
-        return companion, fact
+        return fact
 
     async def update(
-        self, user_id: UUID, fact_id: UUID, *, value: str | None = None, pinned: bool | None = None
+        self, user_id: UUID, fact_id: UUID, *, value: str | None = None, pinned: bool | None = None,
+        companion_id: UUID | None = None,
     ) -> MemoryFactPublic:
         """Correct a fact's value and/or pin it.
 
@@ -136,9 +140,9 @@ class MemoryService:
         Raises:
             MemoryFactNotFoundError: Not found, superseded, or not the user's.
         """
-        companion = await self._companions.primary_companion(user_id)
+        companion = await self._companions.resolve(user_id, companion_id)
         async with companion_lock(companion.id):
-            _, updated = await self._owned(user_id, fact_id)
+            updated = await self._fact(companion, fact_id)
             if value is not None:
                 updated = await self._facts.set_value(fact_id, value)
             if pinned is not None:
@@ -147,15 +151,15 @@ class MemoryService:
         return self._public(updated, await self._facts.source_sessions(
             [updated.source_message_id] if updated.source_message_id else []))
 
-    async def forget(self, user_id: UUID, fact_id: UUID) -> None:
+    async def forget(self, user_id: UUID, fact_id: UUID, companion_id: UUID | None = None) -> None:
         """Delete a fact and every earlier version of it, for good.
 
         Raises:
             MemoryFactNotFoundError: Not found, superseded, or not the user's.
         """
-        companion = await self._companions.primary_companion(user_id)
+        companion = await self._companions.resolve(user_id, companion_id)
         async with companion_lock(companion.id):
-            _, fact = await self._owned(user_id, fact_id)
+            fact = await self._fact(companion, fact_id)
             # The summaries of the chats this fact (and the values it replaced) came from may restate
             # it, so forgetting the fact without them would leave it recallable through episodic memory.
             versions = [fact, *await self._facts.history_of(fact_id)]
@@ -164,31 +168,33 @@ class MemoryService:
             await self._facts.delete_with_history(fact_id)
             await self._commit()
 
-    async def reset(self, user_id: UUID) -> MemoryResetResult:
+    async def reset(self, user_id: UUID, companion_id: UUID | None = None) -> MemoryResetResult:
         """Wipe everything the user's companion remembers: facts, their history and session summaries.
 
         The conversations themselves are kept. Runs under the companion's lock,
         and stamps a reset time so a background extraction or summary that was
         already running cannot write old knowledge back afterwards.
         """
-        companion = await self._companions.primary_companion(user_id)
+        companion = await self._companions.resolve(user_id, companion_id)
         async with companion_lock(companion.id):
             result = await self._facts.reset_all(companion.id)
             await self._commit()
         return result
 
-    async def get_settings(self, user_id: UUID) -> MemorySettings:
+    async def get_settings(self, user_id: UUID, companion_id: UUID | None = None) -> MemorySettings:
         """Return whether the user's companion currently learns and uses memory."""
-        companion = await self._companions.primary_companion(user_id)
+        companion = await self._companions.resolve(user_id, companion_id)
         return MemorySettings(enabled=await self._facts.is_enabled(companion.id))
 
-    async def set_settings(self, user_id: UUID, settings: MemorySettings) -> MemorySettings:
+    async def set_settings(
+        self, user_id: UUID, settings: MemorySettings, companion_id: UUID | None = None
+    ) -> MemorySettings:
         """Pause or resume memory. Pausing keeps everything stored; it only stops learning and use.
 
         Under the companion's lock, so an extraction applying at this moment either
         finishes first or sees the pause.
         """
-        companion = await self._companions.primary_companion(user_id)
+        companion = await self._companions.resolve(user_id, companion_id)
         async with companion_lock(companion.id):
             await self._facts.set_enabled(companion.id, settings.enabled)
             await self._commit()

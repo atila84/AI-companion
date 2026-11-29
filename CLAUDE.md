@@ -153,6 +153,15 @@ Three starters are seeded by migration; `services/companion_service.py` creates 
 companion on first use, and `api/deps.py::get_chat_persona` hands the signed-in user's persona to
 `ChatService` (anonymous requests get `PersonaConfig()`, so chat works before there is a login UI).
 
+**Several companions (S7.2).** A user may have up to `MAX_COMPANIONS`. **A saved chat's persona and mode come from the
+companion that owns the chat** (`api/deps.py::ChatPersonaResolver`, resolved from `session_id`, owner-scoped, before the tier,
+age and fair-use checks), the same companion its memory comes from; resolving it any other way lets chats swap modes and the
+18+ gate check the wrong one. `companion_id` on sessions and `/api/memory/*` is optional and means the oldest companion when
+omitted; `CompanionService.resolve` is the only way from a client id to a companion (404 for missing and not-yours alike).
+`POST /api/companions` never enters `intimate` unless `mode` says so explicitly. Deleting takes its chats and memory.
+Pinned by `tests/integration/test_several_companions.py` and the `nothing_leaks_between_companions` recall scenario.
+A new user still gets an automatic default companion until the gallery exists (S7.5).
+
 Properties that must survive any persona-authoring feature (`SPEC.md` §3):
 - `compose_system_prompt` always puts `BASE_SYSTEM_INSTRUCTIONS` / `INTIMATE_MODE_SYSTEM_INSTRUCTIONS`
   **first**; persona text is only ever appended after it.

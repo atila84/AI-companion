@@ -11,6 +11,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from pydantic import ValidationError
 
+from src.services.companion_service import CompanionNotFoundError
 from src.api.hardening import BodyLimitMiddleware, SecurityHeadersMiddleware
 from src.api.routes.auth import router as auth_router
 from src.api.routes.chat import router as chat_router
@@ -68,6 +69,11 @@ async def redacted_validation_handler(request: Request, exc: RequestValidationEr
     return JSONResponse(status_code=422, content={"detail": jsonable_encoder(errors)})
 
 
+async def companion_not_found_handler(request: Request, exc: Exception) -> JSONResponse:
+    """Answer 404 for a companion that does not exist or is not the user's (one answer, so ids cannot be probed)."""
+    return JSONResponse(status_code=404, content={"detail": "Companion not found"})
+
+
 def create_app() -> FastAPI:
     """Build and configure the FastAPI application.
 
@@ -97,6 +103,7 @@ def create_app() -> FastAPI:
 
     app = FastAPI(title="AI Companion API", lifespan=lifespan)
     app.add_exception_handler(RequestValidationError, redacted_validation_handler)
+    app.add_exception_handler(CompanionNotFoundError, companion_not_found_handler)
     app.add_middleware(SecurityHeadersMiddleware, hsts=settings.app_env == "production")
     app.add_middleware(BodyLimitMiddleware)
     app.add_middleware(

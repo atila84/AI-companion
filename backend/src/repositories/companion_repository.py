@@ -62,7 +62,7 @@ class CompanionRepository(SQLAlchemyRepository[CompanionRow, CompanionRecord]):
     async def list_for_user(self, user_id: UUID) -> list[CompanionRecord]:
         """Return a user's companions, oldest first."""
         result = await self._session.execute(
-            select(CompanionRow).where(CompanionRow.user_id == user_id).order_by(CompanionRow.created_at)
+            select(CompanionRow).where(CompanionRow.user_id == user_id).order_by(CompanionRow.created_at, CompanionRow.id)
         )
         return [self._to_schema(row) for row in result.scalars().all()]
 

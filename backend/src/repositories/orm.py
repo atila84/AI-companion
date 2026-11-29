@@ -85,7 +85,7 @@ class PersonaRow(Base):
 
 
 class CompanionRow(Base):
-    """The `companions` table. One per user in v1, but the schema allows many (product.md §6)."""
+    """The `companions` table. A user may have several (S7.2)."""
 
     __tablename__ = "companions"
 
@@ -106,7 +106,7 @@ class CompanionRow(Base):
     memory_enabled: Mapped[bool] = mapped_column(nullable=False, server_default="true")
     memory_reset_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     created_at: Mapped[datetime] = mapped_column(
-        DateTime(timezone=True), nullable=False, server_default=func.now()
+        DateTime(timezone=True), nullable=False, server_default=func.clock_timestamp()
     )
 
     __table_args__ = (CheckConstraint("mode IN ('companionship','roleplay','intimate')", name="mode_valid"),)

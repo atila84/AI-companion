@@ -20,6 +20,7 @@ from typing import Any, Literal
 from pydantic import BaseModel, Field
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from src.models.companion import CreateCompanionRequest
 from src.models.chat import ChatMessage, ChatRequest, ChatRole, StreamChunk, StreamChunkType
 from src.models.memory import MemorySettings
 from src.personas.base import PersonaConfig, compose_system_prompt
@@ -95,6 +96,8 @@ class Scenario(BaseModel):
     probe: Probe
     #: Another user's conversations, run first, to prove nothing leaks across users.
     bystander: list[SessionScript] = []
+    #: The same user's conversations with a second companion, run first, to prove companions do not share memory.
+    sibling: list[SessionScript] = []
     facts_budget: int = 400
     episodic_budget: int = 600
 
@@ -250,12 +253,21 @@ class _World:
             else:
                 await self.memory.update(self.user_id, fact.id, pinned=True)
 
+    async def with_sibling(self, scripts: list[SessionScript]) -> None:
+        """Run these conversations with a second companion of the same user, then come back to the first."""
+        first = self.companion
+        made = await self.companions.create(self.user_id, CreateCompanionRequest(persona_id=first.persona_id, name="Sibling"))
+        self.companion = await self.companions.resolve(self.user_id, made.id)
+        for script in scripts:
+            await self.session(script)
+        self.companion = first
+
     async def session(self, script: SessionScript) -> None:
         for action in script.before:
             await self.act(action)
         record = await self.sessions.add(companion_id=self.companion.id, title="eval")
         await self.db.commit()
-        persona = await self.companions.chat_persona(self.user_id)
+        persona = await self.companions.chat_persona(self.user_id, self.companion.id)
         for turn in script.turns:
             await self.say(record.id, turn.says, persona)
         if script.close:
@@ -272,7 +284,7 @@ class _World:
         """Start a fresh session and return the system prompt the model would receive, plus its memory part's size."""
         record = await self.sessions.add(companion_id=self.companion.id, title="probe")
         await self.db.commit()
-        persona = await self.companions.chat_persona(self.user_id)
+        persona = await self.companions.chat_persona(self.user_id, self.companion.id)
         await self.say(record.id, ask, persona)
         seen = self.chat.persona
         assert seen is not None
@@ -294,7 +306,7 @@ async def run_scenario(
     Returns:
         Which checks held, with a human-readable line per failure.
     """
-    everyone = [t for s in (*scenario.sessions, *scenario.bystander) for t in s.turns]
+    everyone = [t for s in (*scenario.sessions, *scenario.bystander, *scenario.sibling) for t in s.turns]
     tag = uuid.uuid4().hex[:8]
     if scenario.bystander:
         other = _World(db, f"bystander-{tag}@example.com", everyone, scenario.facts_budget, scenario.episodic_budget, real)
@@ -303,6 +315,8 @@ async def run_scenario(
             await other.session(script)
     world = _World(db, f"eval-{tag}@example.com", everyone, scenario.facts_budget, scenario.episodic_budget, real)
     await world.setup()
+    if scenario.sibling:
+        await world.with_sibling(scenario.sibling)
     for script in scenario.sessions:
         await world.session(script)
     prompt, memory_tokens = await world.probe(scenario.probe.ask)

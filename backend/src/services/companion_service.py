@@ -3,14 +3,25 @@
 from collections.abc import Awaitable, Callable
 from uuid import UUID
 
-from src.models.companion import CompanionPublic, CompanionRecord, PersonaPublic, PersonaRecord, UpdateCompanionRequest
+from src.models.companion import (
+    CompanionPublic,
+    CompanionRecord,
+    CreateCompanionRequest,
+    PersonaPublic,
+    PersonaRecord,
+    UpdateCompanionRequest,
+)
 from src.personas.base import PersonaConfig, persona_config_for
 from src.repositories.companion_repository import CompanionRepository, PersonaRepository
 from src.services.age_verification.base import AgeVerificationRequiredError
+from src.services.memory_extraction import companion_lock
 
 #: The starter every new user begins with. It is empty on purpose, so it
 #: behaves exactly like the hardcoded persona it replaced.
 DEFAULT_STARTER_SLUG = "companion"
+
+#: How many companions one user may have at once.
+MAX_COMPANIONS = 20
 
 
 async def _deny(user_id: UUID) -> bool:
@@ -23,6 +34,10 @@ class CompanionNotFoundError(Exception):
 
     One error for both, so a caller cannot probe for other users' ids.
     """
+
+
+class CompanionLimitError(Exception):
+    """Raised when a user already has `MAX_COMPANIONS` companions."""
 
 
 class PersonaNotFoundError(Exception):
@@ -60,8 +75,7 @@ class CompanionService:
     async def _ensure_default(self, user_id: UUID) -> list[CompanionRecord]:
         """Return the user's companions, creating the default one on first use.
 
-        v1 is one companion per user (product.md §6), so a user with none gets
-        one built from the default starter. The schema allows more.
+        A user with none gets one built from the default starter.
         """
         existing = await self._companions.list_for_user(user_id)
         if existing:
@@ -76,11 +90,73 @@ class CompanionService:
         return [created]
 
     async def primary_companion(self, user_id: UUID) -> CompanionRecord:
-        """Return the user's main companion, creating the default one on first use.
-
-        v1 is one companion per user, so "primary" is simply the oldest.
-        """
+        """Return the user's oldest companion, creating the default one on first use."""
         return (await self._ensure_default(user_id))[0]
+
+    async def resolve(self, user_id: UUID, companion_id: UUID | None) -> CompanionRecord:
+        """Return the companion a request is about, only if it belongs to the user.
+
+        Args:
+            user_id: The signed-in user.
+            companion_id: The companion named by the client; `None` means the oldest one.
+
+        Raises:
+            CompanionNotFoundError: Not found, or not the user's.
+        """
+        if companion_id is None:
+            return await self.primary_companion(user_id)
+        companion = await self._companions.get(companion_id)
+        if companion is None or companion.user_id != user_id:
+            raise CompanionNotFoundError(str(companion_id))
+        return companion
+
+    async def _visible_persona(self, user_id: UUID, persona_id: UUID) -> PersonaRecord:
+        persona = await self._personas.get(persona_id)
+        if persona is None or persona.user_id not in (None, user_id):
+            raise PersonaNotFoundError(str(persona_id))
+        return persona
+
+    async def create(self, user_id: UUID, request: CreateCompanionRequest) -> CompanionPublic:
+        """Start a companion with its own chats, mode and memory.
+
+        Args:
+            user_id: The signed-in user.
+            request: The persona to play, and optionally a name and mode.
+
+        Returns:
+            The new companion.
+
+        Raises:
+            PersonaNotFoundError: The persona does not exist or is someone else's custom persona.
+            AgeVerificationRequiredError: Asking for `intimate` mode without a verified age check.
+            CompanionLimitError: The user already has `MAX_COMPANIONS`.
+        """
+        persona = await self._visible_persona(user_id, request.persona_id)
+        if request.mode == "intimate" and not await self._intimate_gate(user_id):
+            raise AgeVerificationRequiredError(str(user_id))
+        if len(await self._companions.list_for_user(user_id)) >= MAX_COMPANIONS:
+            raise CompanionLimitError(str(MAX_COMPANIONS))
+        # A persona's default never enters the 18+ tier by itself: that needs an explicit mode, as in `update`.
+        default = persona.default_mode if persona.default_mode != "intimate" else "companionship"
+        companion = await self._companions.add(
+            user_id=user_id, persona_id=persona.id, name=request.name or persona.name, mode=request.mode or default
+        )
+        await self._commit()
+        return await self._public(companion)
+
+    async def delete(self, user_id: UUID, companion_id: UUID) -> None:
+        """Delete a companion with its chats and memory, for good.
+
+        Runs under the companion's lock, so a background memory write either finishes first (and is
+        deleted too) or finds the companion gone.
+
+        Raises:
+            CompanionNotFoundError: Not found, or not the user's.
+        """
+        companion = await self.resolve(user_id, companion_id)
+        async with companion_lock(companion.id):
+            await self._companions.delete(companion.id)
+            await self._commit()
 
     async def _public(self, companion: CompanionRecord) -> CompanionPublic:
         persona = await self._personas.get(companion.persona_id)
@@ -114,18 +190,14 @@ class CompanionService:
             PersonaNotFoundError: The new persona does not exist or is someone else's custom persona.
             AgeVerificationRequiredError: Entering `intimate` mode without a verified age check.
         """
-        companion = await self._companions.get(companion_id)
-        if companion is None or companion.user_id != user_id:
-            raise CompanionNotFoundError(str(companion_id))
+        companion = await self.resolve(user_id, companion_id)
 
         if request.mode == "intimate" and companion.mode != "intimate" and not await self._intimate_gate(user_id):
             raise AgeVerificationRequiredError(str(companion_id))
 
         changes = request.model_dump(exclude_none=True)
         if request.persona_id is not None:
-            persona = await self._personas.get(request.persona_id)
-            if persona is None or persona.user_id not in (None, user_id):
-                raise PersonaNotFoundError(str(request.persona_id))
+            persona = await self._visible_persona(user_id, request.persona_id)
             if request.persona_id != companion.persona_id:
                 changes |= await self._follow_persona(companion, persona, request)
 
@@ -153,13 +225,18 @@ class CompanionService:
             follow["mode"] = persona.default_mode
         return follow
 
-    async def chat_persona(self, user_id: UUID) -> PersonaConfig:
-        """Return the persona config chat should use for this user.
+    async def chat_persona(self, user_id: UUID, companion_id: UUID | None = None) -> PersonaConfig:
+        """Return the persona config chat should use.
 
         Args:
             user_id: The signed-in user.
+            companion_id: The companion the chat belongs to. **Always pass it for a saved chat**: mode and
+                persona must come from the same companion as the memory. `None` means the oldest one.
+
+        Raises:
+            CompanionNotFoundError: Not found, or not the user's.
         """
-        companion = await self.primary_companion(user_id)
+        companion = await self.resolve(user_id, companion_id)
         persona: PersonaRecord | None = await self._personas.get(companion.persona_id)
         if persona is None:  # pragma: no cover - the foreign key is RESTRICT
             raise RuntimeError(f"Companion {companion.id} references missing persona")

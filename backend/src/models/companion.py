@@ -84,6 +84,27 @@ class UpdateCompanionRequest(BaseModel):
     mode: Mode | None = Field(default=None, description="Switch conversation mode.")
 
 
+class CreateCompanionRequest(BaseModel):
+    """Body of `POST /api/companions`: start a relationship with a persona."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    persona_id: UUID = Field(description="A starter, or one of the user's own personas.")
+    name: str | None = Field(default=None, max_length=NAME_MAX, description="Defaults to the persona's name.")
+    mode: Mode | None = Field(
+        default=None,
+        description="Defaults to the persona's mode, except that `intimate` is only ever entered when sent explicitly.",
+    )
+
+    @model_validator(mode="after")
+    def _tidy(self) -> "CreateCompanionRequest":
+        if self.name is not None:
+            self.name = " ".join(self.name.split())
+            if not self.name:
+                raise ValueError("name must not be blank")
+        return self
+
+
 class CreatePersonaRequest(BaseModel):
     """Body of `POST /api/personas`: a user-authored character.
 

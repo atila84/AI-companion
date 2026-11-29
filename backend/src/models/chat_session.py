@@ -50,6 +50,7 @@ class CreateChatSessionRequest(BaseModel):
     """Body of `POST /api/sessions`."""
 
     title: str = Field(default=DEFAULT_TITLE, max_length=TITLE_MAX, description="Optional name for the thread.")
+    companion_id: UUID | None = Field(default=None, description="Who to talk to; omitted means the oldest companion.")
 
     _clean = field_validator("title")(_clean_title)
 

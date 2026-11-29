@@ -5,7 +5,7 @@ Companion source-of-truth spec. Resolves the TBDs left open in `VISION.md`. This
 ## 1. Overview
 
 - Multi-mode AI companion: **companionship/emotional support**, **roleplay & interactive fiction**, and **romantic/sexual/intimate**.
-- One companion per user in v1 — a persona (starter or custom), a mode, and the memory/relationship state attached to it.
+- Several companions per user (changed 2026-11-30, S7.2; up to 20) — each is a persona (starter or custom), a mode, and its own chats and memory. Companions never share memory.
 - Text chat, plus in-conversation **image and video generation** (added 2026-11-16 — see
   `VISION.md` §1, where this is the primary differentiator). Web app, responsive, no native
   mobile in v1 — and note that app stores are not an available channel at all for the
@@ -137,7 +137,6 @@ Each item below is deferred, not designed against — the architecture should no
 |---|---|
 | Digital pet mode | Present in the original vision but cut from v1 scope. If added later, treat as a genuinely separate feature (own data model, stat-decay background job) rather than a persona skin on an existing mode. |
 | Voice, avatar | Voice and animated avatars remain deferred; the provider interface doesn't preclude a TTS layer later. **Video generation is no longer deferred — it shipped 2026-11-16** (§2). |
-| Multiple simultaneous companions per user | Data model shouldn't hard-code a single-companion assumption at the schema level even though the UI only supports one in v1. |
 | Payments/subscriptions | No billing in v1; usage tracking (§9) lays groundwork for tiering later if needed. |
 | Native mobile apps | Web-only, responsive. API-first backend means a native client can consume the same API later. |
 | Multi-language support | English-only; UI strings should still be externalized (not hardcoded inline) so i18n isn't a full rewrite later. |

@@ -35,22 +35,28 @@ class ChatSessionService:
         self._companions = companions
         self._commit = commit
 
-    async def list(self, user_id: UUID, *, limit: int = 100, offset: int = 0) -> list[ChatSessionPublic]:
+    async def list(
+        self, user_id: UUID, *, companion_id: UUID | None = None, limit: int = 100, offset: int = 0
+    ) -> list[ChatSessionPublic]:
         """Return the user's sessions, most recently active first."""
-        rows = await self._sessions.list_for_user(user_id, limit=limit, offset=offset)
+        rows = await self._sessions.list_for_user(user_id, companion_id=companion_id, limit=limit, offset=offset)
         return [ChatSessionPublic.model_validate(r, from_attributes=True) for r in rows]
 
-    async def create(self, user_id: UUID, title: str) -> ChatSessionPublic:
+    async def create(self, user_id: UUID, title: str, companion_id: UUID | None = None) -> ChatSessionPublic:
         """Start a new thread with the user's companion.
 
         Args:
             user_id: The signed-in user.
             title: Already-cleaned title.
+            companion_id: Who the thread is with; `None` means the oldest companion.
 
         Returns:
             The new session.
+
+        Raises:
+            CompanionNotFoundError: Not found, or not the user's.
         """
-        companion = await self._companions.primary_companion(user_id)
+        companion = await self._companions.resolve(user_id, companion_id)
         record = await self._sessions.add(companion_id=companion.id, title=title)
         await self._commit()
         return ChatSessionPublic.model_validate(record, from_attributes=True)
