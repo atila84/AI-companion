@@ -190,7 +190,7 @@ billing, age verification.
 
 | id | Story | Status |
 |---|---|---|
-| S3.1.1 | As a business, I verify age before granting intimate-tier access | `TODO` |
+| S3.1.1 | As a business, I verify age before granting intimate-tier access | `DONE` |
 | S3.1.2 | As a user, I verify once and it is remembered | `TODO` |
 
 - Gate at **tier entry, not signup** (`../VISION.md` §4.3 — at ~5% conversion, verifying all
