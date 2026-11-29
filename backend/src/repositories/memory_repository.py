@@ -191,6 +191,13 @@ class MemoryRepository:
         )
         return {mid: SourceSession(id=sid, title=title) for mid, sid, title in result.all()}
 
+    async def list_all(self, companion_id: UUID) -> list[MemoryFactRecord]:
+        """Every fact of the companion including superseded earlier values, oldest first (for the data export)."""
+        result = await self._session.execute(
+            select(MemoryFactRow).where(MemoryFactRow.companion_id == companion_id).order_by(MemoryFactRow.created_at, MemoryFactRow.id)
+        )
+        return [self._to_record(row) for row in result.scalars().all()]
+
     async def supersede(self, old_id: UUID, by_id: UUID) -> None:
         """Mark a fact as replaced by a newer one, keeping its value as history.
 

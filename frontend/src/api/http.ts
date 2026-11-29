@@ -28,6 +28,7 @@ const FRIENDLY_CODES: Record<string, string> = {
   upgrade_required: "That is part of a paid plan.",
   already_subscribed: "You already have a subscription.",
   billing_unavailable: "Subscriptions are not available yet.",
+  invalid_credentials: "That did not match. Check your password and try again.",
 };
 
 /** The display name of a plan id, for sentences like "That needs the Companion plan". */

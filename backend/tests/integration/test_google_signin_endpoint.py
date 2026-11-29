@@ -100,7 +100,7 @@ async def test_callback_creates_a_user(client: httpx.AsyncClient, google: FakeGo
     assert response.status_code == 200
     body = response.json()
     assert body["email"] == "grace@example.com"
-    assert set(body) == {"id", "email", "tier", "created_at"}
+    assert set(body) == {"id", "email", "tier", "created_at", "has_password"}
     assert google.exchanged[0][0] == "abc", "the code was exchanged"
     assert google.exchanged[0][1], "with the PKCE verifier from the cookie"
 

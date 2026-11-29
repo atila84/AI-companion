@@ -19,7 +19,9 @@ from src.repositories.memory_repository import MemoryRepository, memory_scope
 from src.repositories.message_repository import MessageRepository
 from src.repositories.chat_session_repository import ChatSessionRepository
 from src.repositories.age_verification_repository import AgeVerificationRepository
+from src.repositories.crisis_event_repository import CrisisEventRepository
 from src.repositories.usage_repository import UsageRepository
+from src.repositories.export_sources import ExportSources
 from src.repositories.subscription_repository import SubscriptionRepository
 from src.repositories.companion_repository import CompanionRepository, PersonaRepository
 from src.repositories.summary_repository import SessionSummaryRepository
@@ -97,3 +99,18 @@ async def get_usage_repository(session: AsyncSession = Depends(get_session)) -> 
 async def get_subscription_repository(session: AsyncSession = Depends(get_session)) -> SubscriptionRepository:
     """Return a `SubscriptionRepository` bound to this request's session."""
     return SubscriptionRepository(session)
+
+
+async def get_export_sources(
+    session: AsyncSession = Depends(get_session),
+    messages: MessageRepository = Depends(get_message_repository),
+    memory: MemoryRepository = Depends(get_memory_repository),
+    summaries: SessionSummaryRepository = Depends(get_summary_repository),
+) -> ExportSources:
+    """Return every repository the data export reads, all bound to this request's session."""
+    return ExportSources(
+        users=UserRepository(session), companions=CompanionRepository(session), personas=PersonaRepository(session),
+        chats=ChatSessionRepository(session), messages=messages, memory=memory, summaries=summaries,
+        age=AgeVerificationRepository(session), subscriptions=SubscriptionRepository(session),
+        usage=UsageRepository(session), crisis=CrisisEventRepository(session),
+    )

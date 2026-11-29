@@ -50,7 +50,7 @@ async def test_register_creates_an_account(client: httpx.AsyncClient) -> None:
     body = response.json()
     assert body["email"] == "ada@example.com"
     assert body["tier"] == "free"
-    assert set(body) == {"id", "email", "tier", "created_at"}
+    assert set(body) == {"id", "email", "tier", "created_at", "has_password"}
 
 
 async def test_response_never_contains_password_or_hash(client: httpx.AsyncClient) -> None:

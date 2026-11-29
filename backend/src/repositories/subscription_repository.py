@@ -169,6 +169,15 @@ class SubscriptionRepository:
         ).scalars().all()
         return [InvoiceRecord.model_validate(r) for r in rows]
 
+    async def list_all_for_user(self, user_id: UUID) -> list[SubscriptionRecord]:
+        """Every subscription the user has had, oldest first (for the data export)."""
+        rows = (
+            await self._session.execute(
+                select(SubscriptionRow).where(SubscriptionRow.user_id == user_id).order_by(SubscriptionRow.created_at)
+            )
+        ).scalars().all()
+        return [SubscriptionRecord.model_validate(r) for r in rows]
+
     async def list_unexpired_for_user(self, user_id: UUID) -> list[SubscriptionRecord]:
         """Every subscription of the user that has not ended, including an unpaid pending checkout."""
         rows = (

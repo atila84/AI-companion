@@ -111,7 +111,12 @@ async def test_register_response_has_no_credential_fields() -> None:
 
     assert isinstance(user, UserPublic)
     dumped = user.model_dump_json()
-    assert "password" not in dumped and "hash" not in dumped
+    # The strict form of "no credentials": no hash, never the password's value, and the exact set of fields is pinned.
+    # `has_password` is a harmless boolean (the account panel needs it to know how to ask for proof); a field that
+    # could hold a secret would change this set and fail here.
+    assert "hash" not in dumped and _request().password.get_secret_value() not in dumped
+    assert set(user.model_dump()) == {"id", "email", "tier", "created_at", "has_password"}
+    assert user.has_password is True
 
 
 async def test_duplicate_email_is_rejected_case_insensitively() -> None:
@@ -410,3 +415,16 @@ def test_login_request_does_not_enforce_the_registration_password_policy() -> No
 
 def test_argon2_burn_does_not_raise() -> None:
     Argon2PasswordHasher().burn("whatever")
+
+
+def test_has_password_tells_a_google_only_account_apart_without_exposing_anything() -> None:
+    from datetime import datetime, timezone
+    import uuid
+
+    base = dict(id=uuid.uuid4(), email="a@example.com", google_sub=None, tier="free", created_at=datetime.now(timezone.utc))
+    with_pw = UserRecord(password_hash="$argon2id$x", **base)  # type: ignore[arg-type]
+    google = UserRecord(password_hash=None, **base)  # type: ignore[arg-type]
+
+    assert UserPublic.model_validate(with_pw, from_attributes=True).has_password is True
+    assert UserPublic.model_validate(google, from_attributes=True).has_password is False
+    assert "argon2" not in UserPublic.model_validate(with_pw, from_attributes=True).model_dump_json()

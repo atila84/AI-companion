@@ -26,6 +26,7 @@ from src.config import split_keys
 from src.repositories.companion_repository import CompanionRepository, PersonaRepository
 from src.repositories.session_deps import (
     get_age_verification_repository,
+    get_export_sources,
     get_subscription_repository,
     get_usage_repository,
     get_chat_session_repository,
@@ -43,6 +44,8 @@ from src.repositories.user_repository import UserRepository
 from src.repositories.age_verification_repository import AgeVerificationRepository
 from src.repositories.crisis_event_repository import crisis_scope
 from src.repositories.subscription_repository import SubscriptionRepository
+from src.repositories.export_sources import ExportSources
+from src.services.account_export import AccountExportService
 from src.services.account_service import AccountService
 from src.services.billing.entitlements import Entitlements
 from src.services.email.mailer import Mailer, shared_mailer
@@ -418,11 +421,17 @@ def get_conversation_service(
     )
 
 
+def get_account_export_service(sources: ExportSources = Depends(get_export_sources)) -> AccountExportService:
+    """Return the data-export builder."""
+    return AccountExportService(sources)
+
+
 def get_account_service(
     users: UserRepository = Depends(get_user_repository),
     hasher: PasswordHasher = Depends(get_password_hasher),
     billing: BillingService = Depends(get_billing_service),
+    export: AccountExportService = Depends(get_account_export_service),
     commit: Callable[[], Awaitable[None]] = Depends(get_commit),
 ) -> AccountService:
     """Return an `AccountService` wired to this request's session."""
-    return AccountService(users, hasher, billing, commit)
+    return AccountService(users, hasher, billing, export, commit)

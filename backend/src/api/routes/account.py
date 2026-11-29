@@ -13,13 +13,35 @@ router = APIRouter(prefix="/api/account", tags=["account"])
 
 
 class DeleteAccountRequest(BaseModel):
-    """Body of `POST /api/account/delete`."""
+    """Body of `POST /api/account/delete` and `/export`: proof it is the owner."""
 
     model_config = ConfigDict(extra="forbid")
 
     password: SecretStr | None = Field(default=None, max_length=128, description="Required if the account has a password.")
     confirm_email: str | None = Field(
         default=None, max_length=320, description="For Google-only accounts: the account email, typed again."
+    )
+
+
+@router.post("/export", dependencies=[Depends(require_csrf), Depends(get_auth_rate_limiter)])
+async def export_account(
+    body: DeleteAccountRequest,
+    user: UserPublic = Depends(get_current_user),
+    service: AccountService = Depends(get_account_service),
+) -> Response:
+    """Download everything the app stores about the signed-in user, as one JSON file.
+
+    Asks for the password again (a stolen session must not be enough to read someone's whole history). The
+    response is marked `no-store` so no proxy or browser cache keeps it.
+    """
+    try:
+        data = await service.export(user.id, password=body.password, confirm_email=body.confirm_email)
+    except InvalidCredentialsError:
+        raise HTTPException(status.HTTP_403_FORBIDDEN, "invalid_credentials") from None
+    return Response(
+        content=data.model_dump_json(indent=2),
+        media_type="application/json",
+        headers={"Content-Disposition": 'attachment; filename="my-data.json"', "Cache-Control": "no-store"},
     )
 
 

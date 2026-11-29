@@ -44,6 +44,13 @@ class AgeVerificationRepository:
         )
         return result.first() is not None
 
+    async def list_for_user(self, user_id: UUID) -> list[AgeVerificationRecord]:
+        """All of the user's attempts, oldest first (for the data export)."""
+        result = await self._session.execute(
+            select(AgeVerificationRow).where(AgeVerificationRow.user_id == user_id).order_by(AgeVerificationRow.created_at)
+        )
+        return [AgeVerificationRecord.model_validate(r) for r in result.scalars().all()]
+
     async def latest(self, user_id: UUID) -> AgeVerificationRecord | None:
         """The user's most recent attempt, or `None`."""
         result = await self._session.execute(

@@ -3,6 +3,7 @@
 from collections.abc import AsyncIterator, Callable
 from contextlib import AbstractAsyncContextManager, asynccontextmanager
 from datetime import datetime
+from uuid import UUID
 
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -37,6 +38,13 @@ class CrisisEventRepository:
         await self._session.flush()
         await self._session.refresh(row)
         return CrisisEventRecord.model_validate(row)
+
+    async def list_for_user(self, user_id: UUID) -> list[CrisisEventRecord]:
+        """The user's own events, oldest first (for the data export). Holds no message text."""
+        result = await self._session.execute(
+            select(CrisisEventRow).where(CrisisEventRow.user_id == user_id).order_by(CrisisEventRow.occurred_at)
+        )
+        return [CrisisEventRecord.model_validate(r) for r in result.scalars().all()]
 
     async def report(self, start: datetime, end: datetime) -> CrisisReport:
         """Count interventions in `[start, end)`.

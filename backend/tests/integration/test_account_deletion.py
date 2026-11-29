@@ -219,3 +219,127 @@ async def test_the_starter_personas_survive_every_deletion(app, db_session) -> N
 
     assert before >= 3 and await count(db_session, "select count(*) from personas where user_id is null") == before
     await ada.aclose()
+
+
+# --- S6.1.2: the export ---------------------------------------------------------------------------------------------
+
+
+async def export(client: httpx.AsyncClient, **body: object) -> httpx.Response:
+    return await client.post("/api/account/export", json=body, headers=csrf(client))
+
+
+async def test_the_export_contains_everything_the_app_stores_about_the_person_decrypted(app, db_session) -> None:
+    ada = await signed_in(app, "ada@example.com")
+    await populate(app, db_session, ada)
+    companion = uuid.UUID((await ada.get("/api/companions")).json()[0]["id"])
+    me = uuid.UUID((await ada.get("/api/auth/me")).json()["id"])
+    repo = MemoryRepository(db_session, CIPHER)
+    old = await repo.add(companion_id=companion, category="preference", key="colour", value="blue", confidence=0.9, source_message_id=None)
+    new = await repo.add(companion_id=companion, category="preference", key="colour", value="green", confidence=0.9, source_message_id=None)
+    await repo.supersede(old.id, new.id)
+    try:
+        response = await export(ada, password=PASSWORD)
+
+        assert response.status_code == 200
+        assert response.headers["content-type"] == "application/json"
+        assert "attachment" in response.headers["content-disposition"] and response.headers["cache-control"] == "no-store"
+        data = response.json()
+        assert data["account"]["email"] == "ada@example.com" and data["account"]["has_password"] is True
+        assert data["chats"][0]["messages"][0]["content"] == "my secret", "decrypted, readable"
+        assert data["chats"][0]["summary"] == "They talked."
+        facts = {(f["key"], f["value"]): f for f in data["memory"]}
+        assert facts[("pet", "Rex")]["replaced"] is False and facts[("pet", "Rex")]["learned_in_chat"]
+        assert facts[("colour", "blue")]["replaced"] is True and facts[("colour", "green")]["replaced"] is False, (
+            "earlier values are stored, so they are part of the person's data"
+        )
+        assert [p["name"] for p in data["personas"]] == ["Mine"]
+        assert data["companions"][0]["persona_name"] and data["companions"][0]["memory_enabled"] is True
+        assert [a["status"] for a in data["age_checks"]] == ["verified"]
+        assert data["subscriptions"][0]["plan"] == "companion" and data["invoices"][0]["amount_cents"] == 900
+        assert data["invoices"][0]["descriptor"] == "AICOMPANION*MEMBERSHIP"
+        assert {u["kind"] for u in data["usage"]} == {"chat"} and data["crisis_referrals"][0]["level"] == "active"
+        assert "exported_at" in data and "Not included" in data["note"]
+        assert str(me) not in response.text, "internal ids mean nothing to the person and are not exported"
+    finally:
+        await ada.aclose()
+
+
+async def test_the_export_never_contains_a_secret(app, db_session) -> None:
+    ada = await signed_in(app, "ada@example.com")
+    try:
+        await populate(app, db_session, ada)
+        body = (await export(ada, password=PASSWORD)).text.lower()
+        stored_hash = (await db_session.execute(text("select password_hash from users"))).scalar_one()
+
+        assert stored_hash.lower() not in body and "argon2" not in body
+        assert PASSWORD not in body
+        for token in ("access_token", "refresh_token", "csrf"):
+            assert token not in body
+        assert TEST_ENCRYPTION_KEY.lower() not in body, "the key that protects stored chats is never exported"
+        assert (ada.cookies.get("access_token") or "x") not in body
+    finally:
+        await ada.aclose()
+
+
+async def test_the_export_holds_only_the_requesting_users_data(app, db_session) -> None:
+    ada, bob = await signed_in(app, "ada@example.com"), await signed_in(app, "bob@example.com")
+    try:
+        await populate(app, db_session, bob)
+        await MessageRepository(db_session, CIPHER).add(
+            session_id=uuid.UUID((await ada.post("/api/sessions", json={"title": "Ada chat"}, headers=csrf(ada))).json()["id"]),
+            role="user", content="ada only",
+        )
+
+        data = (await export(ada, password=PASSWORD)).json()
+        everything = str(data)
+
+        assert [c["title"] for c in data["chats"]] == ["Ada chat"]
+        for bobs in ("bob@example.com", "my secret", "Rex", "Mine", "They talked."):
+            assert bobs not in everything, f"Bob's {bobs!r} leaked into Ada's export"
+        assert data["invoices"] == [] and data["subscriptions"] == [] and data["crisis_referrals"] == []
+    finally:
+        await ada.aclose()
+        await bob.aclose()
+
+
+async def test_the_export_needs_the_password_csrf_and_a_login(app, db_session) -> None:
+    ada = await signed_in(app, "ada@example.com")
+    try:
+        await populate(app, db_session, ada)
+        for body in ({}, {"password": "nope"}, {"confirm_email": "ada@example.com"}):
+            response = await export(ada, **body)
+            assert response.status_code == 403 and "my secret" not in response.text, body
+        assert (await ada.post("/api/account/export", json={"password": PASSWORD})).status_code == 403, "needs CSRF"
+        async with httpx.AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as anon:
+            assert (await anon.post("/api/account/export", json={"password": PASSWORD})).status_code in (401, 403)
+    finally:
+        await ada.aclose()
+
+
+async def test_a_new_account_with_nothing_in_it_still_exports(app, db_session) -> None:
+    ada = await signed_in(app, "ada@example.com")
+    try:
+        data = (await export(ada, password=PASSWORD)).json()
+        assert data["chats"] == [] and data["memory"] == [] and data["invoices"] == []
+    finally:
+        await ada.aclose()
+
+
+async def test_a_person_with_hundreds_of_chats_gets_all_of_them(app, db_session) -> None:
+    """The export pages through chats; it must not stop at the first page."""
+    ada = await signed_in(app, "ada@example.com")
+    try:
+        companion = (await db_session.execute(text("select id from companions limit 1"))).scalar()
+        if companion is None:
+            await ada.get("/api/companions")
+            companion = (await db_session.execute(text("select id from companions limit 1"))).scalar_one()
+        await db_session.execute(
+            text("insert into chat_sessions (id, companion_id, title) select gen_random_uuid(), :c, 'chat ' || g from generate_series(1, 450) g"),
+            {"c": companion},
+        )
+
+        data = (await export(ada, password=PASSWORD)).json()
+
+        assert len(data["chats"]) == 450 and len({c["title"] for c in data["chats"]}) == 450
+    finally:
+        await ada.aclose()

@@ -695,3 +695,41 @@ body {
   color: #b00020;
   border: 1px solid #b00020;
 }
+
+.account-proof {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+  max-width: 22rem;
+  margin-top: 1rem;
+  font-size: 0.8rem;
+  color: #555;
+}
+
+.account-proof input,
+.account-danger input {
+  padding: 0.4rem 0.5rem;
+  font-size: 0.9rem;
+}
+
+.account-danger {
+  display: grid;
+  gap: 0.6rem;
+  justify-items: start;
+  padding: 0.75rem 1rem;
+  border: 1px solid #e3b4bb;
+  border-radius: 8px;
+  background: #fff6f7;
+}
+
+.account-danger p {
+  margin: 0;
+  font-size: 0.85rem;
+}
+
+.account-danger label {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+  font-size: 0.8rem;
+}

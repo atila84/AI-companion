@@ -376,6 +376,21 @@ ends billing). Rules that must hold:
 - Run `PYTHONPATH=. python ../scripts/billing_sweep.py` from cron every few minutes: expires lapsed subscriptions, tells the
   processor about pending cancellations, sends unsent receipts.
 
+### Owning your data (S6.1.1 delete, S6.1.2 export)
+
+`services/account_service.py`, `routes/account.py`, `AccountPanel.tsx`. Both actions **re-authenticate** (the password; a
+Google-only account retypes its email), because a stolen session must not be enough to read or destroy everything.
+- **Deleting** stops billing first (`BillingService.end_for_account_deletion`, which also cancels an unpaid pending checkout
+  so a later payment cannot charge a person who no longer exists), then deletes the user row; **the foreign keys decide
+  what goes**: `CASCADE` for personal data (`auth_sessions`, `personas`, `companions` -> chats/messages/memory/summaries,
+  `age_verifications`), `SET NULL` for records that must outlive the person (`usage_events`, `crisis_events`,
+  `subscriptions`, `invoices`). **`test_every_table_that_references_users_has_been_classified` fails when a new table
+  references `users` until it is classified**, so deletion cannot silently leave personal data behind: do not bypass it.
+- **Exporting** (`AccountExportService`) is every query scoped by the user id, decrypted, includes superseded memory values,
+  and never includes a secret (password hash, tokens, keys) or another user's data (tests pin all three). `no-store`.
+- `UserPublic.has_password` is a harmless boolean the account screen needs; the credential-leak guard tests pin the exact
+  public field set, so any new field there must be added on purpose.
+
 ### Safety layer
 
 **Crisis screening (S3.2.1, SB 243).** `services/safety/crisis.py` is a deterministic, first-person pattern screen

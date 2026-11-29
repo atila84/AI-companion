@@ -40,6 +40,11 @@ class Billing:
         self.calls.append("end_billing")
 
 
+class Export:
+    async def build(self, user_id):  # noqa: ANN001, ANN201
+        return {"exported": str(user_id)}
+
+
 def user(password_hash: str | None = "hash:correct horse battery", email: str = "ada@example.com") -> UserRecord:
     return UserRecord(id=ADA, email=email, password_hash=password_hash, google_sub=None, tier="free", created_at=NOW)
 
@@ -52,7 +57,7 @@ def build(u: UserRecord | None):  # noqa: ANN201
         users.calls.append("commit")
         committed["n"] += 1
 
-    service = AccountService(users, Hasher(), Billing(users.calls), commit)  # type: ignore[arg-type]
+    service = AccountService(users, Hasher(), Billing(users.calls), Export(), commit)  # type: ignore[arg-type]
     return service, users
 
 
@@ -107,3 +112,22 @@ async def test_a_user_that_no_longer_exists_is_refused_not_crashed_on() -> None:
 
     with pytest.raises(InvalidCredentialsError):
         await service.delete(ADA, password=SecretStr("x"), confirm_email=None)
+
+
+# --- the export requires the same proof as deleting (S6.1.2) -------------------------------------------------------
+
+
+async def test_the_export_is_built_only_after_the_password_is_checked() -> None:
+    service, users = build(user())
+
+    data = await service.export(ADA, password=SecretStr("correct horse battery"), confirm_email=None)
+
+    assert data == {"exported": str(ADA)} and users.deleted == [], "exporting never deletes"
+
+
+@pytest.mark.parametrize("password", [None, SecretStr(""), SecretStr("wrong")])
+async def test_a_wrong_password_gets_no_export(password: SecretStr | None) -> None:
+    service, _ = build(user())
+
+    with pytest.raises(InvalidCredentialsError):
+        await service.export(ADA, password=password, confirm_email="ada@example.com")

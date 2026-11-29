@@ -45,6 +45,11 @@ class UserRecord(BaseModel):
     tier: str = Field(description="Subscription tier.")
     created_at: datetime = Field(description="Creation time (UTC).")
 
+    @property
+    def has_password(self) -> bool:
+        """Whether a password is set (a Google-only account has none)."""
+        return self.password_hash is not None
+
 
 class UserPublic(BaseModel):
     """The user as clients may see it. Deliberately has no credential fields."""
@@ -53,6 +58,9 @@ class UserPublic(BaseModel):
     email: str = Field(description="Normalized email.")
     tier: str = Field(description="Subscription tier.")
     created_at: datetime = Field(description="Creation time (UTC).")
+    has_password: bool = Field(
+        default=True, description="Whether the account has a password; a Google-only account confirms by email instead."
+    )
 
 
 class LoginRequest(BaseModel):
