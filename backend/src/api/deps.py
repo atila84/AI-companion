@@ -39,9 +39,11 @@ from src.repositories.session_deps import (
 from src.repositories.session_repository import SessionRepository
 from src.repositories.user_repository import UserRepository
 from src.repositories.age_verification_repository import AgeVerificationRepository
+from src.repositories.crisis_event_repository import crisis_scope
 from src.services.age_verification.base import AgeVerificationProvider
 from src.services.age_verification.providers import build_age_provider
 from src.services.age_verification.service import AgeVerificationService
+from src.services.safety.crisis_log import CrisisEventLog, DbCrisisEventLog
 from src.services.auth_service import AuthService
 from src.services.chat_session_service import ChatSessionService
 from src.services.companion_service import CompanionService
@@ -92,6 +94,11 @@ def get_video_content_guard() -> VideoContentGuard:
     return VideoContentGuard()
 
 
+def get_crisis_event_log() -> CrisisEventLog:
+    """Return the recorder for crisis interventions (SB 243 reporting); it uses its own database sessions."""
+    return DbCrisisEventLog(crisis_scope())
+
+
 def get_chat_service(
     resolver: ProviderResolver = Depends(get_provider_resolver),
     safety_guard: UncensoredSafetyGuard = Depends(get_safety_guard),
@@ -99,10 +106,17 @@ def get_chat_service(
     image_content_guard: ImageContentGuard = Depends(get_image_content_guard),
     video_resolver: VideoProviderResolver = Depends(get_video_resolver),
     video_content_guard: VideoContentGuard = Depends(get_video_content_guard),
+    crisis_log: CrisisEventLog = Depends(get_crisis_event_log),
 ) -> ChatService:
-    """Return a `ChatService` wired to provider resolution and the safety guards."""
+    """Return a `ChatService` wired to provider resolution, the safety guards and the crisis-event log."""
     return ChatService(
-        resolver, safety_guard, image_resolver, image_content_guard, video_resolver, video_content_guard
+        resolver,
+        safety_guard,
+        image_resolver,
+        image_content_guard,
+        video_resolver,
+        video_content_guard,
+        crisis_log=crisis_log,
     )
 
 

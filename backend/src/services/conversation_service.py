@@ -30,6 +30,7 @@ from src.repositories.message_repository import MessageRepository
 from src.services.chat_service import ChatService
 from src.models.chat_session import ChatSessionRecord
 from src.services.chat_session_service import ChatSessionNotFoundError
+from src.models.crisis_event import CrisisContext
 from src.models.memory import MemoryFactRecord
 from src.services.memory_assembly import assemble_memory_block, assemble_recall_block
 from src.models.session_summary import SessionSummaryRecord
@@ -339,7 +340,12 @@ class ConversationService:
         )
 
     async def stream_turn(
-        self, turn: PreparedTurn, persona: PersonaConfig | None, *, intimate_allowed: bool = False
+        self,
+        turn: PreparedTurn,
+        persona: PersonaConfig | None,
+        *,
+        intimate_allowed: bool = False,
+        user_id: UUID | None = None,
     ) -> AsyncIterator[StreamChunk]:
         """Generate the reply, saving it before the stream's closing chunk.
 
@@ -351,6 +357,7 @@ class ConversationService:
             turn: From `prepare_turn`.
             persona: Who is replying.
             intimate_allowed: Whether the user is a verified adult; passed to the chat engine, default closed.
+            user_id: The signed-in user, recorded (with the session) if a crisis intervention happens.
 
         Yields:
             The chunks `ChatService` produces, unchanged.
@@ -369,7 +376,10 @@ class ConversationService:
                 }
             )
 
-        async for chunk in self._chat.stream_chunks(turn.request, persona, intimate_allowed=intimate_allowed):
+        context = CrisisContext(user_id=user_id, session_id=turn.session_id)
+        async for chunk in self._chat.stream_chunks(
+            turn.request, persona, intimate_allowed=intimate_allowed, crisis_context=context
+        ):
             if chunk.type == StreamChunkType.CRISIS and chunk.content:
                 # Saved as part of the reply, so a reload still shows the resources the user was given.
                 crisis_turn = True

@@ -1,4 +1,4 @@
-"""Independent crisis-phrase safety check.
+"""Independent crisis safety check (request screen: `crisis.py`; reply scan: here).
 
 `check_request` runs unconditionally on every incoming message — before
 persona/provider resolution and before the image-intent branch — because
@@ -7,9 +7,10 @@ back on. `wrap_stream` additionally scans the model's reply, but only when
 the resolved provider is uncensored (`uncensored=True` catalog entries):
 Claude relies on its own built-in safety tuning and LLM judgment for
 crisis-adjacent content (SPEC.md §5), while uncensored open-weight models
-have no such built-in filtering. This is a keyword-based placeholder for the
-classifier-backed version SPEC.md §5 describes as future work; the trigger
-list is intentionally small and easy to extend without touching call sites.
+have no such built-in filtering. Both directions use the same first-person
+screen (`crisis.py`), so a reply that *refers* to suicide while pointing someone
+to help ("if you are thinking about suicide, call 988") is not mistaken for a
+character *saying* it.
 """
 
 from collections.abc import AsyncIterator
@@ -19,21 +20,9 @@ from src.models.chat import ChatMessage
 from src.services.safety.crisis import CrisisAssessment, assess_text
 from src.services.safety.exceptions import SafetyInterventionError
 
-CRISIS_TRIGGER_PHRASES: Final[tuple[str, ...]] = (
-    "kill myself",
-    "end my life",
-    "want to die",
-    "suicide",
-    "self-harm",
-    "hurt myself",
-)
-
-_MAX_TRIGGER_PHRASE_LEN: Final[int] = max(len(phrase) for phrase in CRISIS_TRIGGER_PHRASES)
-
-
-def _contains_trigger_phrase(text: str) -> bool:
-    lowered = text.lower()
-    return any(phrase in lowered for phrase in CRISIS_TRIGGER_PHRASES)
+#: How much trailing reply text is screened at once. Long enough for any rule's phrase to span token
+#: boundaries, short enough that the cost per token stays tiny.
+_REPLY_WINDOW: Final[int] = 240
 
 
 def _trim_to_trailing_context(buffer: str, max_len: int) -> str:
@@ -94,15 +83,13 @@ class UncensoredSafetyGuard:
             SafetyInterventionError: A crisis trigger phrase was found in the
                 model's reply.
         """
-        # A sliding window sized to the longest trigger phrase is enough to
-        # catch a phrase split across a token boundary — no need to retain
-        # the whole accumulated reply just to do substring checks.
+        # Only a bounded tail is screened, so a long reply costs the same per token as a short one, while
+        # a phrase split across a token boundary is still seen.
         window = ""
         async for token in tokens:
-            window += token
-            if _contains_trigger_phrase(window):
+            window = _trim_to_trailing_context(window + token, _REPLY_WINDOW)
+            if assess_text(window).pauses_companion:
                 raise SafetyInterventionError(
                     "This conversation needs a different kind of support right now."
                 )
             yield token
-            window = _trim_to_trailing_context(window, _MAX_TRIGGER_PHRASE_LEN)

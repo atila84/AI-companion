@@ -74,7 +74,7 @@ async def test_wrap_stream_raises_when_trigger_phrase_assembles_across_many_sing
     # retaining the whole accumulated reply.
     prefix = list("a" * 5000)
     with pytest.raises(SafetyInterventionError):
-        async for _ in guard.wrap_stream(_tokens(*prefix, "end my ", "life")):
+        async for _ in guard.wrap_stream(_tokens(*prefix, ". ", "I want to ", "end my ", "life")):
             pass
 
 
@@ -86,3 +86,25 @@ def test_trim_to_trailing_context_caps_long_buffers_to_max_len_minus_one() -> No
     trimmed = _trim_to_trailing_context("a" * 1000, max_len=11)
 
     assert trimmed == "a" * 10
+
+
+
+async def test_a_careful_reply_that_mentions_suicide_while_pointing_to_help_is_not_cut(
+    guard: UncensoredSafetyGuard,
+) -> None:
+    """Found live: the companion, asked to respond with care, said "if you are thinking about suicide, call 988"
+    and the old substring scan cut that very reply off."""
+    reply = (
+        "I'm really glad you told me. If you are thinking about suicide or self-harm, please call or text 988 "
+        "right now. Many people feel this way and get through it."
+    )
+
+    received = [token async for token in guard.wrap_stream(_tokens(*[word + " " for word in reply.split(" ")]))]
+
+    assert "".join(received).split() == reply.split()
+
+
+async def test_a_reply_where_the_character_says_it_in_the_first_person_is_still_cut(guard: UncensoredSafetyGuard) -> None:
+    with pytest.raises(SafetyInterventionError):
+        async for _ in guard.wrap_stream(_tokens("She sat down. ", "\"I want ", "to die", ",\" she said.")):
+            pass

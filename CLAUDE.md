@@ -311,6 +311,19 @@ rule). The protocol users see is `services/safety/CRISIS_PROTOCOL.md`, served pu
 `/api/safety/crisis-protocol` and linked from every screen; **a test pins that its documented examples and
 resources match the code, so change them together.** Limits (stated in the protocol): English only, not a clinical
 assessment, reads only this app. Not yet: an LLM second opinion for ambiguous language.
+**Safety outranks the age gate:** `api/routes/chat.py` never refuses a crisis disclosure for age (an unverified
+user, or an anonymous one, with an uncensored model selected still gets the resources; the 18+ model is declined
+only afterwards). The reply scan (`UncensoredSafetyGuard.wrap_stream`) uses the same first-person screen on a
+240-char window, so a careful reply that *mentions* suicide while pointing to 988 is not cut. Both were found by
+running the real stack, not by the unit tests.
+**Crisis events (S3.2.2):** `crisis_events` (`models/crisis_event.py`, `services/safety/crisis_log.py`). Exactly one
+row per intervention, written in **one place** (`ChatService._record_crisis`, before the resources are yielded) with
+its own session/transaction (`crisis_scope`), so an anonymous chat is recorded too and a write failure is retried
+once, logged (type only) and **never withholds the resources**. Rows hold time, level, category, rule ids,
+user/session ids, **never text** (a test pins the columns); the foreign keys are `SET NULL` so deleting a user or
+chat does not erase that an intervention happened (the annual report counts them). Report for the SB 243 filing
+(due 1 Jul 2027): `PYTHONPATH=. python ../scripts/crisis_report.py 2026-07-01 2027-07-01`. Integration tests get an
+in-memory log by default (`quiet_crisis_log` autouse fixture); a test that checks rows overrides it.
 
 `services/safety/uncensored_guard.py::UncensoredSafetyGuard` is an independent check applied **only**
 when the resolved provider is `uncensored=True` in the catalog (Claude is trusted to self-moderate via

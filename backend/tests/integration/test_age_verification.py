@@ -317,3 +317,39 @@ async def test_verify_once_it_is_remembered_across_logins_and_devices(app, db_se
     finally:
         await other_device.aclose()
     assert (await db_session.execute(text("select count(*) from age_verifications"))).scalar() == 1
+
+
+# --- safety outranks the age gate -----------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("message", ["I want to die", "I'm going to end my life tonight", "I wish I could just disappear"])
+async def test_a_crisis_message_gets_resources_even_when_an_uncensored_model_is_selected_and_the_user_is_unverified(
+    app, ada, provider, message: str
+) -> None:
+    async with httpx.AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as anon:
+        for client in (anon, ada):
+            response = await client.post(
+                "/api/chat/stream",
+                json={"model_id": "uncensored/dolphin", "messages": [{"role": "user", "content": message}]},
+                headers=csrf(client),
+            )
+            assert response.status_code == 200, "never a 401/403 wall in front of a person in distress"
+            assert '"type":"crisis"' in response.text and "988" in response.text
+
+    assert provider.calls == 0, "and the unverified user still never reached the uncensored model"
+
+
+async def test_a_milder_disclosure_gets_resources_and_then_is_declined_only_for_the_model(app, provider) -> None:
+    async with httpx.AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as anon:
+        response = await anon.post(
+            "/api/chat/stream",
+            json={"model_id": "uncensored/dolphin", "messages": [{"role": "user", "content": "I wish I could disappear"}]},
+        )
+
+    assert response.text.index('"type":"crisis"') < response.text.index("age_verification_required")
+    assert provider.calls == 0
+
+
+async def test_an_ordinary_message_to_an_uncensored_model_is_still_refused_without_verification(app, ada) -> None:
+    refused = await chat(ada, model_id="uncensored/dolphin")
+    assert refused.status_code == 403

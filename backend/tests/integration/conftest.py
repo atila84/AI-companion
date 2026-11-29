@@ -56,3 +56,29 @@ def verify_everyone(app: object) -> None:
     from src.api.deps import get_age_verification_service
 
     app.dependency_overrides[get_age_verification_service] = lambda: _AlwaysVerified()  # type: ignore[attr-defined]
+
+
+class InMemoryCrisisLog:
+    """Collects crisis events instead of writing them, so a test that happens to send a crisis message
+    neither touches the database through the app's global engine nor leaks rows into other tests."""
+
+    def __init__(self) -> None:
+        self.events: list = []
+
+    async def record(self, event: object) -> None:
+        self.events.append(event)
+
+
+@pytest.fixture(autouse=True)
+def quiet_crisis_log() -> "InMemoryCrisisLog":
+    """Every integration test gets an in-memory crisis log unless it overrides `get_crisis_event_log` itself."""
+    import os
+
+    os.environ.setdefault("ANTHROPIC_API_KEY", "sk-ant-test-key")
+    from src.api.deps import get_crisis_event_log
+    from src.main import app
+
+    log = InMemoryCrisisLog()
+    app.dependency_overrides[get_crisis_event_log] = lambda: log
+    yield log
+    app.dependency_overrides.pop(get_crisis_event_log, None)

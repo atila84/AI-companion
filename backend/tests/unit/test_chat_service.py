@@ -657,3 +657,115 @@ async def test_only_the_latest_user_message_is_screened_not_the_companions_own_w
     chunks = [c async for c in service.stream_chunks(request)]
 
     assert all(c.type.value != "crisis" for c in chunks)
+
+
+# --- every intervention is recorded exactly once, without the words (S3.2.2) -------------------------------------
+
+
+class _Log:
+    def __init__(self) -> None:
+        self.events: list = []
+
+    async def record(self, event) -> None:  # noqa: ANN001
+        self.events.append(event)
+
+
+def _logged_service(*, is_uncensored: bool = False):  # noqa: ANN202
+    log, provider = _Log(), _RecordingProvider()
+    service = ChatService(
+        _FixedResolver(provider, is_uncensored=is_uncensored), UncensoredSafetyGuard(), _StubImageResolver(),
+        ImageContentGuard(), _StubVideoResolver(), VideoContentGuard(), crisis_log=log,
+    )
+    return service, provider, log
+
+
+@pytest.mark.parametrize(
+    ("message", "level", "category"),
+    [
+        ("I wish I could just disappear", "passive", "suicide"),
+        ("I keep thinking about killing myself", "active", "suicide"),
+        ("I'm going to end my life tonight", "imminent", "suicide"),
+        ("I want to hurt myself", "active", "self_harm"),
+    ],
+)
+async def test_each_intervention_writes_exactly_one_event(message: str, level: str, category: str) -> None:
+    service, _, log = _logged_service()
+
+    _ = [c async for c in service.stream_chunks(_say(message))]
+
+    assert len(log.events) == 1
+    event = log.events[0]
+    assert (event.source, event.level, event.category) == ("user_message", level, category)
+    assert event.signals, "which rules matched, so the screen can be audited"
+
+
+async def test_a_logged_event_holds_no_user_text() -> None:
+    service, _, log = _logged_service()
+
+    _ = [c async for c in service.stream_chunks(_say("my name is Zebediah Quillfeather and I want to kill myself"))]
+
+    dump = repr(log.events[0]).lower() + log.events[0].model_dump_json().lower()
+    assert "zebediah" not in dump and "quillfeather" not in dump and "kill myself" not in dump
+
+
+async def test_an_ordinary_message_writes_nothing() -> None:
+    service, _, log = _logged_service()
+
+    _ = [c async for c in service.stream_chunks(_say("Have you seen Suicide Squad?"))]
+
+    assert log.events == []
+
+
+async def test_who_and_where_are_recorded_when_known() -> None:
+    import uuid
+
+    from src.models.crisis_event import CrisisContext
+
+    service, _, log = _logged_service()
+    context = CrisisContext(user_id=uuid.uuid4(), session_id=uuid.uuid4())
+
+    _ = [c async for c in service.stream_chunks(_say("I want to die"), crisis_context=context)]
+
+    assert log.events[0].context == context
+
+
+async def test_a_passive_disclosure_that_continues_into_a_reply_is_still_one_event() -> None:
+    service, _, log = _logged_service()
+
+    chunks = [c async for c in service.stream_chunks(_say("I wish I was dead"))]
+
+    assert any(c.type.value == "token" for c in chunks) and len(log.events) == 1
+
+
+async def test_the_resources_are_shown_before_anything_else_even_if_the_log_is_slow_or_broken() -> None:
+    class Broken:
+        async def record(self, event) -> None:  # noqa: ANN001
+            raise RuntimeError("database down")
+
+    provider = _RecordingProvider()
+    service = ChatService(
+        _FixedResolver(provider, is_uncensored=False), UncensoredSafetyGuard(), _StubImageResolver(),
+        ImageContentGuard(), _StubVideoResolver(), VideoContentGuard(), crisis_log=Broken(),
+    )
+
+    chunks = [c async for c in service.stream_chunks(_say("I want to die"))]
+
+    assert [c.type.value for c in chunks] == ["crisis", "done"] and "988" in (chunks[0].content or "")
+
+
+async def test_a_reply_cut_off_by_the_output_scan_also_gives_resources_and_is_recorded_once() -> None:
+    class Talker(_RecordingProvider):
+        async def stream_reply(self, messages, persona, config):  # noqa: ANN001, ANN201
+            for part in ("I feel so alone. ", "I want to ", "end my life."):
+                yield part
+
+    log = _Log()
+    service = ChatService(
+        _FixedResolver(Talker(), is_uncensored=True), UncensoredSafetyGuard(), _StubImageResolver(),
+        ImageContentGuard(), _StubVideoResolver(), VideoContentGuard(), crisis_log=log,
+    )
+
+    chunks = [c async for c in service.stream_chunks(_say("tell me a sad story"), intimate_allowed=True)]
+
+    assert chunks[-2].type.value == "crisis" and "988" in (chunks[-2].content or "") and chunks[-1].type.value == "done"
+    assert [(e.source, e.level) for e in log.events] == [("model_reply", None)]

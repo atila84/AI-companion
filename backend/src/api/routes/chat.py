@@ -15,6 +15,7 @@ from src.api.deps import (
 )
 from src.models.auth import UserPublic
 from src.models.chat import ChatRequest
+from src.models.crisis_event import CrisisContext
 from src.personas.base import PersonaConfig
 from src.services.age_verification.service import AgeVerificationService
 from src.services.chat_service import AGE_VERIFICATION_REQUIRED, ChatService
@@ -67,14 +68,22 @@ async def stream_chat(
     # The 18+ tier needs a verified adult, by API as well as UI (S3.1.1). Decided before anything is
     # saved or streamed, so a refused request leaves no trace.
     verified = user is not None and await age.is_verified(user.id)
-    if not verified and chat_service.requires_intimate_tier(request, persona):
+    # A crisis disclosure is never refused for age: `ChatService` answers it with resources first (and, for a
+    # milder one, then declines only the 18+ model), so safety outranks the gate.
+    if not verified and chat_service.requires_intimate_tier(request, persona) and not chat_service.is_crisis(request):
         if user is None:
             raise HTTPException(status.HTTP_401_UNAUTHORIZED, AGE_VERIFICATION_REQUIRED)
         raise HTTPException(status.HTTP_403_FORBIDDEN, AGE_VERIFICATION_REQUIRED)
 
     if request.session_id is None:
         return StreamingResponse(
-            chat_service.stream_response(request, persona, intimate_allowed=verified), media_type="text/event-stream"
+            chat_service.stream_response(
+                request,
+                persona,
+                intimate_allowed=verified,
+                crisis_context=CrisisContext(user_id=user.id if user else None),
+            ),
+            media_type="text/event-stream",
         )
 
     if user is None:
@@ -88,7 +97,7 @@ async def stream_chat(
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, str(exc)) from None
 
     async def events() -> AsyncIterator[str]:
-        async for chunk in conversation.stream_turn(turn, persona, intimate_allowed=verified):
+        async for chunk in conversation.stream_turn(turn, persona, intimate_allowed=verified, user_id=user.id):
             yield format_sse(chunk)
 
     return StreamingResponse(events(), media_type="text/event-stream")

@@ -8,7 +8,7 @@ import uuid
 from datetime import datetime
 
 from sqlalchemy import CheckConstraint, DateTime, ForeignKey, Index, String, Text, UniqueConstraint, func
-from sqlalchemy.dialects.postgresql import UUID
+from sqlalchemy.dialects.postgresql import ARRAY, UUID
 from sqlalchemy.orm import Mapped, mapped_column
 
 from src.db import Base
@@ -203,6 +203,37 @@ class MemoryFactRow(Base):
             "category IN ('identity','preference','relationship','event','goal','other')", name="category_valid"
         ),
         CheckConstraint("confidence >= 0 AND confidence <= 1", name="confidence_range"),
+    )
+
+
+class CrisisEventRow(Base):
+    """The `crisis_events` table (S3.2.2): that a crisis intervention happened. **Never** message text.
+
+    The foreign keys are `SET NULL`, not `CASCADE`: deleting a user or a chat must not erase the
+    record that an intervention took place, because the annual SB 243 report counts them.
+    """
+
+    __tablename__ = "crisis_events"
+
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    user_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("users.id", ondelete="SET NULL"), nullable=True, index=True
+    )
+    session_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("chat_sessions.id", ondelete="SET NULL"), nullable=True
+    )
+    source: Mapped[str] = mapped_column(String(16), nullable=False)
+    level: Mapped[str | None] = mapped_column(String(16), nullable=True)
+    category: Mapped[str | None] = mapped_column(String(16), nullable=True)
+    signals: Mapped[list[str]] = mapped_column(ARRAY(String(40)), nullable=False, server_default="{}")
+    occurred_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=func.clock_timestamp(), index=True
+    )
+
+    __table_args__ = (
+        CheckConstraint("source IN ('user_message','model_reply')", name="source_valid"),
+        CheckConstraint("level IS NULL OR level IN ('passive','active','imminent')", name="level_valid"),
+        CheckConstraint("category IS NULL OR category IN ('suicide','self_harm')", name="category_valid"),
     )
 
 

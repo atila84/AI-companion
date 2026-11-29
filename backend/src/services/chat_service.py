@@ -1,10 +1,13 @@
 """Orchestrates persona wrapping, provider resolution, and streaming for one chat turn."""
 
+import logging
 from collections.abc import AsyncIterator
 
 from src.models.chat import ChatRequest, StreamChunk, StreamChunkType
 from src.personas.base import PersonaConfig
-from src.services.safety.crisis import CARE_INSTRUCTION, crisis_message
+from src.models.crisis_event import CrisisContext, CrisisEvent
+from src.services.safety.crisis import CARE_INSTRUCTION, CrisisAssessment, CrisisLevel, crisis_message
+from src.services.safety.crisis_log import CrisisEventLog, event_for, reply_event
 
 #: Stable code for "this needs a verified adult"; the HTTP layer and the UI both recognise it.
 AGE_VERIFICATION_REQUIRED = "age_verification_required"
@@ -20,6 +23,8 @@ from src.services.video_intent import detect_video_prompt
 from src.services.video_router import VideoProviderResolver
 from src.utils.sse import format_sse
 
+logger = logging.getLogger(__name__)
+
 
 class ChatService:
     """Turns a `ChatRequest` into a stream of SSE-framed `StreamChunk`s."""
@@ -32,6 +37,7 @@ class ChatService:
         image_content_guard: ImageContentGuard,
         video_resolver: VideoProviderResolver,
         video_content_guard: VideoContentGuard,
+        crisis_log: CrisisEventLog | None = None,
     ) -> None:
         """Initialize the service.
 
@@ -51,6 +57,8 @@ class ChatService:
                 resolved provider is not uncensored.
             video_resolver: Resolves a video-generation turn to a provider
                 and generation config. Mirrors `image_resolver`.
+            crisis_log: Records every crisis intervention (S3.2.2). `get_chat_service` always wires it;
+                `None` (tests only) records nothing.
             video_content_guard: Checks every video prompt the same way
                 `image_content_guard` checks image prompts.
         """
@@ -60,6 +68,28 @@ class ChatService:
         self._image_content_guard = image_content_guard
         self._video_resolver = video_resolver
         self._video_content_guard = video_content_guard
+        self._crisis_log = crisis_log
+
+    async def _record_crisis(self, event: CrisisEvent) -> None:
+        """Record an intervention; whatever happens, the user still gets their resources.
+
+        `DbCrisisEventLog` already never raises, but this is the one place a failure would otherwise
+        withhold crisis support from someone who needs it, so it is guarded here as well.
+        """
+        if self._crisis_log is None:
+            return
+        try:
+            await self._crisis_log.record(event)
+        except Exception as exc:  # noqa: BLE001
+            logger.error("crisis event NOT recorded: %s", type(exc).__name__)
+
+    def is_crisis(self, request: ChatRequest) -> bool:
+        """Whether the latest message is a crisis disclosure that must be answered with resources.
+
+        Routes use it so that **safety outranks the age gate**: someone typing "I want to die" while an
+        uncensored model is selected must get crisis resources, not "age verification required".
+        """
+        return self._safety_guard.assess(request.messages).needs_support
 
     def requires_intimate_tier(self, request: ChatRequest, persona: PersonaConfig | None = None) -> bool:
         """Whether this request would use the 18+ tier: an uncensored model, or the intimate mode.
@@ -79,7 +109,12 @@ class ChatService:
             return False
 
     async def stream_response(
-        self, request: ChatRequest, persona: PersonaConfig | None = None, *, intimate_allowed: bool = False
+        self,
+        request: ChatRequest,
+        persona: PersonaConfig | None = None,
+        *,
+        intimate_allowed: bool = False,
+        crisis_context: CrisisContext | None = None,
     ) -> AsyncIterator[str]:
         """Stream the reply as SSE-framed events.
 
@@ -92,11 +127,18 @@ class ChatService:
         Yields:
             SSE `data:` lines, one per chunk.
         """
-        async for chunk in self.stream_chunks(request, persona, intimate_allowed=intimate_allowed):
+        async for chunk in self.stream_chunks(
+            request, persona, intimate_allowed=intimate_allowed, crisis_context=crisis_context
+        ):
             yield format_sse(chunk)
 
     async def stream_chunks(
-        self, request: ChatRequest, persona: PersonaConfig | None = None, *, intimate_allowed: bool = False
+        self,
+        request: ChatRequest,
+        persona: PersonaConfig | None = None,
+        *,
+        intimate_allowed: bool = False,
+        crisis_context: CrisisContext | None = None,
     ) -> AsyncIterator[StreamChunk]:
         """Stream an SSE-framed companion reply for the given request.
 
@@ -108,6 +150,7 @@ class ChatService:
                 default persona, used for anonymous requests.
             intimate_allowed: Whether the caller has verified this user is an adult. **Defaults to
                 `False`**: forgetting to pass it closes the 18+ tier rather than opening it.
+            crisis_context: Who and where, recorded with any crisis intervention (no message text).
 
         Yields:
             Chunks: zero or more TOKEN chunks, or exactly one
@@ -120,7 +163,10 @@ class ChatService:
         # applies to every companion conversation (see safety/crisis.py and the published protocol).
         assessment = self._safety_guard.assess(request.messages)
         persona = persona or PersonaConfig()
+        context = crisis_context or CrisisContext()
         if assessment.needs_support:
+            # Exactly one record per intervention, written here and nowhere else (S3.2.2).
+            await self._record_crisis(event_for(assessment, context))
             yield StreamChunk(type=StreamChunkType.CRISIS, content=crisis_message(assessment))
             if assessment.pauses_companion:
                 yield StreamChunk(type=StreamChunkType.DONE)
@@ -183,7 +229,15 @@ class ChatService:
             async for token in stream:
                 yield StreamChunk(type=StreamChunkType.TOKEN, content=token)
             yield StreamChunk(type=StreamChunkType.DONE)
-        except (ProviderError, SafetyInterventionError) as exc:
+        except SafetyInterventionError:
+            # The *reply* tripped the output scan on an uncensored model: the user still gets the resources.
+            await self._record_crisis(reply_event(context))
+            yield StreamChunk(
+                type=StreamChunkType.CRISIS,
+                content=crisis_message(CrisisAssessment(level=CrisisLevel.ACTIVE, category="suicide")),
+            )
+            yield StreamChunk(type=StreamChunkType.DONE)
+        except ProviderError as exc:
             yield StreamChunk(type=StreamChunkType.ERROR, content=str(exc))
 
     async def _stream_image_response(
