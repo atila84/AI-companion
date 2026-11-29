@@ -241,7 +241,7 @@ billing entirely (`../VISION.md` §4.1).
 |---|---|---|
 | S4.2.1 | As a business, I can see per-user cost | `DONE` |
 | S4.2.2 | As a business, fair-use limits prevent negative-margin users | `DONE` |
-| S4.2.3 | As a user, I can see my own usage against my quota | `WIP` |
+| S4.2.3 | As a user, I can see my own usage against my quota | `DONE` |
 
 `usage_events` from day one — **do not wait for Epic 4** to start recording cost. Margin
 inverts at ~6× median usage (`../VISION.md` §5); the trigger to ship limits is any user
