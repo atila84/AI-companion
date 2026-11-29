@@ -28,10 +28,12 @@ NOW = datetime(2026, 1, 1, tzinfo=timezone.utc)
 ALICE, BOB = uuid.uuid4(), uuid.uuid4()
 
 
-def _persona(*, slug: str | None = None, user_id: uuid.UUID | None = None, mode: str = "companionship", **text: str) -> PersonaRecord:
+def _persona(
+    *, slug: str | None = None, user_id: uuid.UUID | None = None, mode: str = "companionship", name: str | None = None, **text: str
+) -> PersonaRecord:
     fields = {"backstory": "", "personality": "", "tone": "", "system_text": ""} | text
     return PersonaRecord(
-        id=uuid.uuid4(), user_id=user_id, slug=slug, name=slug or "Custom", default_mode=mode,  # type: ignore[arg-type]
+        id=uuid.uuid4(), user_id=user_id, slug=slug, name=name or slug or "Custom", default_mode=mode,  # type: ignore[arg-type]
         created_at=NOW, **fields,
     )
 
@@ -285,3 +287,79 @@ async def test_chat_persona_for_a_new_user_is_the_default_prompt(world) -> None:
     config = await service.chat_persona(ALICE)
 
     assert compose_system_prompt(config) == BASE_SYSTEM_INSTRUCTIONS
+
+
+# --- picking a starter persona (S2.5.1) ----------------------------------------------
+
+
+@pytest.fixture
+def picker():
+    default = _persona(slug="companion", name="Default Companion")
+    storyteller = _persona(slug="storyteller", mode="roleplay", name="Storyteller", backstory="A game master.")
+    romantic = _persona(slug="romantic-partner", mode="intimate", name="Romantic Partner")
+    personas, companions, commits = FakePersonas(default, storyteller, romantic), FakeCompanions(), Commits()
+    service = CompanionService(companions, personas, commits)  # type: ignore[arg-type]
+    return service, default, storyteller, romantic
+
+
+async def test_picking_a_starter_adopts_its_name_and_mode_when_the_user_never_customised(picker) -> None:
+    service, default, storyteller, _ = picker
+    companion = (await service.list_for_user(ALICE))[0]
+    assert companion.name == default.name
+
+    updated = await service.update(ALICE, companion.id, UpdateCompanionRequest(persona_id=storyteller.id))
+
+    assert (updated.name, updated.mode, updated.persona.id) == ("Storyteller", "roleplay", storyteller.id)
+
+
+async def test_a_name_the_user_chose_survives_switching_persona(picker) -> None:
+    service, _, storyteller, _ = picker
+    companion = (await service.list_for_user(ALICE))[0]
+    await service.update(ALICE, companion.id, UpdateCompanionRequest(name="Nova"))
+
+    updated = await service.update(ALICE, companion.id, UpdateCompanionRequest(persona_id=storyteller.id))
+
+    assert updated.name == "Nova" and updated.mode == "roleplay"
+
+
+async def test_an_explicit_name_or_mode_in_the_same_request_wins(picker) -> None:
+    service, _, storyteller, _ = picker
+    companion = (await service.list_for_user(ALICE))[0]
+
+    updated = await service.update(
+        ALICE, companion.id, UpdateCompanionRequest(persona_id=storyteller.id, name="Sage", mode="companionship")
+    )
+
+    assert (updated.name, updated.mode) == ("Sage", "companionship")
+
+
+async def test_picking_an_intimate_persona_does_not_by_itself_enter_the_intimate_tier(picker) -> None:
+    """The mode only escalates when the client asks for it explicitly (after confirming with the user)."""
+    service, _, _, romantic = picker
+    companion = (await service.list_for_user(ALICE))[0]
+
+    picked = await service.update(ALICE, companion.id, UpdateCompanionRequest(persona_id=romantic.id))
+    confirmed = await service.update(ALICE, companion.id, UpdateCompanionRequest(mode="intimate"))
+
+    assert picked.mode == "companionship" and picked.name == "Romantic Partner"
+    assert confirmed.mode == "intimate"
+
+
+async def test_leaving_an_intimate_persona_drops_back_to_the_new_personas_tier(picker) -> None:
+    service, _, storyteller, romantic = picker
+    companion = (await service.list_for_user(ALICE))[0]
+    await service.update(ALICE, companion.id, UpdateCompanionRequest(persona_id=romantic.id, mode="intimate"))
+
+    updated = await service.update(ALICE, companion.id, UpdateCompanionRequest(persona_id=storyteller.id))
+
+    assert updated.mode == "roleplay"
+
+
+async def test_re_picking_the_same_persona_changes_nothing(picker) -> None:
+    service, default, *_ = picker
+    companion = (await service.list_for_user(ALICE))[0]
+    await service.update(ALICE, companion.id, UpdateCompanionRequest(mode="roleplay"))
+
+    again = await service.update(ALICE, companion.id, UpdateCompanionRequest(persona_id=default.id))
+
+    assert again.mode == "roleplay", "same persona: the user's mode is not reset"

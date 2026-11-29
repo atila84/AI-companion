@@ -209,3 +209,31 @@ async def test_a_garbage_session_cookie_falls_back_to_anonymous_instead_of_faili
 
     assert response.status_code == 200
     assert recorder.persona == PersonaConfig()
+
+
+async def test_picking_the_storyteller_changes_who_answers_the_next_chat(app, client: httpx.AsyncClient) -> None:
+    """S2.5.1: one PATCH with only `persona_id` renames, re-tiers and re-voices the companion."""
+    recorder = RecordingChat()
+    app.dependency_overrides[get_chat_service] = lambda: recorder
+    companion = (await client.get("/api/companions")).json()[0]
+
+    response = await client.patch(
+        f"/api/companions/{companion['id']}", json={"persona_id": await starter_id(client, "storyteller")}, headers=csrf(client)
+    )
+
+    assert response.status_code == 200
+    assert (response.json()["name"], response.json()["mode"]) == ("Storyteller", "roleplay")
+    await client.post("/api/chat/stream", json={"messages": [{"role": "user", "content": "hi"}]})
+    assert recorder.persona is not None and recorder.persona.mode == "roleplay"
+    assert "game master" in compose_system_prompt(recorder.persona) and "Your name is Storyteller." in compose_system_prompt(recorder.persona)
+
+
+async def test_picking_the_romantic_starter_alone_does_not_enter_the_intimate_tier(client: httpx.AsyncClient) -> None:
+    companion = (await client.get("/api/companions")).json()[0]
+
+    picked = await client.patch(
+        f"/api/companions/{companion['id']}", json={"persona_id": await starter_id(client, "romantic-partner")}, headers=csrf(client)
+    )
+    confirmed = await client.patch(f"/api/companions/{companion['id']}", json={"mode": "intimate"}, headers=csrf(client))
+
+    assert picked.json()["mode"] == "companionship" and confirmed.json()["mode"] == "intimate"

@@ -112,11 +112,32 @@ class CompanionService:
             persona = await self._personas.get(request.persona_id)
             if persona is None or persona.user_id not in (None, user_id):
                 raise PersonaNotFoundError(str(request.persona_id))
+            if request.persona_id != companion.persona_id:
+                changes |= await self._follow_persona(companion, persona, request)
 
         if changes:
             companion = await self._companions.update(companion_id, **changes)
             await self._commit()
         return await self._public(companion)
+
+    async def _follow_persona(
+        self, companion: CompanionRecord, persona: PersonaRecord, request: UpdateCompanionRequest
+    ) -> dict[str, str]:
+        """What else changes when the user picks a different persona, unless they said otherwise.
+
+        - The name follows the persona **only if the user never renamed the companion** (its name still
+          equals the old persona's), so a name they chose is never overwritten.
+        - The mode follows the persona's default, **except** that picking an `intimate` persona never
+          moves the companion into the intimate tier by itself: that needs an explicit `mode` in the
+          request, so the client can ask the user to confirm first (age verification, S3.1.1, will hook in there).
+        """
+        follow: dict[str, str] = {}
+        old = await self._personas.get(companion.persona_id)
+        if request.name is None and old is not None and companion.name == old.name:
+            follow["name"] = persona.name
+        if request.mode is None and persona.default_mode != "intimate":
+            follow["mode"] = persona.default_mode
+        return follow
 
     async def chat_persona(self, user_id: UUID) -> PersonaConfig:
         """Return the persona config chat should use for this user.

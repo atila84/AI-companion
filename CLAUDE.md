@@ -155,6 +155,12 @@ Properties that must survive any persona-authoring feature (`SPEC.md` §3):
   Persona text is user-authored and unscreened, so it must not be able to pick a more permissive tier.
   `tests/unit/test_companion_service.py` pins both with hostile persona text.
 - The default starter is deliberately empty, so it composes to exactly the original base prompt.
+- **Picking a persona (S2.5.1)** — `CompanionPanel.tsx` -> `PATCH /api/companions/{id}`. When the persona
+  changes, `CompanionService._follow_persona` also renames the companion **only if its name still equals the old
+  persona's** (a name the user chose is never overwritten) and adopts the persona's default mode, **except** that
+  picking an `intimate` persona never enters the intimate tier by itself: the client must send `mode: "intimate"`
+  explicitly (the UI asks the user to confirm first). That explicit-mode requirement is where age verification
+  (S3.1.1) must hook in. Memory belongs to the companion, so it survives a persona switch.
 - **Known gap:** nothing yet gates `intimate` behind age verification (`VISION.md` §4.3 calls it a
   v1 blocker). A companion can be switched to `intimate` by any signed-in user today.
 

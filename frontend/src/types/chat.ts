@@ -108,3 +108,25 @@ export interface MemoryFact {
   source: SourceSession | null;
   updated_at: string;
 }
+
+export type CompanionMode = "companionship" | "roleplay" | "intimate";
+
+/** A character a companion can play. Mirrors backend `PersonaPublic`. */
+export interface Persona {
+  id: string;
+  slug: string | null;
+  name: string;
+  backstory: string;
+  personality: string;
+  tone: string;
+  default_mode: CompanionMode;
+}
+
+/** The user's relationship with a persona. Mirrors backend `CompanionPublic`. */
+export interface Companion {
+  id: string;
+  name: string;
+  mode: CompanionMode;
+  persona: Persona;
+  created_at: string;
+}
