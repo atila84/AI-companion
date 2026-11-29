@@ -7,8 +7,9 @@ message. This service loads the earlier history, saves the user's message
 (so a reload the instant a reply finishes already shows it).
 """
 
+import logging
 from collections.abc import AsyncIterator, Awaitable, Callable, Coroutine
-from typing import Any
+from typing import Any, Protocol
 from uuid import UUID
 
 from pydantic import BaseModel
@@ -29,8 +30,21 @@ from src.repositories.message_repository import MessageRepository
 from src.services.chat_service import ChatService
 from src.models.chat_session import ChatSessionRecord
 from src.services.chat_session_service import ChatSessionNotFoundError
+from src.models.memory import MemoryFactRecord
+from src.services.memory_assembly import assemble_memory_block
 from src.services.memory_extraction import MemoryExtractor
 from src.utils.background import spawn_background
+
+logger = logging.getLogger(__name__)
+
+
+class FactReader(Protocol):
+    """What this service needs to read a companion's facts (`MemoryRepository` fits)."""
+
+    async def list_current(self, companion_id: UUID) -> list[MemoryFactRecord]:
+        """Return the companion's live facts."""
+        ...
+
 
 #: Mirrors `ChatMessage.content`'s cap, which history loaded for a model must satisfy.
 _MAX_CONTENT = 8000
@@ -47,6 +61,7 @@ class PreparedTurn(BaseModel):
     companion_id: UUID
     user_message_id: UUID
     request: ChatRequest
+    memory_block: str | None = None
 
 
 def _for_model(message: MessageRecord) -> ChatMessage | None:
@@ -78,6 +93,8 @@ class ConversationService:
         history_limit: int,
         memory: MemoryExtractor | None = None,
         spawn: Callable[..., Any] = lambda coro, name: spawn_background(coro, name=name),
+        facts: FactReader | None = None,
+        memory_budget_tokens: int = 0,
     ) -> None:
         """Initialize the service.
 
@@ -90,6 +107,8 @@ class ConversationService:
             memory: Learns facts from finished exchanges; `None` disables it.
             spawn: Starts a coroutine detached from the request. Injectable so
                 tests can run (or withhold) the background work deterministically.
+            facts: Reads remembered facts for the prompt; `None` disables it.
+            memory_budget_tokens: Cap on the facts block; `0` disables it.
         """
         self._sessions = sessions
         self._messages = messages
@@ -97,6 +116,8 @@ class ConversationService:
         self._commit = commit
         self._history_limit = history_limit
         self._memory = memory
+        self._facts = facts
+        self._memory_budget = memory_budget_tokens
         self._spawn: Callable[[Coroutine[Any, Any, Any], str], Any] = spawn
 
     async def list_messages(self, user_id: UUID, session_id: UUID, *, limit: int = 100) -> list[MessagePublic]:
@@ -139,6 +160,7 @@ class ConversationService:
             raise InvalidTurnError("A saved session takes exactly one new user message; the server keeps the history")
         session = await self._require_owned(user_id, session_id)
 
+        memory_block = await self._remembered(session.companion_id)
         history = [
             m for m in map(_for_model, await self._messages.list_recent(session_id, limit=self._history_limit)) if m
         ]
@@ -151,7 +173,23 @@ class ConversationService:
             companion_id=session.companion_id,
             user_message_id=saved.id,
             request=request.model_copy(update={"messages": [*history, new_message], "session_id": None}),
+            memory_block=memory_block,
         )
+
+    async def _remembered(self, companion_id: UUID) -> str | None:
+        """Build the prompt block of remembered facts; any failure means "remember nothing".
+
+        A broken memory (an unreadable row, a rotated-away key) must not take
+        chat down with it. Only the exception type is logged: messages can
+        contain what the user told the companion.
+        """
+        if self._facts is None or self._memory_budget <= 0:
+            return None
+        try:
+            return assemble_memory_block(await self._facts.list_current(companion_id), self._memory_budget)
+        except Exception as exc:  # noqa: BLE001 - degrade to no memory, never fail the turn
+            logger.warning("Memory assembly failed: %s", type(exc).__name__)
+            return None
 
     def _learn_from(self, turn: PreparedTurn, reply_text: str, persona: PersonaConfig | None) -> None:
         """Start fact extraction for this exchange without waiting for it.
@@ -192,6 +230,8 @@ class ConversationService:
         """
         text: list[str] = []
         media: tuple[str, MediaType] | None = None
+        if turn.memory_block:
+            persona = (persona or PersonaConfig()).model_copy(update={"memory_block": turn.memory_block})
 
         async for chunk in self._chat.stream_chunks(turn.request, persona):
             if chunk.type == StreamChunkType.TOKEN and chunk.content:

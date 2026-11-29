@@ -366,6 +366,9 @@ class Settings(BaseSettings):
             per-turn cost (one extra short call; `product.md` §9 decision 4).
         memory_extraction_timeout_seconds: Give up on one extraction after
             this long. It runs in the background, so this bounds resources, not latency.
+        memory_prompt_token_budget: Most (estimated) tokens of remembered facts
+            put into the system prompt per turn (S2.1.3). A hard cost cap:
+            `0` stops facts reaching the prompt without stopping extraction.
         cors_allow_origins: Origins allowed to call this API from a browser.
             Defaults to the local Vite dev server.
     """
@@ -411,6 +414,7 @@ class Settings(BaseSettings):
     memory_extraction_enabled: bool = True
     memory_extraction_model_id: str | None = None
     memory_extraction_timeout_seconds: int = Field(default=30, gt=0)
+    memory_prompt_token_budget: int = Field(default=400, ge=0, le=4000)
 
     cors_allow_origins: list[str] = ["http://localhost:5173"]
 

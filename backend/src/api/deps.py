@@ -18,7 +18,7 @@ from src.api.cookies import ACCESS_COOKIE
 from src.models.auth import UserPublic
 from src.personas.base import PersonaConfig
 from src.repositories.chat_session_repository import ChatSessionRepository
-from src.repositories.memory_repository import memory_scope
+from src.repositories.memory_repository import MemoryRepository, memory_scope
 from src.repositories.message_repository import MessageRepository
 from src.repositories.session_deps import _cipher_for
 from src.config import split_keys
@@ -27,6 +27,7 @@ from src.repositories.session_deps import (
     get_chat_session_repository,
     get_commit,
     get_companion_repository,
+    get_memory_repository,
     get_message_repository,
     get_persona_repository,
     get_session_repository,
@@ -241,6 +242,16 @@ def get_conversation_service(
     commit: Callable[[], Awaitable[None]] = Depends(get_commit),
     settings: Settings = Depends(get_settings),
     memory: MemoryExtractor | None = Depends(get_memory_extractor),
+    facts: MemoryRepository = Depends(get_memory_repository),
 ) -> ConversationService:
     """Return a `ConversationService` wired to this request's session and history limit."""
-    return ConversationService(sessions, messages, chat, commit, settings.chat_history_limit, memory)
+    return ConversationService(
+        sessions,
+        messages,
+        chat,
+        commit,
+        settings.chat_history_limit,
+        memory,
+        facts=facts,
+        memory_budget_tokens=settings.memory_prompt_token_budget,
+    )

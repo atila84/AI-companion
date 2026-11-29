@@ -302,3 +302,79 @@ async def test_list_messages_refuses_someone_elses_session() -> None:
 
     with pytest.raises(ChatSessionNotFoundError):
         await service.list_messages(BOB, SESSION)
+
+
+# --- remembered facts in the prompt (S2.1.3) ------------------------------------
+
+
+class FakeFacts:
+    def __init__(self, facts: list | None = None, *, fail: bool = False) -> None:
+        self.facts, self.fail = facts or [], fail
+        self.asked: list[uuid.UUID] = []
+
+    async def list_current(self, companion_id: uuid.UUID) -> list:
+        self.asked.append(companion_id)
+        if self.fail:
+            raise RuntimeError("cannot decrypt")
+        return self.facts
+
+
+def _fact(key: str, value: str):  # noqa: ANN202
+    from tests.unit.test_memory_assembly import fact
+
+    return fact(key, value)
+
+
+def build_with_memory(facts: FakeFacts, budget: int = 400):
+    messages, chat = FakeMessages(), FakeChat(tok("hi"), DONE)
+    service = ConversationService(
+        FakeSessions(), messages, chat, Commits(), 50, facts=facts, memory_budget_tokens=budget  # type: ignore[arg-type]
+    )
+    return service, chat
+
+
+async def test_remembered_facts_reach_the_persona_the_model_sees() -> None:
+    service, chat = build_with_memory(FakeFacts([_fact("pet_name", "Biscuit")]))
+
+    await run(service, request("hi"))
+
+    assert chat.persona is not None and chat.persona.memory_block is not None
+    assert "- pet name: Biscuit" in chat.persona.memory_block
+
+
+async def test_the_supplied_persona_is_kept_when_memory_is_added() -> None:
+    service, chat = build_with_memory(FakeFacts([_fact("a", "b")]))
+    turn = await service.prepare_turn(ALICE, request("hi"))
+
+    [c async for c in service.stream_turn(turn, PersonaConfig(name="Mira", mode="roleplay"))]
+
+    assert chat.persona is not None and (chat.persona.name, chat.persona.mode) == ("Mira", "roleplay")
+
+
+async def test_no_facts_means_no_block() -> None:
+    service, chat = build_with_memory(FakeFacts([]))
+    await run(service, request("hi"))
+    assert chat.persona is not None and chat.persona.memory_block is None
+
+
+async def test_a_zero_budget_switches_facts_off_without_reading_them() -> None:
+    facts = FakeFacts([_fact("a", "b")])
+    service, chat = build_with_memory(facts, budget=0)
+    await run(service, request("hi"))
+    assert facts.asked == [] and chat.persona is not None and chat.persona.memory_block is None
+
+
+async def test_a_broken_memory_degrades_to_no_memory_and_the_chat_still_works() -> None:
+    service, chat = build_with_memory(FakeFacts(fail=True))
+
+    chunks = await run(service, request("hi"))
+
+    assert [c.type for c in chunks] == [T, D]
+    assert chat.persona is not None and chat.persona.memory_block is None
+
+
+async def test_facts_are_read_for_the_sessions_own_companion() -> None:
+    facts = FakeFacts()
+    service, _ = build_with_memory(facts)
+    turn = await service.prepare_turn(ALICE, request("hi"))
+    assert facts.asked == [turn.companion_id]

@@ -89,6 +89,9 @@ class PersonaConfig(BaseModel):
     name: str = "Default Companion"
     persona_instructions: str | None = None
     mode: Literal["companionship", "roleplay", "intimate"] = "companionship"
+    memory_block: str | None = None
+    """What the companion remembers about the user (`memory_assembly`), appended
+    last so it can never precede or override the base instructions."""
 
 
 def compose_system_prompt(persona: PersonaConfig) -> str:
@@ -100,12 +103,15 @@ def compose_system_prompt(persona: PersonaConfig) -> str:
     Returns:
         The base instructions for `persona.mode` (see
         `INTIMATE_MODE_SYSTEM_INSTRUCTIONS` vs `BASE_SYSTEM_INSTRUCTIONS`),
-        followed by the persona's own instructions, if any.
+        followed by the persona's own instructions, if any, then remembered
+        facts about the user, if any.
     """
     base = INTIMATE_MODE_SYSTEM_INSTRUCTIONS if persona.mode == "intimate" else BASE_SYSTEM_INSTRUCTIONS
     parts = [base]
     if persona.persona_instructions:
         parts.append(persona.persona_instructions)
+    if persona.memory_block:
+        parts.append(persona.memory_block)
     return "\n\n".join(parts)
 
 

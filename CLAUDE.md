@@ -210,7 +210,15 @@ contain user content). Rules that must hold:
 - **Deleting a fact must delete its history too** (`delete_with_history`): the self-referencing foreign
   key sets `superseded_by` to NULL, which would turn old versions back into live facts.
 - Reconcile-and-write runs under a **per-companion lock** (`_lock_for`), re-reading memory inside it;
-  the model call is outside the lock. Not yet: using facts in prompts (S2.1.3).
+  the model call is outside the lock.
+- **Facts in the prompt (S2.1.3).** `ConversationService.prepare_turn` reads the companion's live facts,
+  `services/memory_assembly.py::assemble_memory_block` (pure) picks pinned-then-recent facts that fit
+  `MEMORY_PROMPT_TOKEN_BUDGET` (default 400, `0` = off), and `stream_turn` puts the result in
+  `PersonaConfig.memory_block`. `compose_system_prompt` appends it **last**, after the base prompt and the
+  persona, framed as background not instructions. Tokens are estimated (3 chars/token, pessimistic), and the
+  cap is hard, pinned facts included. A failure reading facts means "remember nothing", never a failed turn.
+  Only saved conversations get memory; stateless chat has no companion. Access frequency (`product.md` §5)
+  is not tracked yet.
 
 ### Safety layer
 

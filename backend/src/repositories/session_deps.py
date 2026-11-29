@@ -15,7 +15,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from src.config import Settings, get_settings, split_keys
 from src.db import get_session
 from src.repositories.encryption import ContentCipher, FernetCipher
-from src.repositories.memory_repository import memory_scope
+from src.repositories.memory_repository import MemoryRepository, memory_scope
 from src.repositories.message_repository import MessageRepository
 from src.repositories.chat_session_repository import ChatSessionRepository
 from src.repositories.companion_repository import CompanionRepository, PersonaRepository
@@ -64,3 +64,10 @@ async def get_message_repository(
 ) -> MessageRepository:
     """Return a `MessageRepository` that encrypts with the configured keys."""
     return MessageRepository(session, _cipher_for(tuple(split_keys(settings.message_encryption_keys))))
+
+
+async def get_memory_repository(
+    session: AsyncSession = Depends(get_session), settings: Settings = Depends(get_settings)
+) -> MemoryRepository:
+    """Return a `MemoryRepository` that decrypts with the configured keys."""
+    return MemoryRepository(session, _cipher_for(tuple(split_keys(settings.message_encryption_keys))))
