@@ -205,7 +205,7 @@ billing, age verification.
 |---|---|---|
 | S3.2.1 | As a business, I have a documented, published crisis protocol | `DONE` |
 | S3.2.2 | As a business, crisis referrals are logged for annual reporting | `DONE` |
-| S3.2.3 | As a user, I see clear AI and suitability disclosures | `TODO` |
+| S3.2.3 | As a user, I see clear AI and suitability disclosures | `DONE` |
 
 **S3.2.1** — upgrade `services/safety/uncensored_guard.py` beyond the keyword placeholder it
 declares itself to be. SB 243 expects evidence-based measurement of suicidal ideation, and
