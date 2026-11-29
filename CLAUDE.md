@@ -257,6 +257,17 @@ contain user content). Rules that must hold:
   injects no facts/summaries/recall and starts no extraction, summary or idle sweep; stored memory is kept and
   editable. Background writers re-check the flag at write time (like the reset stamp). If the flag cannot be read,
   memory stays **off** (privacy fails closed).
+  **Forgetting a fact also blanks the summaries of the chats it (and its earlier values) came from**
+  (`SessionSummaryRepository.blank`: text erased, cursor kept so it is not rebuilt from the same messages);
+  otherwise episodic recall would keep restating it. Found by the recall eval. Not covered: a mention in a chat
+  where nothing was extracted, and the raw messages (those are the user's conversations, deleted with the chat).
+- **Recall eval (S2.4.1)** — `tests/integration/recall_eval/` (`pytest -s tests/integration/recall_eval` prints the
+  scorecard). Scripted multi-session scenarios run through the **real** services and Postgres, with a deterministic
+  stand-in for the extractor/summarizer model, then probe a fresh session's system prompt for what it must and must
+  not contain (recall, corrections, forgetting, user edits, pinning under a budget, reset, pause, no cross-user
+  leaks). It tests the pipeline, not model quality, so it is stable enough to gate CI. **Any change to memory should
+  add or adjust a scenario here**; a bug found by it (the summary leak above) belongs here as a scenario first.
+  Not yet: a mode that runs the same scenarios against a real model to score extraction quality.
 
 ### Safety layer
 

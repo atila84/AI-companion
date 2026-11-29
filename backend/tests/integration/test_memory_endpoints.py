@@ -457,3 +457,24 @@ async def test_a_paused_companion_gets_no_memory_in_its_prompt(app, ada, db_sess
         assert "Biscuit" not in compose_system_prompt(seen[-1])
     finally:
         app.dependency_overrides.pop(get_chat_service, None)
+
+
+async def test_forgetting_a_fact_also_clears_the_summary_of_the_chat_it_came_from(ada, db_session) -> None:
+    """Found by the recall eval: a summary restating a forgotten fact kept it recallable."""
+    from src.repositories.summary_repository import SessionSummaryRepository
+
+    companion = await companion_of(ada)
+    learned_in = uuid.UUID((await ada.post("/api/sessions", json={}, headers=csrf(ada))).json()["id"])
+    other = uuid.UUID((await ada.post("/api/sessions", json={}, headers=csrf(ada))).json()["id"])
+    await summarise(db_session, learned_in, companion, "They said their favourite colour is green.")
+    await summarise(db_session, other, companion, "They discussed a trip to Lisbon.")
+    message = (await MessageRepository(db_session, CIPHER).list_recent(learned_in, limit=1))[0]
+    await remember(db_session, companion, "favourite_colour", "green", source=message.id)
+
+    await ada.delete(f"/api/memory/facts/{await fact_id(ada, 'favourite_colour')}", headers=csrf(ada))
+
+    repo = SessionSummaryRepository(db_session, CIPHER)
+    cleared, untouched = await repo.get(learned_in), await repo.get(other)
+    assert cleared is not None and cleared.summary == "", "text erased"
+    assert cleared.covers_to is not None and cleared.message_count == 4, "cursor kept so it is not rebuilt from the same messages"
+    assert untouched is not None and untouched.summary == "They discussed a trip to Lisbon."

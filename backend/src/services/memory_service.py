@@ -44,6 +44,10 @@ class FactStore(Protocol):
         """Forget a fact and its earlier versions."""
         ...
 
+    async def history_of(self, fact_id: UUID) -> list[MemoryFactRecord]:
+        """Return the earlier values the fact replaced."""
+        ...
+
     async def is_enabled(self, companion_id: UUID) -> bool:
         """Whether memory is on."""
         ...
@@ -57,6 +61,14 @@ class FactStore(Protocol):
         ...
 
 
+class SummaryStore(Protocol):
+    """The slice of `SessionSummaryRepository` the memory screen needs."""
+
+    async def blank(self, session_ids: list[UUID]) -> int:
+        """Erase the text of these sessions' summaries."""
+        ...
+
+
 class MemoryFactNotFoundError(Exception):
     """Raised when a fact does not exist *or belongs to someone else* (one error, so ids cannot be probed)."""
 
@@ -65,7 +77,11 @@ class MemoryService:
     """Lists a user's companion's memory. Every call is scoped to the signed-in user's own companion."""
 
     def __init__(
-        self, companions: CompanionLookup, facts: FactStore, commit: Callable[[], Awaitable[None]]
+        self,
+        companions: CompanionLookup,
+        facts: FactStore,
+        commit: Callable[[], Awaitable[None]],
+        summaries: SummaryStore,
     ) -> None:
         """Initialize the service.
 
@@ -73,10 +89,12 @@ class MemoryService:
             companions: Finds the user's companion; the only way in, so ids from a client are never trusted.
             facts: Fact persistence.
             commit: Commits the current transaction.
+            summaries: Lets forgetting a fact also clear the chat summaries that restate it.
         """
         self._companions = companions
         self._facts = facts
         self._commit = commit
+        self._summaries = summaries
 
     @staticmethod
     def _public(fact: MemoryFactRecord, sources: dict[UUID, SourceSession]) -> MemoryFactPublic:
@@ -137,7 +155,12 @@ class MemoryService:
         """
         companion = await self._companions.primary_companion(user_id)
         async with companion_lock(companion.id):
-            await self._owned(user_id, fact_id)
+            _, fact = await self._owned(user_id, fact_id)
+            # The summaries of the chats this fact (and the values it replaced) came from may restate
+            # it, so forgetting the fact without them would leave it recallable through episodic memory.
+            versions = [fact, *await self._facts.history_of(fact_id)]
+            sources = await self._facts.source_sessions([v.source_message_id for v in versions if v.source_message_id])
+            await self._summaries.blank([s.id for s in sources.values()])
             await self._facts.delete_with_history(fact_id)
             await self._commit()
 

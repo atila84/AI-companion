@@ -113,6 +113,8 @@ def assemble_recall_block(summaries: Sequence[SessionSummaryRecord], budget_toke
     lines: list[str] = []
     for summary in sorted(summaries, key=lambda s: s.covers_to, reverse=True):
         text = " ".join(summary.summary.split())
+        if not text:
+            continue  # blanked when the user forgot a fact from that chat
         prefix = f"- {summary.covers_to.date().isoformat()}: "
         cost = estimate_tokens(prefix + text) + 1
         if used + cost <= budget_tokens:

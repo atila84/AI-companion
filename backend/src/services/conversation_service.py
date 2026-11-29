@@ -216,7 +216,7 @@ class ConversationService:
             user_message_id=saved.id,
             request=request.model_copy(update={"messages": [*history, new_message], "session_id": None}),
             memory_block=memory_block,
-            session_summary=summary.summary if summary else None,
+            session_summary=(summary.summary or None) if summary else None,
             earlier_sessions=earlier,
             first_turn=first_turn and enabled,
             memory_enabled=enabled,

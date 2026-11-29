@@ -5,7 +5,7 @@ from contextlib import AbstractAsyncContextManager, asynccontextmanager
 from datetime import datetime
 from uuid import UUID
 
-from sqlalchemy import and_, func as sa_func, or_, select
+from sqlalchemy import and_, func as sa_func, or_, select, update
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.sql import func
@@ -47,6 +47,26 @@ class SessionSummaryRepository:
         result = await self._session.execute(select(SessionSummaryRow).where(SessionSummaryRow.session_id == session_id))
         row = result.scalar_one_or_none()
         return self._to_record(row) if row else None
+
+    async def blank(self, session_ids: list[UUID]) -> int:
+        """Erase the text of these sessions' summaries but keep their cursor.
+
+        Used when the user forgets a fact: the summary of the chat it came from may restate
+        it. The row stays (with empty text and the same `covers_to`) so the summarizer does
+        not rebuild the summary from the very messages the user wanted forgotten.
+
+        Returns:
+            How many summaries were blanked.
+        """
+        if not session_ids:
+            return 0
+        result = await self._session.execute(
+            update(SessionSummaryRow)
+            .where(SessionSummaryRow.session_id.in_(session_ids))
+            .values(summary_ciphertext=self._cipher.encrypt(""), updated_at=func.clock_timestamp())
+        )
+        await self._session.flush()
+        return int(result.rowcount)
 
     async def memory_reset_at(self, companion_id: UUID) -> datetime | None:
         """When the user last wiped this companion's memory; nothing older may be summarised."""

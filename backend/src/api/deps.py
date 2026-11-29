@@ -243,9 +243,10 @@ def get_memory_service(
     companions: CompanionService = Depends(get_companion_service),
     facts: MemoryRepository = Depends(get_memory_repository),
     commit: Callable[[], Awaitable[None]] = Depends(get_commit),
+    summaries: SessionSummaryRepository = Depends(get_summary_repository),
 ) -> MemoryService:
     """Return a `MemoryService` wired to this request's session."""
-    return MemoryService(companions, facts, commit)
+    return MemoryService(companions, facts, commit, summaries)
 
 
 def get_session_summarizer(
