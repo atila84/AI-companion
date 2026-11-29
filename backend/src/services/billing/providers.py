@@ -31,6 +31,9 @@ class NoProvider:
     async def cancel(self, provider_ref: str) -> None:  # pragma: no cover - nothing is ever subscribed
         """Nothing to cancel."""
 
+    async def resume(self, provider_ref: str) -> None:  # pragma: no cover - nothing is ever subscribed
+        """Nothing to resume."""
+
 
 class DevStubProvider:
     """**Development only.** Takes no payment: a checkout is 'paid' at once. Webhooks are real in form: signed JSON.
@@ -63,6 +66,9 @@ class DevStubProvider:
             raise WebhookVerificationError("malformed event") from None
 
     async def cancel(self, provider_ref: str) -> None:
+        """Nothing to do: the stub has no processor-side state."""
+
+    async def resume(self, provider_ref: str) -> None:
         """Nothing to do: the stub has no processor-side state."""
 
 

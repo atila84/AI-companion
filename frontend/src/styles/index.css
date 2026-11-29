@@ -676,3 +676,22 @@ body {
 .billing-current {
   margin: 1rem 0 0.5rem;
 }
+
+.billing-manage {
+  margin: 0.75rem 0;
+  padding: 0.75rem 1rem;
+  border: 1px solid #ddd;
+  border-radius: 8px;
+  background: #fafafa;
+}
+
+.billing-manage p {
+  margin: 0 0 0.5rem;
+  font-size: 0.9rem;
+}
+
+.billing-cancel {
+  background: #fff;
+  color: #b00020;
+  border: 1px solid #b00020;
+}

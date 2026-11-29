@@ -8,11 +8,12 @@ from pydantic import BaseModel, ConfigDict, Field
 from src.api.cookies import require_csrf
 from src.api.deps import get_billing_service, get_current_user
 from src.models.auth import UserPublic
-from src.models.billing import BillingStatus, SubscriptionStatus
+from src.models.billing import BillingStatus, InvoicePublic, SubscriptionStatus
 from src.services.billing.base import BillingUnavailableError, WebhookVerificationError
 from src.services.billing.service import (
     AlreadySubscribedError,
     BillingService,
+    NoSubscriptionError,
     PlanNotFoundError,
     UnknownSubscriptionError,
 )
@@ -61,6 +62,43 @@ async def start_checkout(
     except BillingUnavailableError:
         raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, "billing_unavailable") from None
     return CheckoutResult(status=state, redirect_url=url)
+
+
+@router.post("/cancel", dependencies=[Depends(require_csrf)])
+async def cancel_subscription(
+    user: UserPublic = Depends(get_current_user), service: BillingService = Depends(get_billing_service)
+) -> BillingStatus:
+    """Cancel renewal, in one request, with no questions. The plan runs until the end of the period already paid for.
+
+    Idempotent. 404 if there is nothing to cancel.
+    """
+    try:
+        await service.cancel(user.id)
+    except NoSubscriptionError:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "no_subscription") from None
+    return await service.status(user.id)
+
+
+@router.post("/resume", dependencies=[Depends(require_csrf)])
+async def resume_subscription(
+    user: UserPublic = Depends(get_current_user), service: BillingService = Depends(get_billing_service)
+) -> BillingStatus:
+    """Undo a cancellation made earlier in the same paid period. 404 if there is nothing to resume."""
+    try:
+        await service.resume(user.id)
+    except NoSubscriptionError:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "no_subscription") from None
+    except BillingUnavailableError:
+        raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, "billing_unavailable") from None
+    return await service.status(user.id)
+
+
+@router.get("/invoices")
+async def list_invoices(
+    user: UserPublic = Depends(get_current_user), service: BillingService = Depends(get_billing_service)
+) -> list[InvoicePublic]:
+    """The signed-in user's billing history: every charge, with the descriptor it appeared under."""
+    return await service.invoices(user.id)
 
 
 @router.post("/webhook")

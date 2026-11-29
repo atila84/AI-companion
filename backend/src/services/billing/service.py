@@ -17,6 +17,8 @@ from src.config import Settings
 from src.models.billing import (
     BillingEvent,
     BillingStatus,
+    InvoicePublic,
+    InvoiceRecord,
     PlanPublic,
     SubscriptionPublic,
     SubscriptionRecord,
@@ -25,6 +27,8 @@ from src.models.billing import (
 from src.repositories.subscription_repository import SubscriptionRepository
 from src.services.billing.base import BillingProvider, BillingUnavailableError
 from src.services.billing.entitlements import FALLBACK_TIER, Entitlements
+from src.services.billing.receipts import build_receipt
+from src.services.email.mailer import EmailError, Mailer
 
 logger = logging.getLogger(__name__)
 
@@ -37,6 +41,10 @@ class PlanNotFoundError(Exception):
 
 class AlreadySubscribedError(Exception):
     """Raised when a user with a live subscription tries to start another (cancel the first, then switch)."""
+
+
+class NoSubscriptionError(Exception):
+    """Raised when asked to cancel or resume and the user has no live subscription (or nothing to undo)."""
 
 
 class UnknownSubscriptionError(Exception):
@@ -53,6 +61,7 @@ class BillingService:
         provider: BillingProvider,
         settings: Settings,
         commit: Callable[[], Awaitable[None]],
+        mailer: Mailer,
         now: Callable[[], datetime] | None = None,
     ) -> None:
         """Initialize the service.
@@ -62,12 +71,14 @@ class BillingService:
             provider: The payment processor seam.
             settings: Plans, grace period and entitlements.
             commit: Commits the current transaction.
+            mailer: Sends the receipt for every charge.
             now: Injectable clock, for tests.
         """
         self._subs = subscriptions
         self._provider = provider
         self._settings = settings
         self._commit = commit
+        self._mailer = mailer
         self._now = now or (lambda: datetime.now(timezone.utc))
         self._entitlements = Entitlements(settings)
 
@@ -89,6 +100,7 @@ class BillingService:
         sub = await self._subs.current_for_user(user_id)
         return BillingStatus(
             available=self._provider.available,
+            descriptor=self._settings.billing_descriptor,
             tier=sub.plan if sub and sub.status in LIVE else FALLBACK_TIER,
             subscription=self._public(sub) if sub and sub.status in LIVE else None,
             plans=self.plans(),
@@ -136,8 +148,10 @@ class BillingService:
             user_id=user_id, plan=plan_id, status=SubscriptionStatus.ACTIVE if start.paid else SubscriptionStatus.PENDING,
             provider=self._provider.name, provider_ref=start.ref, current_period_end=period_end,
         )
+        invoice = await self._record_charge(sub, plan.price_cents, plan.currency, f"checkout:{start.ref}") if start.paid else None
         await self._sync_tier(user_id)
         await self._commit()
+        await self._deliver_receipt(invoice)
         return sub.status, start.redirect_url
 
     # --- webhooks ----------------------------------------------------------------------------------
@@ -158,23 +172,148 @@ class BillingService:
             raise UnknownSubscriptionError(event.provider_ref)
         if not await self._subs.mark_event_seen(self._provider.name, event.event_id):
             return "duplicate"
-        await self._apply(sub, event)
+        invoice = await self._apply(sub, event)
         await self._commit()
+        await self._deliver_receipt(invoice)
         return "applied"
 
-    async def _apply(self, sub: SubscriptionRecord, event: BillingEvent) -> None:
+    async def _apply(self, sub: SubscriptionRecord, event: BillingEvent) -> InvoiceRecord | None:
+        """Apply one verified event. Returns the invoice it created, if it was a charge (its receipt is sent after commit)."""
         plan = self._settings.plans.get(sub.plan)
+        invoice: InvoiceRecord | None = None
         if event.kind in ("activated", "renewed"):
             period_end = event.period_end or self._now() + timedelta(days=plan.period_days if plan else 30)
+            # An `activated` for a subscription that already took payment at checkout is the same charge, not a new one.
+            charged = event.kind == "renewed" or sub.status is SubscriptionStatus.PENDING
             await self._subs.update(sub.id, status=SubscriptionStatus.ACTIVE, current_period_end=period_end)
+            if charged and plan is not None:
+                invoice = await self._record_charge(
+                    sub, event.amount_cents if event.amount_cents is not None else plan.price_cents,
+                    event.currency or plan.currency, f"event:{event.event_id}",
+                )
+            if sub.cancel_at_period_end and event.kind == "renewed":
+                logger.error("a CANCELLED subscription was charged again: refund needed (subscription %s)", sub.id)
         elif event.kind == "payment_failed":
             await self._subs.update(sub.id, status=SubscriptionStatus.PAST_DUE)
         elif event.kind == "cancelled":
             await self._subs.update(sub.id, cancel_at_period_end=True)
         else:  # expired, chargeback: access ends now (a chargeback must never leave paid access behind)
             await self._subs.update(sub.id, status=SubscriptionStatus.EXPIRED)
+            if event.kind == "chargeback":
+                disputed = await self._subs.latest_paid_invoice(sub.id)
+                if disputed is not None:
+                    await self._subs.set_invoice_status(disputed.id, "disputed")
         if sub.user_id is not None:
             await self._sync_tier(sub.user_id)
+        return invoice
+
+    # --- charges and receipts ----------------------------------------------------------------------
+
+    async def _record_charge(self, sub: SubscriptionRecord, amount_cents: int, currency: str, charge_ref: str) -> InvoiceRecord | None:
+        """Record one charge (once) and return the invoice if it is new."""
+        invoice, created = await self._subs.add_invoice(
+            user_id=sub.user_id, subscription_id=sub.id, plan=sub.plan, amount_cents=amount_cents, currency=currency,
+            descriptor=self._settings.billing_descriptor, charge_ref=charge_ref,
+        )
+        return invoice if created else None
+
+    async def _deliver_receipt(self, invoice: InvoiceRecord | None) -> None:
+        """Email the receipt for a charge. Best effort: a failure is logged and retried by the sweep, and never fails the charge."""
+        if invoice is None or invoice.user_id is None or invoice.receipt_sent_at is not None:
+            return
+        try:
+            email = await self._subs.user_email(invoice.user_id)
+            if email is None:
+                return
+            plan = self._settings.plans.get(invoice.plan)
+            sub = await self._subs.current_for_user(invoice.user_id)
+            subject, body = build_receipt(
+                invoice, plan.name if plan else invoice.plan, sub.current_period_end if sub else None, "AI Companion"
+            )
+            await self._mailer.send(email, subject, body)
+            await self._subs.mark_receipt_sent(invoice.id)
+            await self._commit()
+        except EmailError as exc:
+            logger.error("receipt NOT sent for invoice %s: %s", invoice.id, exc)
+        except Exception as exc:  # noqa: BLE001 - a receipt must never fail the charge it describes
+            logger.error("receipt NOT sent for invoice %s: %s", invoice.id, type(exc).__name__)
+
+    async def retry_unsent_receipts(self) -> int:
+        """Send receipts that never went out (run from cron). Returns how many were sent."""
+        sent = 0
+        for invoice in await self._subs.list_unsent_receipts():
+            await self._deliver_receipt(invoice)
+            sent += 1
+        return sent
+
+    async def invoices(self, user_id: UUID) -> list[InvoicePublic]:
+        """The user's billing history, newest first."""
+        return [
+            InvoicePublic(
+                id=i.id, plan=i.plan, amount_cents=i.amount_cents, currency=i.currency, descriptor=i.descriptor,
+                status=i.status, created_at=i.created_at,
+            )
+            for i in await self._subs.list_invoices(user_id)
+        ]
+
+    # --- cancelling --------------------------------------------------------------------------------
+
+    async def cancel(self, user_id: UUID) -> None:
+        """Cancel renewal. The user keeps the plan until the end of the period they paid for.
+
+        Recorded **locally first**, so it takes effect for the user at once and survives a processor outage:
+        if the processor cannot be told, `provider_cancel_pending` stays set and `retry_provider_cancellations`
+        tells it later. Being unable to cancel is what turns customers into chargebacks.
+
+        Raises:
+            NoSubscriptionError: There is nothing to cancel.
+        """
+        await self.expire_lapsed(user_id)
+        sub = await self._subs.current_for_user(user_id)
+        if sub is None or sub.status not in LIVE:
+            raise NoSubscriptionError(str(user_id))
+        if sub.cancel_at_period_end:
+            return  # already cancelled: idempotent
+        await self._subs.update(sub.id, cancel_at_period_end=True, provider_cancel_pending=True)
+        await self._commit()
+        await self._tell_provider_to_cancel(sub)
+
+    async def _tell_provider_to_cancel(self, sub: SubscriptionRecord) -> None:
+        try:
+            await self._provider.cancel(sub.provider_ref)
+        except Exception as exc:  # noqa: BLE001 - the cancellation is already safely recorded; the sweep retries
+            logger.error("processor not told of cancellation for %s (will retry): %s", sub.id, type(exc).__name__)
+            return
+        await self._subs.update(sub.id, provider_cancel_pending=False)
+        await self._commit()
+
+    async def retry_provider_cancellations(self) -> int:
+        """Tell the processor about cancellations it has not heard yet (run from cron). Returns how many succeeded."""
+        done = 0
+        for sub in await self._subs.list_pending_provider_cancellations():
+            await self._tell_provider_to_cancel(sub)
+            done += 1
+        return done
+
+    async def resume(self, user_id: UUID) -> None:
+        """Undo a cancellation made earlier in the same paid period.
+
+        Raises:
+            NoSubscriptionError: There is no cancelled subscription to resume.
+            BillingUnavailableError: The processor could not be reached (the cancellation stays).
+        """
+        await self.expire_lapsed(user_id)
+        sub = await self._subs.current_for_user(user_id)
+        if sub is None or sub.status not in LIVE or not sub.cancel_at_period_end:
+            raise NoSubscriptionError(str(user_id))
+        if not sub.provider_cancel_pending:  # the processor was told, so it must be told again
+            try:
+                await self._provider.resume(sub.provider_ref)
+            except Exception as exc:  # noqa: BLE001
+                logger.error("processor could not resume %s: %s", sub.id, type(exc).__name__)
+                raise BillingUnavailableError("could not reach the payment provider") from None
+        await self._subs.update(sub.id, cancel_at_period_end=False, provider_cancel_pending=False)
+        await self._commit()
 
     # --- lapsing -----------------------------------------------------------------------------------
 

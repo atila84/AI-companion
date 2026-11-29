@@ -225,6 +225,9 @@ class SubscriptionRow(Base):
     provider_ref: Mapped[str] = mapped_column(String(255), nullable=False)
     current_period_end: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     cancel_at_period_end: Mapped[bool] = mapped_column(nullable=False, server_default="false")
+    # The user's cancellation is recorded here first, so it takes effect for them at once; if the processor could
+    # not be told, this stays true and a sweep retries. A cancellation must never be lost to a processor outage.
+    provider_cancel_pending: Mapped[bool] = mapped_column(nullable=False, server_default="false")
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, server_default=func.clock_timestamp()
     )
@@ -235,6 +238,40 @@ class SubscriptionRow(Base):
     __table_args__ = (
         CheckConstraint("status IN ('pending','active','past_due','expired')", name="status_valid"),
         UniqueConstraint("provider", "provider_ref", name="provider_ref_unique"),
+    )
+
+
+class InvoiceRow(Base):
+    """The `invoices` table (S4.1.3): one row per charge, so a customer can see what they were billed and why.
+
+    Holds no card data. `descriptor` is what appeared on their statement at the time: an unrecognised charge
+    becomes a chargeback, so what we told them must be on record.
+    """
+
+    __tablename__ = "invoices"
+
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    user_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("users.id", ondelete="SET NULL"), nullable=True, index=True
+    )
+    subscription_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("subscriptions.id", ondelete="SET NULL"), nullable=True
+    )
+    plan: Mapped[str] = mapped_column(String(32), nullable=False)
+    amount_cents: Mapped[int] = mapped_column(BigInteger, nullable=False)
+    currency: Mapped[str] = mapped_column(String(3), nullable=False)
+    descriptor: Mapped[str] = mapped_column(String(32), nullable=False)
+    status: Mapped[str] = mapped_column(String(16), nullable=False, server_default="paid")
+    # Idempotency: a redelivered webhook, or a retried checkout, must not create a second invoice.
+    charge_ref: Mapped[str] = mapped_column(String(255), nullable=False, unique=True)
+    receipt_sent_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=func.clock_timestamp()
+    )
+
+    __table_args__ = (
+        CheckConstraint("status IN ('paid','disputed','refunded')", name="status_valid"),
+        CheckConstraint("amount_cents >= 0", name="amount_non_negative"),
     )
 
 

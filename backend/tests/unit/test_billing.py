@@ -8,19 +8,21 @@ import pytest
 from pydantic import SecretStr
 
 from src.config import Plan, Settings
-from src.models.billing import BillingEvent, CheckoutStart, SubscriptionRecord, SubscriptionStatus
+from src.models.billing import BillingEvent, CheckoutStart, InvoiceRecord, SubscriptionRecord, SubscriptionStatus
 from tests.conftest import TEST_ENCRYPTION_KEY
 from src.services.billing import signing
 from src.services.billing.base import BillingUnavailableError, WebhookVerificationError
 from src.services.billing.entitlements import Entitlements, UpgradeRequiredError
+from src.services.email.mailer import ConsoleMailer
 from src.services.billing.providers import DevStubProvider, NoProvider, build_billing_provider
 from src.services.billing.service import (
-    AlreadySubscribedError, BillingService, PlanNotFoundError, UnknownSubscriptionError,
+    AlreadySubscribedError, BillingService, NoSubscriptionError, PlanNotFoundError, UnknownSubscriptionError,
 )
 
 SECRET = SecretStr("whsec_test_secret")
 NOW = datetime(2026, 6, 1, 12, 0, tzinfo=timezone.utc)
 ADA = uuid.uuid4()
+LIVE_STATES = (SubscriptionStatus.ACTIVE, SubscriptionStatus.PAST_DUE)
 
 
 def settings(**over: object) -> Settings:
@@ -146,6 +148,7 @@ def test_with_no_billing_configured_nothing_is_gated() -> None:
 
 class FakeSubs:
     def __init__(self) -> None:
+        self.emails, self.invoices = {}, {}
         self.rows: dict[uuid.UUID, SubscriptionRecord] = {}
         self.tiers: dict[uuid.UUID, str] = {}
         self.seen: set[str] = set()
@@ -182,6 +185,44 @@ class FakeSubs:
         self.seen.add(event_id)
         return True
 
+    # --- invoices -----------------------------------------------------------------------------------------------
+
+    emails: dict = {}
+    invoices: dict = {}
+
+    async def add_invoice(self, *, user_id, subscription_id, plan, amount_cents, currency, descriptor, charge_ref):  # noqa: ANN001, ANN201
+        existing = next((i for i in self.invoices.values() if i.charge_ref == charge_ref), None)
+        if existing:
+            return existing, False
+        rec = InvoiceRecord(
+            id=uuid.uuid4(), user_id=user_id, subscription_id=subscription_id, plan=plan, amount_cents=amount_cents,
+            currency=currency, descriptor=descriptor, status="paid", charge_ref=charge_ref, receipt_sent_at=None, created_at=NOW,
+        )
+        self.invoices[rec.id] = rec
+        return rec, True
+
+    async def list_invoices(self, user_id, limit=50):  # noqa: ANN001, ANN201
+        return [i for i in self.invoices.values() if i.user_id == user_id][::-1]
+
+    async def latest_paid_invoice(self, subscription_id):  # noqa: ANN001, ANN201
+        paid = [i for i in self.invoices.values() if i.subscription_id == subscription_id and i.status == "paid"]
+        return paid[-1] if paid else None
+
+    async def set_invoice_status(self, invoice_id, status):  # noqa: ANN001, ANN201
+        self.invoices[invoice_id] = self.invoices[invoice_id].model_copy(update={"status": status})
+
+    async def mark_receipt_sent(self, invoice_id):  # noqa: ANN001, ANN201
+        self.invoices[invoice_id] = self.invoices[invoice_id].model_copy(update={"receipt_sent_at": NOW})
+
+    async def list_unsent_receipts(self, limit=100):  # noqa: ANN001, ANN201
+        return [i for i in self.invoices.values() if i.receipt_sent_at is None and i.status == "paid" and i.user_id]
+
+    async def list_pending_provider_cancellations(self):  # noqa: ANN201
+        return [r for r in self.rows.values() if r.provider_cancel_pending and r.status in LIVE_STATES]
+
+    async def user_email(self, user_id):  # noqa: ANN001, ANN201
+        return self.emails.get(user_id, "ada@example.com")
+
 
 class Clock:
     def __init__(self) -> None:
@@ -212,7 +253,9 @@ class Commits:
 
 def build(paid: bool = True, **over: object):  # noqa: ANN201
     cfg, subs, clock, commits = settings(**over), FakeSubs(), Clock(), Commits()
-    service = BillingService(subs, Provider(cfg, paid=paid), cfg, commits, now=clock)  # type: ignore[arg-type]
+    provider = Provider(cfg, paid=paid)
+    service = BillingService(subs, provider, cfg, commits, ConsoleMailer(), now=clock)  # type: ignore[arg-type]
+    service.provider, service.mailer = provider, service._mailer  # type: ignore[attr-defined]
     return service, subs, clock, cfg
 
 
@@ -254,7 +297,7 @@ async def test_unknown_plans_unavailable_billing_and_double_subscribing_are_refu
     with pytest.raises(AlreadySubscribedError):
         await service.subscribe(ADA, "intimate")
 
-    off = BillingService(FakeSubs(), NoProvider(), settings(billing_provider="none"), Commits(), now=Clock())  # type: ignore[arg-type]
+    off = BillingService(FakeSubs(), NoProvider(), settings(billing_provider="none"), Commits(), ConsoleMailer(), now=Clock())  # type: ignore[arg-type]
     with pytest.raises(BillingUnavailableError):
         await off.subscribe(ADA, "companion")
     assert (await off.status(ADA)).available is False
@@ -375,3 +418,234 @@ async def test_the_plans_are_listed_cheapest_first_with_what_they_unlock() -> No
     assert [p.id for p in plans] == ["companion", "intimate"]
     assert (plans[0].price_cents, plans[1].price_cents) == (900, 1900)
     assert "video" not in plans[0].features and "video" in plans[1].features and "uncensored" in plans[1].features
+
+
+
+# --- S4.1.3: receipts, the descriptor and cancelling ----------------------------------------------------------------
+
+from src.services.billing.receipts import build_receipt, format_money  # noqa: E402
+from src.services.email.mailer import EmailError  # noqa: E402
+
+
+async def test_every_charge_gets_one_invoice_and_one_emailed_receipt_naming_the_descriptor() -> None:
+    service, subs, _, cfg = build(paid=True)
+
+    await service.subscribe(ADA, "companion")
+
+    [invoice] = subs.invoices.values()
+    assert (invoice.amount_cents, invoice.plan, invoice.descriptor, invoice.status) == (900, "companion", cfg.billing_descriptor, "paid")
+    [(to, subject, body)] = service.mailer.sent  # type: ignore[attr-defined]
+    assert to == "ada@example.com" and "USD 9.00" in subject
+    assert cfg.billing_descriptor in body, "the exact statement descriptor, so the charge is recognised"
+    assert "Plan & billing" in body and "Cancel subscription" in body, "and how to leave"
+    assert invoice.receipt_sent_at is not None
+
+
+async def test_a_renewal_is_a_new_charge_with_its_own_receipt() -> None:
+    service, subs, _, cfg = build()
+    await service.subscribe(ADA, "intimate")
+    ref = next(iter(subs.rows.values())).provider_ref
+
+    await hook(service, cfg, "renewed", ref, amount_cents=1900)
+    await hook(service, cfg, "renewed", ref, amount_cents=1900)
+
+    assert [i.amount_cents for i in subs.invoices.values()] == [1900, 1900, 1900]
+    assert len(service.mailer.sent) == 3  # type: ignore[attr-defined]
+
+
+async def test_a_redelivered_charge_event_is_not_billed_or_receipted_twice() -> None:
+    service, subs, _, cfg = build()
+    await service.subscribe(ADA, "companion")
+    ref = next(iter(subs.rows.values())).provider_ref
+
+    await hook(service, cfg, "renewed", ref, event_id="evt-r", amount_cents=900)
+    await hook(service, cfg, "renewed", ref, event_id="evt-r", amount_cents=900)
+
+    assert len(subs.invoices) == 2 and len(service.mailer.sent) == 2  # type: ignore[attr-defined]
+
+
+async def test_a_hosted_checkout_is_invoiced_once_when_the_processor_confirms_payment() -> None:
+    service, subs, _, cfg = build(paid=False)
+    await service.subscribe(ADA, "companion")
+    assert subs.invoices == {}, "nothing is charged until the processor says so"
+
+    await hook(service, cfg, "activated", "ref-1", event_id="e1", amount_cents=900)
+    await hook(service, cfg, "activated", "ref-1", event_id="e2", amount_cents=900)
+
+    assert len(subs.invoices) == 1, "a second `activated` for an already-active subscription is the same charge"
+
+
+async def test_a_failed_receipt_never_fails_the_charge_and_is_retried_by_the_sweep(caplog: pytest.LogCaptureFixture) -> None:
+    import logging
+
+    service, subs, _, _ = build()
+    calls = {"n": 0}
+
+    async def flaky(to: str, subject: str, body: str) -> None:
+        calls["n"] += 1
+        if calls["n"] == 1:
+            raise EmailError("SMTPServerDisconnected")
+
+    service._mailer.send = flaky  # type: ignore[method-assign]
+
+    with caplog.at_level(logging.ERROR):
+        state, _ = await service.subscribe(ADA, "companion")
+
+    assert state is SubscriptionStatus.ACTIVE, "the user is subscribed even though the email failed"
+    [invoice] = subs.invoices.values()
+    assert invoice.receipt_sent_at is None and any("receipt NOT sent" in r.getMessage() for r in caplog.records)
+
+    assert await service.retry_unsent_receipts() == 1
+    assert next(iter(subs.invoices.values())).receipt_sent_at is not None and calls["n"] == 2
+
+
+async def test_a_chargeback_marks_the_disputed_invoice() -> None:
+    service, subs, _, cfg = build()
+    await service.subscribe(ADA, "companion")
+    ref = next(iter(subs.rows.values())).provider_ref
+
+    await hook(service, cfg, "chargeback", ref)
+
+    assert next(iter(subs.invoices.values())).status == "disputed"
+
+
+async def test_billing_history_lists_charges_newest_first_with_their_descriptor() -> None:
+    service, subs, _, cfg = build()
+    await service.subscribe(ADA, "companion")
+    await hook(service, cfg, "renewed", next(iter(subs.rows.values())).provider_ref, amount_cents=900)
+
+    history = await service.invoices(ADA)
+
+    assert len(history) == 2 and all(h.descriptor == cfg.billing_descriptor for h in history)
+    assert (await service.status(ADA)).descriptor == cfg.billing_descriptor
+
+
+def test_the_receipt_text_is_complete() -> None:
+    invoice = InvoiceRecord(
+        id=uuid.uuid4(), user_id=ADA, subscription_id=uuid.uuid4(), plan="intimate", amount_cents=1900, currency="USD",
+        descriptor="AICOMPANION*MEMBERSHIP", status="paid", charge_ref="x", receipt_sent_at=None, created_at=NOW,
+    )
+
+    subject, body = build_receipt(invoice, "Intimate", NOW + timedelta(days=30), "AI Companion")
+
+    assert subject == "Your AI Companion receipt: USD 19.00"
+    for needle in ("USD 19.00", "Intimate", "AICOMPANION*MEMBERSHIP", str(invoice.id), "Paid until: 01 July 2026", "one click", "do not recognise"):
+        assert needle in body
+    assert format_money(5, "EUR") == "EUR 0.05" and format_money(123456, "USD") == "USD 1,234.56"
+
+
+async def test_cancelling_keeps_the_plan_until_the_period_ends_and_is_idempotent() -> None:
+    service, subs, clock, _ = build()
+    await service.subscribe(ADA, "intimate")
+
+    await service.cancel(ADA)
+    await service.cancel(ADA)
+
+    status = await service.status(ADA)
+    assert status.tier == "intimate" and status.subscription.cancel_at_period_end is True  # type: ignore[union-attr]
+    clock.t = NOW + timedelta(days=30, minutes=1)
+    assert (await service.status(ADA)).tier == "free"
+
+
+async def test_the_processor_is_told_and_the_pending_flag_cleared() -> None:
+    service, subs, _, _ = build()
+    told: list[str] = []
+    service.provider.cancel = lambda ref: _record(told, ref)  # type: ignore[attr-defined]
+    await service.subscribe(ADA, "companion")
+
+    await service.cancel(ADA)
+
+    sub = next(iter(subs.rows.values()))
+    assert told == [sub.provider_ref] and sub.provider_cancel_pending is False
+
+
+async def _record(into: list, ref: str) -> None:  # noqa: ANN001
+    into.append(ref)
+
+
+async def test_a_processor_outage_never_loses_the_users_cancellation() -> None:
+    service, subs, _, _ = build()
+    attempts = {"n": 0}
+
+    async def down(ref: str) -> None:
+        attempts["n"] += 1
+        if attempts["n"] == 1:
+            raise BillingUnavailableError("processor down")
+
+    service.provider.cancel = down  # type: ignore[attr-defined]
+    await service.subscribe(ADA, "intimate")
+
+    await service.cancel(ADA)
+
+    sub = next(iter(subs.rows.values()))
+    assert sub.cancel_at_period_end is True and sub.provider_cancel_pending is True, "recorded for the user at once"
+    assert (await service.status(ADA)).subscription.cancel_at_period_end is True  # type: ignore[union-attr]
+
+    assert await service.retry_provider_cancellations() == 1
+    assert next(iter(subs.rows.values())).provider_cancel_pending is False and attempts["n"] == 2
+
+
+async def test_cancelling_with_nothing_to_cancel_is_refused() -> None:
+    service, _, _, _ = build()
+    with pytest.raises(NoSubscriptionError):
+        await service.cancel(ADA)
+
+
+async def test_resuming_undoes_a_cancellation_and_needs_one_to_undo() -> None:
+    service, subs, _, _ = build()
+    with pytest.raises(NoSubscriptionError):
+        await service.resume(ADA)
+    await service.subscribe(ADA, "companion")
+    with pytest.raises(NoSubscriptionError):
+        await service.resume(ADA)  # not cancelled
+
+    await service.cancel(ADA)
+    await service.resume(ADA)
+
+    sub = next(iter(subs.rows.values()))
+    assert sub.cancel_at_period_end is False and sub.provider_cancel_pending is False
+
+
+async def test_resuming_a_cancellation_the_processor_never_heard_about_needs_no_call_to_it() -> None:
+    service, subs, _, _ = build()
+
+    async def down(ref: str) -> None:
+        raise BillingUnavailableError("down")
+
+    service.provider.cancel = down  # type: ignore[attr-defined]
+    service.provider.resume = down  # type: ignore[attr-defined]
+    await service.subscribe(ADA, "companion")
+    await service.cancel(ADA)  # recorded locally; the processor was never told
+
+    await service.resume(ADA)  # so there is nothing to undo there
+
+    assert next(iter(subs.rows.values())).cancel_at_period_end is False
+
+
+async def test_resuming_when_the_processor_cannot_be_reached_keeps_the_cancellation() -> None:
+    service, subs, _, _ = build()
+    await service.subscribe(ADA, "companion")
+    await service.cancel(ADA)
+
+    async def down(ref: str) -> None:
+        raise BillingUnavailableError("down")
+
+    service.provider.resume = down  # type: ignore[attr-defined]
+    with pytest.raises(BillingUnavailableError):
+        await service.resume(ADA)
+
+    assert next(iter(subs.rows.values())).cancel_at_period_end is True
+
+
+async def test_a_cancelled_subscription_that_is_charged_again_is_flagged_for_a_refund(caplog: pytest.LogCaptureFixture) -> None:
+    import logging
+
+    service, subs, _, cfg = build()
+    await service.subscribe(ADA, "companion")
+    await service.cancel(ADA)
+    ref = next(iter(subs.rows.values())).provider_ref
+
+    with caplog.at_level(logging.ERROR):
+        await hook(service, cfg, "renewed", ref, amount_cents=900)
+
+    assert any("CANCELLED subscription was charged again" in r.getMessage() for r in caplog.records)

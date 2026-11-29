@@ -448,6 +448,14 @@ class Settings(BaseSettings):
         billing_descriptor: What appears on the customer's card statement and receipts. Must be recognisable:
             an unrecognised charge becomes a chargeback (`VISION.md` §4.1).
         plans: Paid plans by id (`companion`, `intimate`).
+        email_backend: How email (receipts) is sent. `console` (default) only writes to the log: nothing is delivered.
+            `smtp` sends through `smtp_*`.
+        smtp_host: SMTP server, for `email_backend=smtp`.
+        smtp_port: SMTP port (587 for STARTTLS).
+        smtp_username: SMTP login, if the server needs one.
+        smtp_password: SMTP password.
+        smtp_starttls: Upgrade the connection with STARTTLS.
+        email_from: The From address on every email. Must be one the SMTP provider is allowed to send as.
         past_due_grace_days: How long a failed renewal keeps paid access before the subscription lapses.
         fair_use_enabled: Enforce per-tier usage limits (S4.2.2). Turn off only for local development.
         tier_limits: Per-tier limits (`TierLimits`). A user whose tier is not listed gets the `free` limits.
@@ -515,6 +523,13 @@ class Settings(BaseSettings):
     billing_descriptor: str = Field(default="AICOMPANION*MEMBERSHIP", min_length=3, max_length=22)
     plans: dict[str, Plan] = Field(default_factory=_default_plans)
     past_due_grace_days: int = Field(default=3, ge=0, le=30)
+    email_backend: Literal["console", "smtp"] = "console"
+    smtp_host: str = "localhost"
+    smtp_port: int = Field(default=587, gt=0, le=65535)
+    smtp_username: str | None = None
+    smtp_password: SecretStr | None = None
+    smtp_starttls: bool = True
+    email_from: str = "AI Companion <receipts@localhost>"
     fair_use_enabled: bool = True
     tier_limits: dict[str, TierLimits] = Field(default_factory=_default_tier_limits)
     fair_use_window_hours: int = Field(default=24, gt=0, le=168)

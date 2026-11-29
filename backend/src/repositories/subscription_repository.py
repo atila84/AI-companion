@@ -8,8 +8,8 @@ from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.sql import func
 
-from src.models.billing import SubscriptionRecord, SubscriptionStatus
-from src.repositories.orm import BillingEventRow, SubscriptionRow, UserRow
+from src.models.billing import InvoiceRecord, SubscriptionRecord, SubscriptionStatus
+from src.repositories.orm import BillingEventRow, InvoiceRow, SubscriptionRow, UserRow
 
 
 class SubscriptionRepository:
@@ -103,3 +103,81 @@ class SubscriptionRepository:
         )
         await self._session.flush()
         return bool(result.rowcount)
+
+    # --- invoices and receipts ---------------------------------------------------------------------------
+
+    async def add_invoice(
+        self, *, user_id: UUID | None, subscription_id: UUID, plan: str, amount_cents: int, currency: str,
+        descriptor: str, charge_ref: str,
+    ) -> tuple[InvoiceRecord, bool]:
+        """Record one charge, once. Returns the invoice and whether it was newly created (a redelivery is not)."""
+        result = await self._session.execute(
+            insert(InvoiceRow)
+            .values(
+                user_id=user_id, subscription_id=subscription_id, plan=plan, amount_cents=amount_cents,
+                currency=currency, descriptor=descriptor, charge_ref=charge_ref,
+            )
+            .on_conflict_do_nothing(index_elements=["charge_ref"])
+            .returning(InvoiceRow.id)
+        )
+        created = result.scalar_one_or_none() is not None
+        row = (await self._session.execute(select(InvoiceRow).where(InvoiceRow.charge_ref == charge_ref))).scalar_one()
+        return InvoiceRecord.model_validate(row), created
+
+    async def list_invoices(self, user_id: UUID, limit: int = 50) -> list[InvoiceRecord]:
+        """The user's charges, newest first."""
+        rows = (
+            await self._session.execute(
+                select(InvoiceRow).where(InvoiceRow.user_id == user_id).order_by(InvoiceRow.created_at.desc()).limit(limit)
+            )
+        ).scalars().all()
+        return [InvoiceRecord.model_validate(r) for r in rows]
+
+    async def latest_paid_invoice(self, subscription_id: UUID) -> InvoiceRecord | None:
+        """The most recent paid charge of a subscription (the one a chargeback disputes)."""
+        row = (
+            await self._session.execute(
+                select(InvoiceRow)
+                .where(InvoiceRow.subscription_id == subscription_id, InvoiceRow.status == "paid")
+                .order_by(InvoiceRow.created_at.desc())
+                .limit(1)
+            )
+        ).scalar_one_or_none()
+        return InvoiceRecord.model_validate(row) if row else None
+
+    async def set_invoice_status(self, invoice_id: UUID, status: str) -> None:
+        """Mark an invoice paid, disputed or refunded."""
+        await self._session.execute(update(InvoiceRow).where(InvoiceRow.id == invoice_id).values(status=status))
+        await self._session.flush()
+
+    async def mark_receipt_sent(self, invoice_id: UUID) -> None:
+        """Record that the receipt email went out."""
+        await self._session.execute(
+            update(InvoiceRow).where(InvoiceRow.id == invoice_id).values(receipt_sent_at=func.clock_timestamp())
+        )
+        await self._session.flush()
+
+    async def list_unsent_receipts(self, limit: int = 100) -> list[InvoiceRecord]:
+        """Paid invoices whose receipt has not gone out yet (a mail outage, or a crash after the charge)."""
+        rows = (
+            await self._session.execute(
+                select(InvoiceRow)
+                .where(InvoiceRow.receipt_sent_at.is_(None), InvoiceRow.status == "paid", InvoiceRow.user_id.is_not(None))
+                .order_by(InvoiceRow.created_at)
+                .limit(limit)
+            )
+        ).scalars().all()
+        return [InvoiceRecord.model_validate(r) for r in rows]
+
+    async def list_pending_provider_cancellations(self) -> list[SubscriptionRecord]:
+        """Cancellations the user made that the processor has not yet been told about."""
+        rows = (
+            await self._session.execute(
+                select(SubscriptionRow).where(SubscriptionRow.provider_cancel_pending.is_(True), SubscriptionRow.status.in_(["active", "past_due"]))
+            )
+        ).scalars().all()
+        return [SubscriptionRecord.model_validate(r) for r in rows]
+
+    async def user_email(self, user_id: UUID) -> str | None:
+        """The user's email address, for the receipt."""
+        return (await self._session.execute(select(UserRow.email).where(UserRow.id == user_id))).scalar_one_or_none()

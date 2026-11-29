@@ -70,8 +70,7 @@ def test_validate_passes_on_the_real_backlog() -> None:
 
 def test_set_status_changes_exactly_one_line(tmp_path: Path) -> None:
     """`set` must be surgical — a sloppy rewrite would churn the whole file."""
-    copy = tmp_path / "tasks.md"
-    shutil.copy(tasks.TASKS_PATH, copy)
+    copy = _copy_with_open_stories(tmp_path)
     before = copy.read_text(encoding="utf-8").splitlines()
 
     target = next(s for s in tasks.parse_stories(before) if s.status == "TODO")
@@ -85,8 +84,7 @@ def test_set_status_changes_exactly_one_line(tmp_path: Path) -> None:
 
 
 def test_set_status_round_trips(tmp_path: Path) -> None:
-    copy = tmp_path / "tasks.md"
-    shutil.copy(tasks.TASKS_PATH, copy)
+    copy = _copy_with_open_stories(tmp_path)
     original = copy.read_text(encoding="utf-8")
 
     target = next(s for s in tasks.parse_stories(copy.read_text().splitlines()) if s.status == "TODO")
@@ -136,11 +134,25 @@ def test_validate_detects_a_broken_table(tmp_path: Path) -> None:
 # --- automatic status advancement from commit messages -------------------------
 
 
-@pytest.fixture
-def backlog_copy(tmp_path: Path) -> Path:
+def _copy_with_open_stories(tmp_path: Path) -> Path:
+    """A copy of the real backlog in which at least two stories are `TODO`, whatever state the real one is in.
+
+    These tests exercise the status tooling, not the project's progress. Picking a `TODO` from the live
+    backlog made them fail once the project was nearly finished (and flake at the boundary), which is
+    a test failing because the work succeeded.
+    """
     copy = tmp_path / "tasks.md"
     shutil.copy(tasks.TASKS_PATH, copy)
+    features = [s for s in tasks.parse_stories(tasks.read_lines(copy)) if s.id.startswith("S")]
+    for story in features[:2]:  # the `E0.x` baseline rows stay DONE: some tests rely on that
+        if story.status != "TODO":
+            tasks.set_status(story.id, "TODO", path=copy)
     return copy
+
+
+@pytest.fixture
+def backlog_copy(tmp_path: Path) -> Path:
+    return _copy_with_open_stories(tmp_path)
 
 
 def _status(path: Path, story_id: str) -> str:

@@ -32,8 +32,39 @@ class SubscriptionRecord(BaseModel):
     provider_ref: str
     current_period_end: datetime | None
     cancel_at_period_end: bool
+    provider_cancel_pending: bool = False
     created_at: datetime
     updated_at: datetime
+
+
+class InvoiceRecord(BaseModel):
+    """An `invoices` row."""
+
+    model_config = ConfigDict(from_attributes=True)
+
+    id: UUID
+    user_id: UUID | None
+    subscription_id: UUID | None
+    plan: str
+    amount_cents: int
+    currency: str
+    descriptor: str
+    status: str
+    charge_ref: str
+    receipt_sent_at: datetime | None
+    created_at: datetime
+
+
+class InvoicePublic(BaseModel):
+    """A charge as the customer sees it in their billing history."""
+
+    id: UUID
+    plan: str
+    amount_cents: int
+    currency: str
+    descriptor: str
+    status: str
+    created_at: datetime
 
 
 class CheckoutStart(BaseModel):
@@ -79,6 +110,7 @@ class BillingStatus(BaseModel):
     """What the billing screen needs."""
 
     available: bool = Field(description="`False` when no payment provider is configured: nobody can subscribe.")
+    descriptor: str = Field(description="How charges appear on the card statement, so they are recognised.")
     tier: str
     subscription: SubscriptionPublic | None
     plans: list[PlanPublic]

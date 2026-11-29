@@ -126,6 +126,21 @@ export function App(): React.JSX.Element {
           <button className="link-button" onClick={() => setShowProtocol(true)}>
             About and safety
           </button>
+          {auth.status === "signedIn" && (
+            <>
+              {" "}
+              <button
+                className="link-button"
+                onClick={() => {
+                  // One click from any screen, including the safety page and the memory screen.
+                  setShowProtocol(false);
+                  setPanel("billing");
+                }}
+              >
+                Plan &amp; billing
+              </button>
+            </>
+          )}
         </p>
       </header>
 

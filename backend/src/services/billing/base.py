@@ -48,5 +48,17 @@ class BillingProvider(Protocol):
         ...
 
     async def cancel(self, provider_ref: str) -> None:
-        """Stop future renewals at the processor (the paid period still runs out)."""
+        """Stop future renewals at the processor (the paid period still runs out).
+
+        Raises:
+            BillingUnavailableError: The processor could not be reached; the caller keeps the cancellation and retries.
+        """
+        ...
+
+    async def resume(self, provider_ref: str) -> None:
+        """Undo a cancellation made earlier in the same paid period.
+
+        Raises:
+            BillingUnavailableError: The processor could not be reached.
+        """
         ...

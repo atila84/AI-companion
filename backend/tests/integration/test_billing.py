@@ -294,3 +294,130 @@ async def test_with_billing_off_the_same_requests_are_not_gated(app, ada) -> Non
     billing_off(app)
 
     assert (await say(ada, "send me a picture of a red fox")).status_code == 200
+
+
+# --- S4.1.3: cancel in one request, receipts, the descriptor, billing history ---------------------------------------
+
+from src.services.email.mailer import _CONSOLE  # noqa: E402
+
+
+@pytest.fixture(autouse=True)
+def clear_inbox() -> None:
+    _CONSOLE.sent.clear()
+
+
+async def cancel(client: httpx.AsyncClient) -> httpx.Response:
+    return await client.post("/api/billing/cancel", headers=csrf(client))
+
+
+async def test_cancelling_is_one_request_and_the_user_keeps_what_they_paid_for(app, ada) -> None:
+    await subscribe(ada, "intimate")
+
+    response = await cancel(ada)
+
+    assert response.status_code == 200
+    body = response.json()
+    assert body["subscription"]["cancel_at_period_end"] is True and body["subscription"]["renews_at"]
+    assert body["tier"] == "intimate" and await tier(ada) == "intimate", "access continues until the paid period ends"
+    assert (await cancel(ada)).status_code == 200, "idempotent: pressing it twice is harmless"
+
+
+async def test_a_cancelled_subscription_can_be_resumed_before_it_ends(app, ada) -> None:
+    await subscribe(ada, "companion")
+    await cancel(ada)
+
+    response = await ada.post("/api/billing/resume", headers=csrf(ada))
+
+    assert response.status_code == 200 and response.json()["subscription"]["cancel_at_period_end"] is False
+    assert (await ada.post("/api/billing/resume", headers=csrf(ada))).status_code == 404, "nothing left to undo"
+
+
+async def test_cancelling_needs_a_subscription_a_login_and_csrf(app, ada) -> None:
+    assert (await cancel(ada)).status_code == 404 and (await cancel(ada)).json()["detail"] == "no_subscription"
+    await subscribe(ada, "companion")
+    assert (await ada.post("/api/billing/cancel")).status_code == 403, "needs CSRF"
+    async with httpx.AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as anon:
+        assert (await anon.post("/api/billing/cancel")).status_code in (401, 403)
+
+
+async def test_one_user_cannot_cancel_anothers_subscription(app, ada) -> None:
+    await subscribe(ada, "companion")
+    bob = await signed_in(app, "bob@example.com")
+    try:
+        assert (await cancel(bob)).status_code == 404
+    finally:
+        await bob.aclose()
+    assert (await ada.get("/api/billing")).json()["subscription"]["cancel_at_period_end"] is False
+
+
+async def test_a_charge_creates_an_invoice_and_emails_a_receipt_with_the_descriptor(app, ada, db_session) -> None:
+    await subscribe(ada, "companion")
+
+    [(to, subject, body)] = _CONSOLE.sent
+    assert to == "ada@example.com" and "USD 9.00" in subject
+    assert "AICOMPANION*MEMBERSHIP" in body and "Cancel subscription" in body
+    row = (await db_session.execute(text("select amount_cents, currency, descriptor, status, receipt_sent_at is not null from invoices"))).one()
+    assert tuple(row) == (900, "USD", "AICOMPANION*MEMBERSHIP", "paid", True)
+
+
+async def test_every_renewal_is_invoiced_and_receipted_once_even_if_redelivered(app, ada, db_session) -> None:
+    await subscribe(ada, "intimate")
+    ref = await my_ref(db_session)
+
+    await post_webhook(ada, "renewed", ref, event_id="evt-A", amount_cents=1900)
+    await post_webhook(ada, "renewed", ref, event_id="evt-A", amount_cents=1900)
+    await post_webhook(ada, "renewed", ref, event_id="evt-B", amount_cents=1900)
+
+    assert (await db_session.execute(text("select count(*) from invoices"))).scalar() == 3
+    assert len(_CONSOLE.sent) == 3, "checkout + two distinct renewals; the redelivery sent nothing"
+
+
+async def test_the_billing_history_shows_each_charge_and_what_it_appeared_as(app, ada, db_session) -> None:
+    await subscribe(ada, "companion")
+    await post_webhook(ada, "renewed", await my_ref(db_session), amount_cents=900)
+
+    history = (await ada.get("/api/billing/invoices")).json()
+
+    assert len(history) == 2 and all(h["descriptor"] == "AICOMPANION*MEMBERSHIP" and h["amount_cents"] == 900 for h in history)
+    assert (await ada.get("/api/billing")).json()["descriptor"] == "AICOMPANION*MEMBERSHIP"
+
+
+async def test_billing_history_is_private(app, ada) -> None:
+    await subscribe(ada, "companion")
+    bob = await signed_in(app, "bob@example.com")
+    try:
+        assert (await bob.get("/api/billing/invoices")).json() == []
+    finally:
+        await bob.aclose()
+    async with httpx.AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as anon:
+        assert (await anon.get("/api/billing/invoices")).status_code == 401
+
+
+async def test_a_chargeback_marks_the_charge_disputed(app, ada, db_session) -> None:
+    await subscribe(ada, "intimate")
+
+    await post_webhook(ada, "chargeback", await my_ref(db_session))
+
+    assert (await db_session.execute(text("select status from invoices"))).scalar() == "disputed"
+
+
+async def test_invoices_and_subscriptions_survive_deleting_the_account(app, ada, db_session) -> None:
+    """Financial records outlive the account (tax, chargeback defence); only the link to the person goes."""
+    await subscribe(ada, "companion")
+
+    await db_session.execute(text("delete from users"))
+
+    assert (await db_session.execute(text("select count(*), count(user_id) from invoices"))).one() == (1, 0)
+    assert (await db_session.execute(text("select count(*), count(user_id) from subscriptions"))).one() == (1, 0)
+
+
+async def test_a_duplicate_charge_reference_cannot_create_a_second_invoice(app, ada, db_session) -> None:
+    from sqlalchemy.exc import IntegrityError
+
+    await subscribe(ada, "companion")
+    with pytest.raises(IntegrityError):
+        async with db_session.begin_nested():
+            await db_session.execute(text(
+                "insert into invoices (id, plan, amount_cents, currency, descriptor, charge_ref) "
+                "select gen_random_uuid(), plan, amount_cents, currency, descriptor, charge_ref from invoices"
+            ))

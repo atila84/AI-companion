@@ -44,6 +44,7 @@ from src.repositories.age_verification_repository import AgeVerificationReposito
 from src.repositories.crisis_event_repository import crisis_scope
 from src.repositories.subscription_repository import SubscriptionRepository
 from src.services.billing.entitlements import Entitlements
+from src.services.email.mailer import Mailer, shared_mailer
 from src.services.billing.providers import build_billing_provider
 from src.services.billing.service import BillingService
 from src.services.usage.fair_use import FairUseService
@@ -110,7 +111,12 @@ def get_billing_service(
     settings: Settings = Depends(get_settings),
 ) -> BillingService:
     """Return a `BillingService` wired to this request's session and the configured payment provider."""
-    return BillingService(subscriptions, build_billing_provider(settings), settings, commit)
+    return BillingService(subscriptions, build_billing_provider(settings), settings, commit, get_mailer(settings))
+
+
+def get_mailer(settings: Settings = Depends(get_settings)) -> Mailer:
+    """Return the mailer (the console one in development: nothing is delivered)."""
+    return shared_mailer(settings)
 
 
 def get_entitlements(settings: Settings = Depends(get_settings)) -> Entitlements:

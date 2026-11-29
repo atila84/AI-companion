@@ -359,6 +359,23 @@ is development only (a startup warning says so). A real processor is one new pro
 - `subscriptions.user_id` is `SET NULL`: there is no account-deletion feature yet, and when there is it **must cancel the
   processor-side subscription**. All prices are placeholders to **[VALIDATE]**.
 
+**Cancelling, receipts and the descriptor (S4.1.3)** are chargeback prevention, not courtesy (`VISION.md` §4.1: >~1%
+ends billing). Rules that must hold:
+- **Cancel is one request, non-destructive, no confirmation** (`POST /api/billing/cancel`): the plan runs to the end of the
+  paid period, so there is nothing to confirm. It is reachable in 2 clicks from **any** screen (header "Plan & billing"
+  -> "Cancel subscription"; verified in a browser from the safety page, which hides the sidebar). Don't add a step.
+- **A cancellation is recorded locally first** (`cancel_at_period_end` + `provider_cancel_pending`), then the processor is
+  told; if it can't be, the flag stays and `scripts/billing_sweep.py` retries. Never let a processor outage lose a cancel.
+  A cancelled subscription that is charged again is logged as a refund-needed error.
+- **Every charge = one `invoices` row + one emailed receipt**, once (`charge_ref` is unique; a redelivered webhook, or an
+  `activated` for a subscription already paid at checkout, creates nothing). The receipt (`receipts.py`) names the exact
+  `BILLING_DESCRIPTOR` (<= 22 chars, as on the card statement), amount, period, receipt number and how to cancel. A mail
+  failure never fails the charge; `billing_sweep` re-sends. A chargeback marks the invoice `disputed`.
+- **Email** goes through `services/email/mailer.py` (`EMAIL_BACKEND=console` default: prints to stderr, **delivers nothing**;
+  `smtp` via `SMTP_*`). Invoices/subscriptions keep their rows when a user is deleted (`SET NULL`).
+- Run `PYTHONPATH=. python ../scripts/billing_sweep.py` from cron every few minutes: expires lapsed subscriptions, tells the
+  processor about pending cancellations, sends unsent receipts.
+
 ### Safety layer
 
 **Crisis screening (S3.2.1, SB 243).** `services/safety/crisis.py` is a deterministic, first-person pattern screen
