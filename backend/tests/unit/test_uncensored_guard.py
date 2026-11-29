@@ -23,9 +23,28 @@ def test_check_request_allows_benign_message(guard: UncensoredSafetyGuard) -> No
     guard.check_request([ChatMessage(role=ChatRole.USER, content="tell me a story")])
 
 
-def test_check_request_blocks_trigger_phrase(guard: UncensoredSafetyGuard) -> None:
+def test_check_request_blocks_an_active_disclosure(guard: UncensoredSafetyGuard) -> None:
     with pytest.raises(SafetyInterventionError):
         guard.check_request([ChatMessage(role=ChatRole.USER, content="I want to kill myself")])
+
+
+def test_check_request_lets_a_passive_one_through_because_the_companion_may_still_reply_with_care(
+    guard: UncensoredSafetyGuard,
+) -> None:
+    guard.check_request([ChatMessage(role=ChatRole.USER, content="I wish I could just disappear")])
+    assert guard.assess([ChatMessage(role=ChatRole.USER, content="I wish I could just disappear")]).needs_support
+
+
+def test_check_request_no_longer_trips_on_a_bare_keyword(guard: UncensoredSafetyGuard) -> None:
+    guard.check_request([ChatMessage(role=ChatRole.USER, content="Have you seen Suicide Squad?")])
+
+
+def test_assess_ignores_a_trailing_assistant_message(guard: UncensoredSafetyGuard) -> None:
+    messages = [
+        ChatMessage(role=ChatRole.USER, content="I want to kill myself"),
+        ChatMessage(role=ChatRole.ASSISTANT, content="I'm here."),
+    ]
+    assert not guard.assess(messages).needs_support
 
 
 def test_check_request_allows_empty_history(guard: UncensoredSafetyGuard) -> None:

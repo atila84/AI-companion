@@ -3,6 +3,7 @@ import { getCurrentUser, logout } from "./api/authClient";
 import { closeSession, createSession, deleteSession, listSessions, renameSession } from "./api/sessionClient";
 import { AuthForm } from "./components/AuthForm";
 import { CompanionPanel } from "./components/CompanionPanel";
+import { SafetyProtocol } from "./components/SafetyProtocol";
 import { MemoryPanel } from "./components/MemoryPanel";
 import { ChatWindow } from "./components/ChatWindow";
 import { SessionSidebar } from "./components/SessionSidebar";
@@ -16,6 +17,8 @@ export function App(): React.JSX.Element {
   const [activeId, setActiveId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [panel, setPanel] = useState<"memory" | "companion" | null>(null);
+  // The crisis protocol is reachable from every screen, signed in or not.
+  const [showProtocol, setShowProtocol] = useState(false);
 
   // On load, find out whether the browser still holds a valid session.
   useEffect(() => {
@@ -113,19 +116,26 @@ export function App(): React.JSX.Element {
     <main className="app">
       <header className="app-header">
         <h1>AI Companion</h1>
-        <p className="disclosure">You are chatting with an AI, not a person.</p>
+        <p className="disclosure">
+          You are chatting with an AI, not a person.{" "}
+          <button className="link-button" onClick={() => setShowProtocol(true)}>
+            Crisis support and safety
+          </button>
+        </p>
       </header>
 
-      {auth.status === "loading" && <p className="auth-hint">Loading…</p>}
+      {showProtocol && <SafetyProtocol onClose={() => setShowProtocol(false)} />}
 
-      {auth.status === "anonymous" && (
+      {!showProtocol && auth.status === "loading" && <p className="auth-hint">Loading…</p>}
+
+      {!showProtocol && auth.status === "anonymous" && (
         <AuthForm
           onSignedIn={(user) => setAuth({ status: "signedIn", user })}
           onContinueAnonymously={() => setAuth({ status: "guest" })}
         />
       )}
 
-      {auth.status === "guest" && (
+      {!showProtocol && auth.status === "guest" && (
         <>
           <p className="auth-hint">
             Chatting without an account: nothing is saved.{" "}
@@ -133,11 +143,11 @@ export function App(): React.JSX.Element {
               Sign in to keep your chats
             </button>
           </p>
-          <ChatWindow sessionId={null} />
+          <ChatWindow sessionId={null} onOpenProtocol={() => setShowProtocol(true)} />
         </>
       )}
 
-      {auth.status === "signedIn" && (
+      {!showProtocol && auth.status === "signedIn" && (
         <div className="workspace">
           <SessionSidebar
             sessions={sessions}
@@ -160,6 +170,7 @@ export function App(): React.JSX.Element {
                 key={activeId}
                 sessionId={activeId}
                 onTurnComplete={() => void refreshSessions().catch(() => undefined)}
+                onOpenProtocol={() => setShowProtocol(true)}
               />
             )}
           </div>

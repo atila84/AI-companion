@@ -98,6 +98,9 @@ class PersonaConfig(BaseModel):
     memory_block: str | None = None
     """What the companion remembers about the user (`memory_assembly`), appended
     last so it can never precede or override the base instructions."""
+    safety_note: str | None = None
+    """A care instruction for this turn only (`safety/crisis.py::CARE_INSTRUCTION`). Composed right after
+    the base prompt, ahead of the persona, so a persona cannot talk the model out of it."""
     earlier_sessions: str | None = None
     """Summaries of this companion's earlier conversations (`memory_assembly.assemble_recall_block`)."""
     session_summary: str | None = None
@@ -118,6 +121,8 @@ def compose_system_prompt(persona: PersonaConfig) -> str:
     """
     base = INTIMATE_MODE_SYSTEM_INSTRUCTIONS if persona.mode == "intimate" else BASE_SYSTEM_INSTRUCTIONS
     parts = [base]
+    if persona.safety_note:
+        parts.append(persona.safety_note)
     if persona.persona_instructions:
         parts.append(persona.persona_instructions)
     if persona.memory_block:

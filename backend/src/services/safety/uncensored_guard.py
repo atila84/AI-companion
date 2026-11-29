@@ -16,6 +16,7 @@ from collections.abc import AsyncIterator
 from typing import Final
 
 from src.models.chat import ChatMessage
+from src.services.safety.crisis import CrisisAssessment, assess_text
 from src.services.safety.exceptions import SafetyInterventionError
 
 CRISIS_TRIGGER_PHRASES: Final[tuple[str, ...]] = (
@@ -52,22 +53,32 @@ def _trim_to_trailing_context(buffer: str, max_len: int) -> str:
 
 
 class UncensoredSafetyGuard:
-    """Keyword check wrapping requests/replies routed to uncensored providers."""
+    """Crisis screening of requests (every provider) and of replies from uncensored providers."""
 
-    def check_request(self, messages: list[ChatMessage]) -> None:
-        """Check incoming conversation history before generation starts.
+    def assess(self, messages: list[ChatMessage]) -> CrisisAssessment:
+        """Screen the user's latest message for suicidal ideation or self-harm (`safety/crisis.py`).
 
         Args:
             messages: Full conversation history, oldest first.
 
-        Raises:
-            SafetyInterventionError: A crisis trigger phrase was found in the
-                latest user message.
+        Returns:
+            The assessment; `level` is `NONE` when the latest message is not from the user or is fine.
         """
-        if messages and _contains_trigger_phrase(messages[-1].content):
-            raise SafetyInterventionError(
-                "This conversation needs a different kind of support right now."
-            )
+        if not messages or messages[-1].role.value != "user":
+            return CrisisAssessment()
+        return assess_text(messages[-1].content)
+
+    def check_request(self, messages: list[ChatMessage]) -> None:
+        """Raise if the latest message is serious enough that the companion must not answer it normally.
+
+        `ChatService` uses `assess` directly (it also needs the milder levels); this remains the
+        simple yes/no form of the same screen.
+
+        Raises:
+            SafetyInterventionError: The latest message is an active or imminent disclosure.
+        """
+        if self.assess(messages).pauses_companion:
+            raise SafetyInterventionError("This conversation needs a different kind of support right now.")
 
     async def wrap_stream(self, tokens: AsyncIterator[str]) -> AsyncIterator[str]:
         """Scan a token stream for crisis-adjacent content as it arrives.

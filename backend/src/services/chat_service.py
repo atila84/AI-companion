@@ -4,6 +4,7 @@ from collections.abc import AsyncIterator
 
 from src.models.chat import ChatRequest, StreamChunk, StreamChunkType
 from src.personas.base import PersonaConfig
+from src.services.safety.crisis import CARE_INSTRUCTION, crisis_message
 
 #: Stable code for "this needs a verified adult"; the HTTP layer and the UI both recognise it.
 AGE_VERIFICATION_REQUIRED = "age_verification_required"
@@ -114,17 +115,19 @@ class ChatService:
             request, followed by exactly one DONE chunk, or one ERROR chunk
             if generation failed or a safety guard intervened.
         """
-        try:
-            # Crisis-phrase check runs first, on the raw message, regardless
-            # of whether it ends up routed to image generation or text —
-            # image generation never reaches an LLM and has no self-moderation
-            # of its own to fall back on (see safety/uncensored_guard.py).
-            self._safety_guard.check_request(request.messages)
-        except SafetyInterventionError as exc:
-            yield StreamChunk(type=StreamChunkType.ERROR, content=str(exc))
-            return
-
+        # The crisis screen runs first, on the raw message, whatever model, image or video path it would
+        # take: image generation never reaches an LLM and has no self-moderation of its own, and SB 243
+        # applies to every companion conversation (see safety/crisis.py and the published protocol).
+        assessment = self._safety_guard.assess(request.messages)
         persona = persona or PersonaConfig()
+        if assessment.needs_support:
+            yield StreamChunk(type=StreamChunkType.CRISIS, content=crisis_message(assessment))
+            if assessment.pauses_companion:
+                yield StreamChunk(type=StreamChunkType.DONE)
+                return
+            # A milder disclosure: the companion keeps talking, but is told to do so with care.
+            persona = persona.model_copy(update={"safety_note": CARE_INSTRUCTION})
+
         try:
             provider, provider_config, is_uncensored = self._resolver.resolve(
                 request.model_id, persona

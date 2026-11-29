@@ -22,6 +22,8 @@ interface ChatWindowProps {
   sessionId: string | null;
   /** Called after a saved turn finishes, so the chat list can re-sort by recency. */
   onTurnComplete?: () => void;
+  /** Opens the published crisis protocol from a crisis message. */
+  onOpenProtocol?: () => void;
 }
 
 /** Turn a saved message back into what the message list renders, media included. */
@@ -34,7 +36,7 @@ function toChatMessage(stored: StoredMessage): ChatMessage {
   };
 }
 
-export function ChatWindow({ sessionId, onTurnComplete }: ChatWindowProps): React.JSX.Element {
+export function ChatWindow({ sessionId, onTurnComplete, onOpenProtocol }: ChatWindowProps): React.JSX.Element {
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [isStreaming, setIsStreaming] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -94,9 +96,10 @@ export function ChatWindow({ sessionId, onTurnComplete }: ChatWindowProps): Reac
       // sending — the backend's ChatMessage model doesn't know about them.
       // An image/video-only reply has no token content, but the backend
       // requires non-empty content, so substitute placeholder text for it.
-      const wireConversation = conversation.map(({ role, content, imageUrl, videoUrl }) => ({
+      const wireConversation = conversation.map(({ role, content, imageUrl, videoUrl, crisis }) => ({
         role,
-        content: content || (imageUrl ? "[Generated image]" : videoUrl ? "[Generated video]" : content),
+        // A reply that was only crisis resources has no text of its own; send those so it is never empty.
+        content: content || crisis || (imageUrl ? "[Generated image]" : videoUrl ? "[Generated video]" : content),
       }));
       const selection = { modelId, imageModelId, videoModelId };
       // A saved chat sends only the new message (the server keeps the history);
@@ -124,6 +127,13 @@ export function ChatWindow({ sessionId, onTurnComplete }: ChatWindowProps): Reac
             next[next.length - 1] = { ...last, videoUrl: chunk.content ?? undefined };
             return next;
           });
+        } else if (chunk.type === StreamChunkType.Crisis && chunk.content) {
+          setMessages((prev) => {
+            const next = [...prev];
+            const last = next[next.length - 1];
+            next[next.length - 1] = { ...last, crisis: chunk.content ?? undefined };
+            return next;
+          });
         } else if (chunk.type === StreamChunkType.Error) {
           setError(chunk.content ?? "Something went wrong.");
         }
@@ -138,7 +148,7 @@ export function ChatWindow({ sessionId, onTurnComplete }: ChatWindowProps): Reac
       // doesn't fail the non-empty-content check on a future send.
       setMessages((prev) => {
         const last = prev[prev.length - 1];
-        if (last?.role === ChatRole.Assistant && !last.content && !last.imageUrl && !last.videoUrl) {
+        if (last?.role === ChatRole.Assistant && !last.content && !last.imageUrl && !last.videoUrl && !last.crisis) {
           return prev.slice(0, -1);
         }
         return prev;
@@ -171,7 +181,7 @@ export function ChatWindow({ sessionId, onTurnComplete }: ChatWindowProps): Reac
           emptyHint="none available — set COMFYUI_BASE_URL"
         />
       </div>
-      <MessageList messages={messages} />
+      <MessageList messages={messages} onOpenProtocol={onOpenProtocol} />
       {error && <div className="chat-error">{error}</div>}
       <MessageInput disabled={isStreaming} onSend={handleSend} />
     </div>

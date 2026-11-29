@@ -574,3 +574,52 @@ async def test_when_the_switch_cannot_be_read_memory_stays_off() -> None:
     turn = await service.prepare_turn(ALICE, request("my dog is called Rex, remember it"))
     _ = [c async for c in service.stream_turn(turn, PersonaConfig())]
     assert chat.persona is not None and chat.persona.memory_block is None and spawned == []
+
+
+# --- crisis turns (S3.2.1) ------------------------------------------------------------------------------------
+
+CRISIS = StreamChunk(type=StreamChunkType.CRISIS, content="You are not alone. Call 988.")
+
+
+async def test_the_resources_shown_to_the_user_are_saved_with_the_reply() -> None:
+    service, messages, _, _ = build(FakeChat(CRISIS, DONE))
+
+    await run(service, request("I want to die"))
+
+    assert [(m.role, m.content) for m in messages.rows] == [
+        ("user", "I want to die"), ("assistant", "You are not alone. Call 988."),
+    ]
+
+
+async def test_a_passive_disclosure_saves_the_resources_and_the_care_reply_together() -> None:
+    service, messages, _, _ = build(FakeChat(CRISIS, tok("I'm here. "), tok("Tell me more."), DONE))
+
+    await run(service, request("I wish I could disappear"))
+
+    assert messages.rows[-1].content == "You are not alone. Call 988.\n\nI'm here. Tell me more."
+
+
+async def test_a_crisis_turn_is_never_sent_to_fact_extraction() -> None:
+    pending: list = []
+    messages = FakeMessages()
+    extractor = FakeMemoryExtractor()
+    service = ConversationService(
+        FakeSessions(), messages, FakeChat(CRISIS, DONE), Commits(), 50,  # type: ignore[arg-type]
+        memory=extractor, spawn=lambda coro, name: pending.append(name) or coro.close(),  # type: ignore[arg-type]
+    )
+
+    await run(service, request("I want to kill myself, my name is Zebediah and I live in Berlin"))
+
+    assert "memory-extraction" not in pending
+
+
+async def test_an_ordinary_turn_is_still_extracted() -> None:
+    pending: list = []
+    service = ConversationService(
+        FakeSessions(), FakeMessages(), FakeChat(tok("a lovely reply to you"), DONE), Commits(), 50,  # type: ignore[arg-type]
+        memory=FakeMemoryExtractor(), spawn=lambda coro, name: pending.append(name) or coro.close(),  # type: ignore[arg-type]
+    )
+
+    await run(service, request("my dog is called Rex, remember it please"))
+
+    assert "memory-extraction" in pending

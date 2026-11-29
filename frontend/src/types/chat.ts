@@ -13,6 +13,8 @@ export interface ChatMessage {
   imageUrl?: string;
   /** Frontend-only display field for an auto-generated video reply; never sent to the backend. */
   videoUrl?: string;
+  /** Frontend-only: crisis resources shown above this reply. Saved chats reload them as ordinary text. */
+  crisis?: string;
 }
 
 export interface ChatRequest {
@@ -30,6 +32,8 @@ export enum StreamChunkType {
   Video = "video",
   Done = "done",
   Error = "error",
+  /** Crisis resources for a user whose message suggested suicidal thoughts or self-harm (SB 243). */
+  Crisis = "crisis",
 }
 
 export interface StreamChunk {

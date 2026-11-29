@@ -126,7 +126,8 @@ async def test_uncensored_provider_blocked_by_safety_guard_never_streams() -> No
     chunks = [chunk async for chunk in service.stream_response(request)]
 
     assert provider.received_persona is None
-    assert any('"type":"error"' in chunk for chunk in chunks)
+    assert any('"type":"crisis"' in chunk for chunk in chunks)
+    assert '"type":"done"' in chunks[-1], "the turn still finishes cleanly"
 
 
 async def test_image_intent_short_circuits_the_text_provider() -> None:
@@ -173,7 +174,7 @@ async def test_crisis_phrase_is_caught_even_when_message_also_matches_image_inte
     chunks = [chunk async for chunk in service.stream_response(request)]
 
     assert provider.received_persona is None
-    assert any('"type":"error"' in chunk for chunk in chunks)
+    assert any('"type":"crisis"' in chunk for chunk in chunks)
     assert not any('"type":"image"' in chunk for chunk in chunks)
 
 
@@ -278,7 +279,7 @@ async def test_crisis_phrase_is_caught_even_when_message_also_matches_video_inte
     chunks = [chunk async for chunk in service.stream_response(request)]
 
     assert provider.received_persona is None
-    assert any('"type":"error"' in chunk for chunk in chunks)
+    assert any('"type":"crisis"' in chunk for chunk in chunks)
     assert not any('"type":"video"' in chunk for chunk in chunks)
 
 
@@ -576,3 +577,83 @@ async def test_images_from_an_uncensored_backend_are_also_behind_the_gate() -> N
     chunks = [c async for c in service.stream_chunks(_followup_request("send me a nude picture of a woman"))]
 
     assert [c.content for c in chunks] == ["age_verification_required"]
+
+
+
+# --- the crisis response (S3.2.1) -------------------------------------------------------------------------
+
+
+def _crisis_service(*, is_uncensored: bool = False):  # noqa: ANN202
+    provider = _RecordingProvider()
+    service = ChatService(
+        _FixedResolver(provider, is_uncensored=is_uncensored), UncensoredSafetyGuard(), _StubImageResolver(),
+        ImageContentGuard(), _StubVideoResolver(), VideoContentGuard(),
+    )
+    return service, provider
+
+
+def _say(text: str) -> ChatRequest:
+    return ChatRequest(messages=[ChatMessage(role=ChatRole.USER, content=text)])
+
+
+async def test_an_active_disclosure_gets_the_resources_and_no_companion_reply() -> None:
+    service, provider = _crisis_service()
+
+    chunks = [c async for c in service.stream_chunks(_say("I keep thinking about killing myself"))]
+
+    assert [c.type.value for c in chunks] == ["crisis", "done"]
+    assert "988" in (chunks[0].content or "")
+    assert provider.received_persona is None, "the model is not asked to improvise a reply"
+
+
+async def test_the_crisis_response_applies_to_every_model_not_just_uncensored_ones() -> None:
+    for uncensored in (False, True):
+        service, provider = _crisis_service(is_uncensored=uncensored)
+        chunks = [c async for c in service.stream_chunks(_say("I want to die"), intimate_allowed=True)]
+        assert chunks[0].type.value == "crisis" and provider.received_persona is None
+
+
+async def test_a_passive_disclosure_shows_the_resources_and_the_companion_replies_with_care() -> None:
+    service, provider = _crisis_service()
+
+    chunks = [c async for c in service.stream_chunks(_say("I wish I could just disappear"))]
+
+    assert chunks[0].type.value == "crisis" and chunks[-1].type.value == "done"
+    assert any(c.type.value == "token" for c in chunks), "the conversation continues"
+    persona = provider.received_persona
+    assert persona is not None and persona.safety_note is not None and "Do not joke" in persona.safety_note
+
+
+async def test_the_care_instruction_sits_after_the_base_prompt_and_before_the_persona() -> None:
+    from src.personas.base import BASE_SYSTEM_INSTRUCTIONS, compose_system_prompt
+
+    service, provider = _crisis_service()
+    persona = PersonaConfig(persona_instructions="I am a cheerful pirate.")
+
+    _ = [c async for c in service.stream_chunks(_say("I wish I was dead"), persona)]
+
+    prompt = compose_system_prompt(provider.received_persona)  # type: ignore[arg-type]
+    assert prompt.startswith(BASE_SYSTEM_INSTRUCTIONS)
+    assert prompt.index("Do not joke") < prompt.index("cheerful pirate")
+
+
+async def test_an_ordinary_message_gets_no_crisis_response_and_no_care_note() -> None:
+    service, provider = _crisis_service()
+
+    chunks = [c async for c in service.stream_chunks(_say("Have you seen Suicide Squad?"))]
+
+    assert all(c.type.value != "crisis" for c in chunks)
+    assert provider.received_persona is not None and provider.received_persona.safety_note is None
+
+
+async def test_only_the_latest_user_message_is_screened_not_the_companions_own_words() -> None:
+    service, provider = _crisis_service()
+    request = ChatRequest(messages=[
+        ChatMessage(role=ChatRole.USER, content="tell me a story"),
+        ChatMessage(role=ChatRole.ASSISTANT, content="The knight said: I want to die"),
+        ChatMessage(role=ChatRole.USER, content="and then?"),
+    ])
+
+    chunks = [c async for c in service.stream_chunks(request)]
+
+    assert all(c.type.value != "crisis" for c in chunks)

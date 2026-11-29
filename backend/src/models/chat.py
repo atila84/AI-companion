@@ -84,6 +84,8 @@ class StreamChunkType(str, Enum):
     VIDEO = "video"
     DONE = "done"
     ERROR = "error"
+    #: Crisis resources shown to a user whose message suggested suicidal thoughts or self-harm (SB 243).
+    CRISIS = "crisis"
 
 
 class StreamChunk(BaseModel):

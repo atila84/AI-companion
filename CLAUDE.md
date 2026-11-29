@@ -299,6 +299,19 @@ contain user content). Rules that must hold:
 
 ### Safety layer
 
+**Crisis screening (S3.2.1, SB 243).** `services/safety/crisis.py` is a deterministic, first-person pattern screen
+with a severity scale adapted from the **C-SSRS** screener (`PASSIVE` / `ACTIVE` / `IMMINENT`), run by
+`ChatService` on **every** message before any routing (all models, anonymous users, image/video paths). A flagged
+message yields a `crisis` chunk (the resources, `crisis_message`); `ACTIVE`+ then stops (the companion does not
+answer), `PASSIVE` continues with `CARE_INSTRUCTION` in `PersonaConfig.safety_note` (composed after the base prompt,
+before the persona). Rules: an `CrisisAssessment` carries **no user text** (level, category, rule ids only); a
+disclosure is saved with its resources but **never sent to fact extraction**; every rule needs a positive case
+**and** the "must not flag" list guards false alarms (`tests/unit/test_crisis.py`: add to both when changing a
+rule). The protocol users see is `services/safety/CRISIS_PROTOCOL.md`, served publicly at
+`/api/safety/crisis-protocol` and linked from every screen; **a test pins that its documented examples and
+resources match the code, so change them together.** Limits (stated in the protocol): English only, not a clinical
+assessment, reads only this app. Not yet: an LLM second opinion for ambiguous language.
+
 `services/safety/uncensored_guard.py::UncensoredSafetyGuard` is an independent check applied **only**
 when the resolved provider is `uncensored=True` in the catalog (Claude is trusted to self-moderate via
 its own tuning; uncensored open-weight models are not — SPEC.md §5). It's wired into `ChatService`, not

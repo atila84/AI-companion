@@ -357,6 +357,7 @@ class ConversationService:
         """
         text: list[str] = []
         media: tuple[str, MediaType] | None = None
+        crisis_turn = False
         if turn.first_turn:
             self._sweep_idle(turn.companion_id, turn.session_id, persona)
         if turn.memory_block or turn.session_summary or turn.earlier_sessions:
@@ -369,7 +370,11 @@ class ConversationService:
             )
 
         async for chunk in self._chat.stream_chunks(turn.request, persona, intimate_allowed=intimate_allowed):
-            if chunk.type == StreamChunkType.TOKEN and chunk.content:
+            if chunk.type == StreamChunkType.CRISIS and chunk.content:
+                # Saved as part of the reply, so a reload still shows the resources the user was given.
+                crisis_turn = True
+                text.append(chunk.content + "\n\n")
+            elif chunk.type == StreamChunkType.TOKEN and chunk.content:
                 text.append(chunk.content)
             elif chunk.type == StreamChunkType.IMAGE and chunk.content:
                 media = (chunk.content, "image")
@@ -379,12 +384,13 @@ class ConversationService:
                 await self._messages.add(
                     session_id=turn.session_id,
                     role="assistant",
-                    content="".join(text),
+                    content="".join(text).strip() if crisis_turn else "".join(text),
                     media_url=media[0] if media else None,
                     media_type=media[1] if media else None,
                 )
                 await self._commit()
-                self._learn_from(turn, "".join(text), persona)
+                if not crisis_turn:  # a disclosure is not mined for "facts", and is never sent to an extractor
+                    self._learn_from(turn, "".join(text), persona)
                 self._summarize(turn, persona)
                 text, media = [], None  # saved: do not save twice
             yield chunk

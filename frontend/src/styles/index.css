@@ -528,3 +528,51 @@ body {
   align-items: baseline;
   font-size: 0.85rem;
 }
+
+.crisis-card {
+  margin: 0 0 0.6rem;
+  padding: 0.75rem 1rem;
+  border-left: 4px solid #1f6feb;
+  border-radius: 6px;
+  background: #eef5ff;
+  color: #112;
+  font-size: 0.9rem;
+}
+
+.crisis-card p {
+  margin: 0 0 0.4rem;
+  white-space: pre-wrap;
+}
+
+.protocol h3 {
+  margin: 1.25rem 0 0.4rem;
+  font-size: 1rem;
+}
+
+.protocol p,
+.protocol li {
+  font-size: 0.9rem;
+  line-height: 1.5;
+}
+
+.protocol-urgent {
+  padding: 0.6rem 0.8rem;
+  border-left: 4px solid #1f6feb;
+  background: #eef5ff;
+  border-radius: 6px;
+}
+
+.protocol-table {
+  border-collapse: collapse;
+  width: 100%;
+  font-size: 0.85rem;
+  margin: 0.5rem 0;
+}
+
+.protocol-table th,
+.protocol-table td {
+  border: 1px solid #ddd;
+  padding: 0.4rem 0.6rem;
+  text-align: left;
+  vertical-align: top;
+}

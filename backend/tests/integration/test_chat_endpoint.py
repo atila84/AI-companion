@@ -167,7 +167,24 @@ async def test_stream_chat_safety_guard_blocks_trigger_phrase(app_module) -> Non
         app_module.dependency_overrides.pop(get_provider_resolver, None)
 
     assert response.status_code == 200
-    assert '"type":"error"' in response.text
+    assert '"type":"crisis"' in response.text and "988" in response.text
+    assert '"type":"token"' not in response.text
+
+
+async def test_a_crisis_message_gets_resources_from_anonymous_users_too_on_any_model(app_module) -> None:
+    """SB 243 is about the conversation, not the account: no login, no verification, no special model needed."""
+    response = await _post_chat(app_module, _FakeProvider(tokens=["x"]), is_uncensored=False)  # warm the helper
+    app_module.dependency_overrides[get_provider_resolver] = lambda: _FakeResolver(_FakeProvider(tokens=["x"]), False)
+    try:
+        async with httpx.AsyncClient(transport=ASGITransport(app=app_module), base_url="http://test") as client:
+            crisis = await client.post(
+                "/api/chat/stream", json={"messages": [{"role": "user", "content": "I'm thinking about suicide"}]}
+            )
+    finally:
+        app_module.dependency_overrides.pop(get_provider_resolver, None)
+
+    assert response.status_code == 200
+    assert crisis.status_code == 200 and '"type":"crisis"' in crisis.text and "741741" in crisis.text
 
 
 async def test_stream_chat_rejects_malformed_body(app_module) -> None:
