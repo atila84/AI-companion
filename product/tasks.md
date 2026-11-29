@@ -149,7 +149,7 @@ billing, age verification.
 | S2.3.2 | As a user, I can edit or delete any fact | `DONE` |
 | S2.3.3 | As a user, I can pin a fact so it is always considered | `DONE` |
 | S2.3.4 | As a user, I can wipe all memory for a companion | `DONE` |
-| S2.3.5 | As a user, I can pause memory so nothing new is learned or used | `TODO` |
+| S2.3.5 | As a user, I can pause memory so nothing new is learned or used | `DONE` |
 
 - `GET/PATCH/DELETE /api/memory/facts`, `POST /api/memory/reset`, `GET/PUT /api/memory/settings`
 - Facts grouped by category; each shows its source session
