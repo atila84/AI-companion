@@ -304,7 +304,7 @@ review after Epics 1-4; none of it was in the original plan, all of it is table 
 
 | id | Story | Status |
 |---|---|---|
-| S6.4.1 | As an operator, the app ships with production-safe defaults and a documented deployment | `TODO` |
+| S6.4.1 | As an operator, the app ships with production-safe defaults and a documented deployment | `DONE` |
 
 - Security headers, `Secure` cookies behind HTTPS, request size limits, a Dockerfile, an operations guide
   (backups, key rotation, the cron sweeps, restoring)
