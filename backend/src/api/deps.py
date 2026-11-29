@@ -42,6 +42,7 @@ from src.services.chat_session_service import ChatSessionService
 from src.services.companion_service import CompanionService
 from src.services.conversation_service import ConversationService
 from src.services.memory_extraction import MemoryExtractor
+from src.services.memory_service import MemoryService
 from src.services.session_summary import SessionSummarizer
 from src.services.google_identity import GoogleOAuthClient, HttpGoogleOAuthClient
 from src.services.password_hasher import Argon2PasswordHasher, PasswordHasher
@@ -236,6 +237,14 @@ def get_memory_extractor(
         model_id=settings.memory_extraction_model_id,
         timeout_seconds=settings.memory_extraction_timeout_seconds,
     )
+
+
+def get_memory_service(
+    companions: CompanionService = Depends(get_companion_service),
+    facts: MemoryRepository = Depends(get_memory_repository),
+) -> MemoryService:
+    """Return a `MemoryService` wired to this request's session."""
+    return MemoryService(companions, facts)
 
 
 def get_session_summarizer(

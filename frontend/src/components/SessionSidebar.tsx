@@ -10,6 +10,7 @@ interface SessionSidebarProps {
   onRename: (id: string, title: string) => void;
   onDelete: (id: string) => void;
   onSignOut: () => void;
+  onOpenMemory: () => void;
 }
 
 /** The user's chats: switch, start, rename (double-click a title) and delete. */
@@ -22,6 +23,7 @@ export function SessionSidebar({
   onRename,
   onDelete,
   onSignOut,
+  onOpenMemory,
 }: SessionSidebarProps): React.JSX.Element {
   const [editingId, setEditingId] = useState<string | null>(null);
   const [draft, setDraft] = useState("");
@@ -77,6 +79,9 @@ export function SessionSidebar({
           </li>
         ))}
       </ul>
+      <button className="link-button sidebar-memory" onClick={onOpenMemory}>
+        What I remember
+      </button>
       <div className="sidebar-footer">
         <span className="sidebar-email" title={email}>
           {email}

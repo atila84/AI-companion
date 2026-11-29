@@ -147,3 +147,23 @@ class MemoryFactRecord(BaseModel):
     updated_at: datetime
 
     model_config = ConfigDict(from_attributes=True)
+
+
+class SourceSession(BaseModel):
+    """The chat a fact was learned in, for the memory screen's "where did this come from"."""
+
+    id: UUID = Field(description="The chat session.")
+    title: str = Field(description="Its title.")
+
+
+class MemoryFactPublic(BaseModel):
+    """A fact as the memory screen shows it. Deliberately omits internal ids and confidence."""
+
+    id: UUID = Field(description="Fact id, used to edit, pin or delete it.")
+    category: Category = Field(description="Group shown in the UI.")
+    key: str = Field(description="Short label, e.g. `pet_name`.")
+    value: str = Field(description="What the companion remembers.")
+    pinned: bool = Field(description="Always considered when building the prompt.")
+    user_edited: bool = Field(description="The user changed it; extraction will never overwrite it.")
+    source: SourceSession | None = Field(description="The chat it was learned in; `None` if that chat was deleted.")
+    updated_at: datetime = Field(description="When it last changed.")

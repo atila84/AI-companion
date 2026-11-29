@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from "react";
 import { getCurrentUser, logout } from "./api/authClient";
 import { closeSession, createSession, deleteSession, listSessions, renameSession } from "./api/sessionClient";
 import { AuthForm } from "./components/AuthForm";
+import { MemoryPanel } from "./components/MemoryPanel";
 import { ChatWindow } from "./components/ChatWindow";
 import { SessionSidebar } from "./components/SessionSidebar";
 import type { ChatSession, User } from "./types/chat";
@@ -13,6 +14,7 @@ export function App(): React.JSX.Element {
   const [sessions, setSessions] = useState<ChatSession[]>([]);
   const [activeId, setActiveId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [showMemory, setShowMemory] = useState(false);
 
   // On load, find out whether the browser still holds a valid session.
   useEffect(() => {
@@ -57,6 +59,7 @@ export function App(): React.JSX.Element {
   }, [activeId]);
 
   const handleSelect = (id: string): void => {
+    setShowMemory(false);
     if (activeId !== null && id !== activeId) void closeSession(activeId);
     setActiveId(id);
   };
@@ -75,6 +78,7 @@ export function App(): React.JSX.Element {
       if (activeId !== null) void closeSession(activeId);
       const created = await createSession();
       await refreshSessions();
+      setShowMemory(false);
       setActiveId(created.id);
     });
 
@@ -143,10 +147,12 @@ export function App(): React.JSX.Element {
             onRename={handleRename}
             onDelete={handleDelete}
             onSignOut={handleSignOut}
+            onOpenMemory={() => setShowMemory(true)}
           />
           <div className="workspace-main">
             {error && <div className="chat-error">{error}</div>}
-            {activeId !== null && (
+            {showMemory && <MemoryPanel onClose={() => setShowMemory(false)} onOpenSession={handleSelect} />}
+            {!showMemory && activeId !== null && (
               <ChatWindow
                 key={activeId}
                 sessionId={activeId}

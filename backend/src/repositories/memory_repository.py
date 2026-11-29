@@ -9,9 +9,9 @@ from sqlalchemy.sql import func
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.db import get_session_factory
-from src.models.memory import Category, MemoryFactRecord
+from src.models.memory import Category, MemoryFactRecord, SourceSession
 from src.repositories.encryption import ContentCipher
-from src.repositories.orm import MemoryFactRow
+from src.repositories.orm import ChatSessionRow, MemoryFactRow, MessageRow
 
 
 class MemoryRepository:
@@ -90,6 +90,21 @@ class MemoryRepository:
             .order_by(MemoryFactRow.created_at, MemoryFactRow.id)
         )
         return [self._to_record(row) for row in result.scalars().all()]
+
+    async def source_sessions(self, message_ids: list[UUID]) -> dict[UUID, SourceSession]:
+        """Map message ids to the chat they were said in (one query, however many facts).
+
+        Args:
+            message_ids: `source_message_id` values; unknown ids are simply absent from the result.
+        """
+        if not message_ids:
+            return {}
+        result = await self._session.execute(
+            select(MessageRow.id, ChatSessionRow.id, ChatSessionRow.title)
+            .join(ChatSessionRow, ChatSessionRow.id == MessageRow.session_id)
+            .where(MessageRow.id.in_(message_ids))
+        )
+        return {mid: SourceSession(id=sid, title=title) for mid, sid, title in result.all()}
 
     async def supersede(self, old_id: UUID, by_id: UUID) -> None:
         """Mark a fact as replaced by a newer one, keeping its value as history.

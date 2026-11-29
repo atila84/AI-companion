@@ -312,3 +312,67 @@ body {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+
+.memory-panel {
+  flex: 1;
+  overflow-y: auto;
+  background: #fff;
+  border: 1px solid #ddd;
+  border-radius: 8px;
+  padding: 1rem 1.25rem;
+}
+
+.memory-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+}
+
+.memory-header h2 {
+  margin: 0;
+  font-size: 1.1rem;
+}
+
+.memory-group h3 {
+  margin: 1.25rem 0 0.5rem;
+  font-size: 0.8rem;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: #666;
+}
+
+.memory-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.memory-fact {
+  padding: 0.5rem 0;
+  border-bottom: 1px solid #eee;
+}
+
+.memory-fact-main {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  align-items: baseline;
+}
+
+.memory-key {
+  font-weight: 600;
+}
+
+.memory-badge {
+  font-size: 0.7rem;
+  background: #eef;
+  color: #446;
+  border-radius: 999px;
+  padding: 0 0.5rem;
+}
+
+.memory-source {
+  font-size: 0.75rem;
+  margin-top: 0.15rem;
+}
+.sidebar-memory { margin: 0.5rem 0; text-align: left; }

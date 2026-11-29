@@ -88,3 +88,23 @@ export interface StoredMessage {
   media_type: "image" | "video" | null;
   created_at: string;
 }
+
+/** The chat a remembered fact was learned in. Mirrors backend `SourceSession`. */
+export interface SourceSession {
+  id: string;
+  title: string;
+}
+
+export type MemoryCategory = "identity" | "preference" | "relationship" | "event" | "goal" | "other";
+
+/** One thing the companion remembers. Mirrors backend `MemoryFactPublic`. */
+export interface MemoryFact {
+  id: string;
+  category: MemoryCategory;
+  key: string;
+  value: string;
+  pinned: boolean;
+  user_edited: boolean;
+  source: SourceSession | null;
+  updated_at: string;
+}
