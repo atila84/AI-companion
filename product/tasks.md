@@ -338,7 +338,7 @@ S7.10, S7.3, S7.4, S7.9, S7.5, S7.6, S7.7, S7.8.*
 | S7.7 | As a user, I create my own character in short guided steps | `TODO` |
 | S7.8 | As a user, I return to my companions, and upgrades and age checks appear only where they matter | `TODO` |
 | S7.9 | As an operator, free chat is generous but runs on a capped model and a capped daily budget | `TODO` |
-| S7.10 | As an operator, generated media is never explicit without a result check, shows adults only, and stays on our machine unless the user chooses otherwise | `TODO` |
+| S7.10 | As an operator, generated media is never explicit without a result check, shows adults only, and stays on our machine unless the user chooses otherwise | `DONE` |
 
 - **S7.1 AC**: one interactive page covers all nine journey steps at phone and desktop width; no product code before approval
 - **S7.2 AC**: persona, mode and memory resolve from the chat's own companion, owner-scoped, before the tier, age and
