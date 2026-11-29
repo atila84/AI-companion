@@ -161,7 +161,7 @@ billing, age verification.
 
 | id | Story | Status |
 |---|---|---|
-| S2.4.1 | As a developer, I have an automated recall eval, so memory can't silently rot | `TODO` |
+| S2.4.1 | As a developer, I have an automated recall eval, so memory can't silently rot | `DONE` |
 
 - Scripted multi-session fixtures with known facts, asserting recall after N sessions
   (LoCoMo-style — `product.md` §5)
