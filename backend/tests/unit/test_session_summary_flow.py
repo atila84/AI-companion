@@ -69,6 +69,9 @@ class Summaries:
     async def memory_reset_at(self, companion_id):  # noqa: ANN001, ANN201
         return None
 
+    async def memory_enabled(self, companion_id):  # noqa: ANN001, ANN201
+        return True
+
     async def upsert(self, *, session_id, companion_id, summary, covers_from, covers_to, message_count):  # noqa: ANN001, ANN201
         self.w.summary = SessionSummaryRecord(
             id=uuid.uuid4(), session_id=session_id, companion_id=companion_id, summary=summary,

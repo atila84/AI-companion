@@ -46,6 +46,7 @@ class CompanionRecord(BaseModel):
     persona_id: UUID = Field(description="The character this companion plays.")
     name: str = Field(max_length=NAME_MAX, description="What the user calls them.")
     mode: Mode = Field(description="Conversation mode; selects prompt, routing and content tier.")
+    memory_enabled: bool = Field(default=True, description="Whether the companion learns and uses memory.")
     memory_reset_at: datetime | None = Field(default=None, description="When the user last wiped its memory.")
     created_at: datetime = Field(description="Creation time (UTC).")
 

@@ -97,6 +97,8 @@ class CompanionRow(Base):
     mode: Mapped[str] = mapped_column(String(16), nullable=False, server_default="companionship")
     # Set when the user wipes this companion's memory. Background work that started
     # before it must not write afterwards, and nothing older may be summarised again.
+    # The user can pause memory: nothing is learned, summarised or injected while False.
+    memory_enabled: Mapped[bool] = mapped_column(nullable=False, server_default="true")
     memory_reset_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, server_default=func.now()

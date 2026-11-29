@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { deleteFact, listFacts, resetMemory, setPinned, updateFact } from "../api/memoryClient";
+import { deleteFact, getMemoryEnabled, listFacts, resetMemory, setMemoryEnabled, setPinned, updateFact } from "../api/memoryClient";
 import type { MemoryCategory, MemoryFact } from "../types/chat";
 
 const CATEGORY_LABELS: Record<MemoryCategory, string> = {
@@ -27,6 +27,7 @@ interface MemoryPanelProps {
 export function MemoryPanel({ onClose, onOpenSession }: MemoryPanelProps): React.JSX.Element {
   const [facts, setFacts] = useState<MemoryFact[] | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [enabled, setEnabled] = useState<boolean | null>(null);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [draft, setDraft] = useState("");
 
@@ -80,10 +81,20 @@ export function MemoryPanel({ onClose, onOpenSession }: MemoryPanelProps): React
       .catch((err: unknown) => {
         if (!cancelled) setError(err instanceof Error ? err.message : "Could not load memory.");
       });
+    getMemoryEnabled()
+      .then((value) => {
+        if (!cancelled) setEnabled(value);
+      })
+      .catch(() => undefined);
     return () => {
       cancelled = true;
     };
   }, []);
+
+  const toggleEnabled = (next: boolean): Promise<void> =>
+    run(async () => {
+      setEnabled(await setMemoryEnabled(next));
+    });
 
   return (
     <section className="memory-panel" aria-label="What your companion remembers">
@@ -93,6 +104,15 @@ export function MemoryPanel({ onClose, onOpenSession }: MemoryPanelProps): React
           Back to chat
         </button>
       </header>
+      {enabled !== null && (
+        <label className="memory-switch">
+          <input type="checkbox" checked={enabled} onChange={(e) => void toggleEnabled(e.target.checked)} />
+          <span>
+            Remember things from our chats
+            {!enabled && " (paused: nothing new is learned, and what's below isn't used)"}
+          </span>
+        </label>
+      )}
       {error && <div className="chat-error">{error}</div>}
       {facts === null && !error && <p className="auth-hint">Loading…</p>}
       {facts !== null && facts.length === 0 && (

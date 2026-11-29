@@ -149,10 +149,12 @@ billing, age verification.
 | S2.3.2 | As a user, I can edit or delete any fact | `DONE` |
 | S2.3.3 | As a user, I can pin a fact so it is always considered | `DONE` |
 | S2.3.4 | As a user, I can wipe all memory for a companion | `DONE` |
+| S2.3.5 | As a user, I can pause memory so nothing new is learned or used | `TODO` |
 
-- `GET/PATCH/DELETE /api/memory/facts`, `POST /api/memory/reset`
+- `GET/PATCH/DELETE /api/memory/facts`, `POST /api/memory/reset`, `GET/PUT /api/memory/settings`
 - Facts grouped by category; each shows its source session
 - **AC**: a user-edited fact is never overwritten by extraction (`user_edited` wins)
+- **S2.3.5 AC**: while paused nothing is extracted, summarised or injected; stored memory is kept and stays editable; an extraction already in flight when memory is paused writes nothing
 - **AC**: reset is genuinely destructive — rows deleted, not flagged (`product.md` §8)
 
 ### F2.4 — Memory quality harness

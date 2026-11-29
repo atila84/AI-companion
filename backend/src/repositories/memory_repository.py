@@ -140,6 +140,20 @@ class MemoryRepository:
             await self._session.execute(select(CompanionRow.memory_reset_at).where(CompanionRow.id == companion_id))
         ).scalar_one_or_none()
 
+    async def is_enabled(self, companion_id: UUID) -> bool:
+        """Whether memory is on for this companion (a missing companion counts as on: callers check ownership)."""
+        value = (
+            await self._session.execute(select(CompanionRow.memory_enabled).where(CompanionRow.id == companion_id))
+        ).scalar_one_or_none()
+        return True if value is None else bool(value)
+
+    async def set_enabled(self, companion_id: UUID, enabled: bool) -> None:
+        """Pause or resume memory. Stored facts and summaries are kept either way."""
+        await self._session.execute(
+            update(CompanionRow).where(CompanionRow.id == companion_id).values(memory_enabled=enabled)
+        )
+        await self._session.flush()
+
     async def reset_all(self, companion_id: UUID) -> MemoryResetResult:
         """Wipe everything this companion remembers: **delete** the rows, do not flag them.
 

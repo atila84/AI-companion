@@ -54,6 +54,13 @@ class SessionSummaryRepository:
             await self._session.execute(select(CompanionRow.memory_reset_at).where(CompanionRow.id == companion_id))
         ).scalar_one_or_none()
 
+    async def memory_enabled(self, companion_id: UUID) -> bool:
+        """Whether the user has memory switched on for this companion."""
+        value = (
+            await self._session.execute(select(CompanionRow.memory_enabled).where(CompanionRow.id == companion_id))
+        ).scalar_one_or_none()
+        return True if value is None else bool(value)
+
     async def upsert(
         self,
         *,

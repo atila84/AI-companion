@@ -4,7 +4,7 @@ from collections.abc import Awaitable, Callable
 from typing import Protocol
 from uuid import UUID
 
-from src.models.memory import MemoryFactPublic, MemoryFactRecord, MemoryResetResult, SourceSession
+from src.models.memory import MemoryFactPublic, MemoryFactRecord, MemoryResetResult, MemorySettings, SourceSession
 from src.models.companion import CompanionRecord
 from src.services.memory_extraction import companion_lock
 
@@ -42,6 +42,14 @@ class FactStore(Protocol):
 
     async def delete_with_history(self, fact_id: UUID) -> int:
         """Forget a fact and its earlier versions."""
+        ...
+
+    async def is_enabled(self, companion_id: UUID) -> bool:
+        """Whether memory is on."""
+        ...
+
+    async def set_enabled(self, companion_id: UUID, enabled: bool) -> None:
+        """Pause or resume memory."""
         ...
 
     async def reset_all(self, companion_id: UUID) -> MemoryResetResult:
@@ -145,3 +153,20 @@ class MemoryService:
             result = await self._facts.reset_all(companion.id)
             await self._commit()
         return result
+
+    async def get_settings(self, user_id: UUID) -> MemorySettings:
+        """Return whether the user's companion currently learns and uses memory."""
+        companion = await self._companions.primary_companion(user_id)
+        return MemorySettings(enabled=await self._facts.is_enabled(companion.id))
+
+    async def set_settings(self, user_id: UUID, settings: MemorySettings) -> MemorySettings:
+        """Pause or resume memory. Pausing keeps everything stored; it only stops learning and use.
+
+        Under the companion's lock, so an extraction applying at this moment either
+        finishes first or sees the pause.
+        """
+        companion = await self._companions.primary_companion(user_id)
+        async with companion_lock(companion.id):
+            await self._facts.set_enabled(companion.id, settings.enabled)
+            await self._commit()
+        return settings

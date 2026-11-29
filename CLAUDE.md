@@ -253,6 +253,10 @@ contain user content). Rules that must hold:
   summaries), keeps the chats, requires `{"confirm": true}`, and stamps `companions.memory_reset_at`: an
   extraction/summary that started before the stamp discards its result, and nothing older than it is summarised
   again. Any new background writer to memory must check the stamp.
+  **Pause (S2.3.5):** `companions.memory_enabled` (`GET/PUT /api/memory/settings`). While off, `prepare_turn`
+  injects no facts/summaries/recall and starts no extraction, summary or idle sweep; stored memory is kept and
+  editable. Background writers re-check the flag at write time (like the reset stamp). If the flag cannot be read,
+  memory stays **off** (privacy fails closed).
 
 ### Safety layer
 

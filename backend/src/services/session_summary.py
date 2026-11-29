@@ -176,6 +176,8 @@ class SessionSummarizer:
     ) -> bool:
         """Run one fold. Returns whether the summary was rewritten. Caller holds the session lock."""
         async with self._scope() as unit:
+            if not await unit.summaries.memory_enabled(companion_id):
+                return False
             existing = await unit.summaries.get(session_id)
             reset_before = await unit.summaries.memory_reset_at(companion_id)
             # Nothing from before a memory wipe may be summarised again.
@@ -196,6 +198,8 @@ class SessionSummarizer:
         async with self._scope() as unit:
             if await unit.summaries.memory_reset_at(companion_id) != reset_before:
                 return False  # the user wiped memory while the model was summarising
+            if not await unit.summaries.memory_enabled(companion_id):
+                return False  # the user paused memory while the model was summarising
             await unit.summaries.upsert(
                 session_id=session_id,
                 companion_id=companion_id,

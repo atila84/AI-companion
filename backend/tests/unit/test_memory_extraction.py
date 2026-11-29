@@ -206,9 +206,13 @@ class FakeFacts:
     def __init__(self) -> None:
         self.rows: list[MemoryFactRecord] = []
         self.reset: datetime | None = None
+        self.enabled = True
 
     async def reset_at(self, companion_id: uuid.UUID) -> datetime | None:
         return self.reset
+
+    async def is_enabled(self, companion_id: uuid.UUID) -> bool:
+        return self.enabled
 
     async def list_current(self, companion_id: uuid.UUID) -> list[MemoryFactRecord]:
         return [r for r in self.rows if r.companion_id == companion_id and r.superseded_by is None]
@@ -801,3 +805,21 @@ async def test_extraction_after_a_wipe_works_normally() -> None:
     store.reset = datetime(2026, 1, 1, tzinfo=timezone.utc)  # wiped earlier, before this exchange began
 
     assert await remember(extractor) == 1
+
+
+# --- paused memory (S2.3.5) --------------------------------------------------------
+
+
+async def test_an_extraction_in_flight_when_memory_is_paused_writes_nothing() -> None:
+    extractor, _, _, store, units = build_extractor("")
+
+    class PauseDuringCall(FakeProvider):
+        async def stream_reply(self, messages, persona, config):  # type: ignore[no-untyped-def, override]
+            store.enabled = False  # the user paused memory while the model was thinking
+            async for part in super().stream_reply(messages, persona, config):
+                yield part
+
+    extractor._resolver = FakeResolver(PauseDuringCall(facts_json(fact("pet_name", "Rex"))))  # type: ignore[assignment]
+
+    assert await remember(extractor) == 0
+    assert store.rows == [] and all(u.commits == 0 for u in units)

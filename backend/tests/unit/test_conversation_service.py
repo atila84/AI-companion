@@ -309,9 +309,12 @@ async def test_list_messages_refuses_someone_elses_session() -> None:
 
 
 class FakeFacts:
-    def __init__(self, facts: list | None = None, *, fail: bool = False) -> None:
-        self.facts, self.fail = facts or [], fail
+    def __init__(self, facts: list | None = None, *, fail: bool = False, enabled: bool = True) -> None:
+        self.facts, self.fail, self.enabled = facts or [], fail, enabled
         self.asked: list[uuid.UUID] = []
+
+    async def is_enabled(self, companion_id: uuid.UUID) -> bool:
+        return self.enabled
 
     async def list_current(self, companion_id: uuid.UUID) -> list:
         self.asked.append(companion_id)
@@ -511,3 +514,60 @@ async def test_a_broken_recall_degrades_to_no_recall() -> None:
     chunks = await run(service, request("hi"))
     assert [c.type for c in chunks] == [T, D]
     assert chat.persona is not None and chat.persona.earlier_sessions is None
+
+
+# --- paused memory (S2.3.5) --------------------------------------------------------
+
+
+class FailingSwitch(FakeFacts):
+    async def is_enabled(self, companion_id: uuid.UUID) -> bool:
+        raise RuntimeError("db hiccup")
+
+
+def build_paused(facts: FakeFacts, summaries: FakeSummaries | None = None):  # noqa: ANN201
+    spawned: list = []
+    chat = FakeChat(tok("a reply that is long enough"), DONE)
+    summarizer = FakeSummarizer()
+    service = ConversationService(
+        FakeSessions(), FakeMessages(), chat, Commits(), 50, memory=FakeMemoryExtractor(),  # type: ignore[arg-type]
+        spawn=lambda coro, name: spawned.append(name) or coro.close(),
+        facts=facts, memory_budget_tokens=400,  # type: ignore[arg-type]
+        summaries=summaries or FakeSummaries([_summary("They planned a trip.")]),  # type: ignore[arg-type]
+        summarizer=summarizer, recall_budget_tokens=600,  # type: ignore[arg-type]
+    )
+    return service, chat, spawned
+
+
+class FakeMemoryExtractor:
+    @staticmethod
+    def worth_extracting(user: str, assistant: str) -> bool:
+        return True
+
+    async def remember_exchange(self, **kw):  # noqa: ANN003, ANN201
+        return 0
+
+
+async def test_with_memory_on_everything_is_injected_and_background_work_starts() -> None:
+    service, chat, spawned = build_paused(FakeFacts([_fact("pet_name", "Rex")]))
+    turn = await service.prepare_turn(ALICE, request("my dog is called Rex, remember it"))
+    _ = [c async for c in service.stream_turn(turn, PersonaConfig())]
+    assert chat.persona is not None and chat.persona.memory_block and chat.persona.earlier_sessions
+    assert "memory-extraction" in spawned and "session-summary" in spawned
+
+
+async def test_paused_memory_injects_nothing_and_starts_no_background_work() -> None:
+    service, chat, spawned = build_paused(FakeFacts([_fact("pet_name", "Rex")], enabled=False))
+
+    turn = await service.prepare_turn(ALICE, request("my dog is called Rex, remember it"))
+    _ = [c async for c in service.stream_turn(turn, PersonaConfig())]
+
+    assert chat.persona is not None
+    assert (chat.persona.memory_block, chat.persona.earlier_sessions, chat.persona.session_summary) == (None, None, None)
+    assert spawned == [], "no extraction, no summary, no idle sweep while paused"
+
+
+async def test_when_the_switch_cannot_be_read_memory_stays_off() -> None:
+    service, chat, spawned = build_paused(FailingSwitch([_fact("a", "b")]))
+    turn = await service.prepare_turn(ALICE, request("my dog is called Rex, remember it"))
+    _ = [c async for c in service.stream_turn(turn, PersonaConfig())]
+    assert chat.persona is not None and chat.persona.memory_block is None and spawned == []

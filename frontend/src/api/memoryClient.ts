@@ -39,3 +39,18 @@ export async function resetMemory(): Promise<void> {
     "Could not reset memory",
   );
 }
+
+/** Whether the companion currently learns from chats and uses what it remembers. */
+export async function getMemoryEnabled(): Promise<boolean> {
+  const response = await ensureOk(await apiFetch("/api/memory/settings"), "Could not load memory settings");
+  return ((await response.json()) as { enabled: boolean }).enabled;
+}
+
+/** Pause or resume memory. Pausing keeps everything stored; it only stops learning and use. */
+export async function setMemoryEnabled(enabled: boolean): Promise<boolean> {
+  const response = await ensureOk(
+    await apiFetch("/api/memory/settings", { method: "PUT", headers: JSON_HEADERS, body: JSON.stringify({ enabled }) }),
+    "Could not change memory settings",
+  );
+  return ((await response.json()) as { enabled: boolean }).enabled;
+}

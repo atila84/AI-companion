@@ -50,6 +50,10 @@ class FactReader(Protocol):
         """Return the companion's live facts."""
         ...
 
+    async def is_enabled(self, companion_id: UUID) -> bool:
+        """Whether the user has memory switched on for this companion."""
+        ...
+
 
 class SummaryReader(Protocol):
     """What this service needs to read a session's summary (`SessionSummaryRepository` fits)."""
@@ -84,6 +88,7 @@ class PreparedTurn(BaseModel):
     session_summary: str | None = None
     earlier_sessions: str | None = None
     first_turn: bool = False
+    memory_enabled: bool = True
 
 
 def _for_model(message: MessageRecord) -> ChatMessage | None:
@@ -191,9 +196,10 @@ class ConversationService:
             raise InvalidTurnError("A saved session takes exactly one new user message; the server keeps the history")
         session = await self._require_owned(user_id, session_id)
 
-        memory_block = await self._remembered(session.companion_id)
-        summary = await self._summary_of(session_id)
-        earlier = await self._earlier_sessions(session.companion_id, session_id)
+        enabled = await self._memory_on(session.companion_id)
+        memory_block = await self._remembered(session.companion_id) if enabled else None
+        summary = await self._summary_of(session_id) if enabled else None
+        earlier = await self._earlier_sessions(session.companion_id, session_id) if enabled else None
         # With a summary, only what came after it is sent verbatim: the two never overlap or leave a gap.
         recent = await self._messages.list_recent(
             session_id, limit=self._history_limit, after=summary.covers_to if summary else None
@@ -212,8 +218,19 @@ class ConversationService:
             memory_block=memory_block,
             session_summary=summary.summary if summary else None,
             earlier_sessions=earlier,
-            first_turn=first_turn,
+            first_turn=first_turn and enabled,
+            memory_enabled=enabled,
         )
+
+    async def _memory_on(self, companion_id: UUID) -> bool:
+        """Whether the user has memory on. If that cannot be read, treat it as off: privacy fails closed."""
+        if self._facts is None:
+            return True
+        try:
+            return await self._facts.is_enabled(companion_id)
+        except Exception as exc:  # noqa: BLE001
+            logger.warning("Memory switch read failed: %s", type(exc).__name__)
+            return False
 
     async def _earlier_sessions(self, companion_id: UUID, current: UUID) -> str | None:
         """Build the block recalling the companion's other sessions; a failure means "recall nothing"."""
@@ -257,7 +274,7 @@ class ConversationService:
         Detached on purpose: the stream must finish (and the client see `DONE`)
         whether extraction takes a second, a minute or fails outright.
         """
-        if self._memory is None:
+        if self._memory is None or not turn.memory_enabled:
             return
         user_text = turn.request.messages[-1].content
         if not self._memory.worth_extracting(user_text, reply_text):
@@ -309,7 +326,7 @@ class ConversationService:
 
     def _summarize(self, turn: PreparedTurn, persona: PersonaConfig | None) -> None:
         """Start a summary update if one may be due, without waiting for it."""
-        if self._summarizer is None:
+        if self._summarizer is None or not turn.memory_enabled:
             return
         self._spawn(
             self._summarizer.summarize_if_due(

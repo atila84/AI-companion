@@ -206,3 +206,11 @@ class MemoryResetResult(BaseModel):
 
     facts_deleted: int = Field(ge=0, description="Facts deleted, including superseded history.")
     summaries_deleted: int = Field(ge=0, description="Session summaries deleted.")
+
+
+class MemorySettings(BaseModel):
+    """Whether the companion learns and uses memory. Body and response of `/api/memory/settings`."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    enabled: bool = Field(description="`False` pauses memory: nothing is extracted, summarised or injected.")

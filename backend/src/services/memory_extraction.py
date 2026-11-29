@@ -156,6 +156,8 @@ class FactStore(Protocol):
 
     async def reset_at(self, companion_id: UUID) -> datetime | None: ...
 
+    async def is_enabled(self, companion_id: UUID) -> bool: ...
+
 
 class MemoryUnitOfWorkLike(Protocol):
     """A fact store plus its transaction."""
@@ -282,6 +284,8 @@ class MemoryExtractor:
         async with self._scope() as unit:
             if await unit.facts.reset_at(companion_id) != reset_before:
                 return 0  # the user wiped this companion's memory while the model was thinking
+            if not await unit.facts.is_enabled(companion_id):
+                return 0  # the user paused memory while the model was thinking
             operations = reconcile(await unit.facts.list_current(companion_id), shown, facts)
             for op in operations:
                 if isinstance(op, Delete):

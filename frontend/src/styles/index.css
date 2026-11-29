@@ -399,3 +399,11 @@ body {
   padding-top: 1rem;
   border-top: 1px solid #eee;
 }
+
+.memory-switch {
+  display: flex;
+  gap: 0.5rem;
+  align-items: center;
+  margin: 0.75rem 0 0;
+  font-size: 0.85rem;
+}

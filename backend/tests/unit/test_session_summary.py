@@ -95,6 +95,10 @@ class FakeUnit:
         await asyncio.sleep(0)
         return self.store.reset_at
 
+    async def memory_enabled(self, companion_id: uuid.UUID) -> bool:
+        await asyncio.sleep(0)
+        return self.store.enabled
+
     async def upsert(self, *, session_id, companion_id, summary, covers_from, covers_to, message_count):  # noqa: ANN001, ANN201
         await asyncio.sleep(0)
         self.store.summary = SessionSummaryRecord(
@@ -111,6 +115,7 @@ class Store:
     def __init__(self, messages: list[MessageRecord]) -> None:
         self.messages, self.summary, self.commits = messages, None, 0
         self.reset_at: datetime | None = None
+        self.enabled = True
 
     @asynccontextmanager
     async def scope(self) -> AsyncIterator[FakeUnit]:
@@ -364,3 +369,28 @@ async def due_close(summarizer: SessionSummarizer) -> bool:
     return await summarizer.close_session(
         session_id=SESSION, companion_id=COMPANION, chat_model_id=None, persona=PersonaConfig()
     )
+
+
+# --- paused memory (S2.3.5) ---------------------------------------------------------
+
+
+async def test_a_paused_companion_is_never_summarised_or_sent_to_a_model() -> None:
+    summarizer, store, provider, _ = build(60)
+    store.enabled = False
+    assert await due(summarizer) is False and await due_close(summarizer) is False
+    assert provider.prompts == [] and store.summary is None
+
+
+async def test_a_summary_in_flight_when_memory_is_paused_is_discarded() -> None:
+    store = Store(msgs(10))
+
+    class PauseDuringCall(ScriptedProvider):
+        async def stream_reply(self, messages, persona, config):  # noqa: ANN001, ANN201
+            store.enabled = False
+            async for part in super().stream_reply(messages, persona, config):
+                yield part
+
+    summarizer = SessionSummarizer(
+        Resolver(PauseDuringCall()), store.scope, history_limit=50, batch=20, model_id=None, timeout_seconds=5
+    )
+    assert await due_close(summarizer) is False and store.summary is None and store.commits == 0

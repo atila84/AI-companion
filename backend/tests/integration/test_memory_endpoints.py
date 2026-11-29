@@ -386,3 +386,74 @@ async def test_after_a_reset_old_messages_are_not_summarised_but_new_ones_are(ad
     assert await repo.list_idle_unsummarized(
         companion, idle_before=cutoff, exclude=None, min_messages=4, limit=5, reset_at=reset_at
     ) == [], "pre-wipe messages no longer count as pending, so the sweep will not pick this chat forever"
+
+
+# --- S2.3.5: pause --------------------------------------------------------------------
+
+
+async def test_memory_is_on_by_default_and_can_be_paused_and_resumed(ada) -> None:
+    assert (await ada.get("/api/memory/settings")).json() == {"enabled": True}
+
+    assert (await ada.put("/api/memory/settings", json={"enabled": False}, headers=csrf(ada))).json() == {"enabled": False}
+    assert (await ada.get("/api/memory/settings")).json() == {"enabled": False}
+
+    await ada.put("/api/memory/settings", json={"enabled": True}, headers=csrf(ada))
+    assert (await ada.get("/api/memory/settings")).json() == {"enabled": True}
+
+
+async def test_pausing_keeps_stored_memory_and_it_stays_editable(ada, db_session) -> None:
+    await remember(db_session, await companion_of(ada), "city", "Berlin")
+    await ada.put("/api/memory/settings", json={"enabled": False}, headers=csrf(ada))
+
+    facts = (await ada.get("/api/memory/facts")).json()
+    edited = await ada.patch(f"/api/memory/facts/{facts[0]['id']}", json={"value": "Munich"}, headers=csrf(ada))
+
+    assert [f["value"] for f in facts] == ["Berlin"] and edited.status_code == 200
+
+
+async def test_the_settings_need_csrf_a_valid_body_and_a_login(app, ada) -> None:
+    assert (await ada.put("/api/memory/settings", json={"enabled": False})).status_code == 403
+    assert (await ada.put("/api/memory/settings", json={"enabled": "maybe"}, headers=csrf(ada))).status_code == 422
+    assert (await ada.put("/api/memory/settings", json={}, headers=csrf(ada))).status_code == 422
+    async with httpx.AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as anon:
+        assert (await anon.get("/api/memory/settings")).status_code == 401
+
+
+async def test_one_users_switch_does_not_affect_another(app, ada) -> None:
+    await ada.put("/api/memory/settings", json={"enabled": False}, headers=csrf(ada))
+    bob = await signed_in(app, "bob@example.com")
+    try:
+        assert (await bob.get("/api/memory/settings")).json() == {"enabled": True}
+    finally:
+        await bob.aclose()
+
+
+async def test_a_paused_companion_gets_no_memory_in_its_prompt(app, ada, db_session) -> None:
+    from src.api.deps import get_chat_service
+    from src.models.chat import StreamChunk, StreamChunkType
+    from src.personas.base import compose_system_prompt
+
+    seen: list = []
+
+    class Chat:
+        async def stream_chunks(self, request, persona=None):  # noqa: ANN001, ANN201
+            seen.append(persona)
+            yield StreamChunk(type=StreamChunkType.TOKEN, content="ok")
+            yield StreamChunk(type=StreamChunkType.DONE)
+
+    app.dependency_overrides[get_chat_service] = lambda: Chat()
+    try:
+        await remember(db_session, await companion_of(ada), "pet_name", "Biscuit")
+        sid = (await ada.post("/api/sessions", json={}, headers=csrf(ada))).json()["id"]
+
+        async def say() -> None:
+            await ada.post("/api/chat/stream", json={"session_id": sid, "messages": [{"role": "user", "content": "hi"}]},
+                           headers=csrf(ada))
+
+        await say()
+        assert "Biscuit" in compose_system_prompt(seen[-1])
+        await ada.put("/api/memory/settings", json={"enabled": False}, headers=csrf(ada))
+        await say()
+        assert "Biscuit" not in compose_system_prompt(seen[-1])
+    finally:
+        app.dependency_overrides.pop(get_chat_service, None)
