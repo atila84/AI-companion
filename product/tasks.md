@@ -203,7 +203,7 @@ billing, age verification.
 
 | id | Story | Status |
 |---|---|---|
-| S3.2.1 | As a business, I have a documented, published crisis protocol | `TODO` |
+| S3.2.1 | As a business, I have a documented, published crisis protocol | `DONE` |
 | S3.2.2 | As a business, crisis referrals are logged for annual reporting | `TODO` |
 | S3.2.3 | As a user, I see clear AI and suitability disclosures | `TODO` |
 
