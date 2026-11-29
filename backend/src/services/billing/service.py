@@ -287,6 +287,22 @@ class BillingService:
         await self._subs.update(sub.id, provider_cancel_pending=False)
         await self._commit()
 
+    async def end_for_account_deletion(self, user_id: UUID) -> None:
+        """Stop every subscription of a user who is deleting their account, including an unpaid checkout.
+
+        A deleted account must never be charged again, and a pending checkout paid *after* deletion would
+        otherwise take money for nothing. Each is flagged cancelled and the processor is told (or the sweep
+        will tell it): the rows outlive the account (`user_id` goes NULL) for exactly this and for tax.
+        Does not commit: the caller deletes the account in the same transaction.
+        """
+        for sub in await self._subs.list_unexpired_for_user(user_id):
+            await self._subs.update(sub.id, cancel_at_period_end=True, provider_cancel_pending=True)
+            try:
+                await self._provider.cancel(sub.provider_ref)
+                await self._subs.update(sub.id, provider_cancel_pending=False)
+            except Exception as exc:  # noqa: BLE001 - recorded as pending; the sweep tells the processor later
+                logger.error("processor not told of cancellation for %s (will retry): %s", sub.id, type(exc).__name__)
+
     async def retry_provider_cancellations(self) -> int:
         """Tell the processor about cancellations it has not heard yet (run from cron). Returns how many succeeded."""
         done = 0

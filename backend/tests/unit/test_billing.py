@@ -172,6 +172,9 @@ class FakeSubs:
         self.rows[sid] = self.rows[sid].model_copy(update=changes)
         return self.rows[sid]
 
+    async def list_unexpired_for_user(self, user_id):  # noqa: ANN001, ANN201
+        return [r for r in self.rows.values() if r.user_id == user_id and r.status is not SubscriptionStatus.EXPIRED]
+
     async def list_period_ended(self, now):  # noqa: ANN001, ANN201
         return [r for r in self.rows.values() if r.status in (SubscriptionStatus.ACTIVE, SubscriptionStatus.PAST_DUE)
                 and r.current_period_end and r.current_period_end < now]
@@ -218,7 +221,7 @@ class FakeSubs:
         return [i for i in self.invoices.values() if i.receipt_sent_at is None and i.status == "paid" and i.user_id]
 
     async def list_pending_provider_cancellations(self):  # noqa: ANN201
-        return [r for r in self.rows.values() if r.provider_cancel_pending and r.status in LIVE_STATES]
+        return [r for r in self.rows.values() if r.provider_cancel_pending and r.status is not SubscriptionStatus.EXPIRED]
 
     async def user_email(self, user_id):  # noqa: ANN001, ANN201
         return self.emails.get(user_id, "ada@example.com")
@@ -649,3 +652,41 @@ async def test_a_cancelled_subscription_that_is_charged_again_is_flagged_for_a_r
         await hook(service, cfg, "renewed", ref, amount_cents=900)
 
     assert any("CANCELLED subscription was charged again" in r.getMessage() for r in caplog.records)
+
+
+# --- ending subscriptions when an account is deleted (S6.1.1) ------------------------------------------------------
+
+
+async def test_deleting_an_account_stops_every_subscription_including_an_unpaid_checkout() -> None:
+    service, subs, _, _ = build(paid=False)
+    told: list[str] = []
+    service.provider.cancel = lambda ref: _record(told, ref)  # type: ignore[attr-defined]
+    await service.subscribe(ADA, "companion")  # pending: nobody has paid yet
+
+    await service.end_for_account_deletion(ADA)
+
+    [sub] = subs.rows.values()
+    assert sub.cancel_at_period_end is True and sub.provider_cancel_pending is False
+    assert told == [sub.provider_ref], "so a payment made later cannot charge a person who no longer exists"
+
+
+async def test_if_the_processor_cannot_be_told_the_cancellation_is_kept_for_the_sweep() -> None:
+    service, subs, _, _ = build()
+
+    async def down(ref: str) -> None:
+        raise BillingUnavailableError("down")
+
+    service.provider.cancel = down  # type: ignore[attr-defined]
+    await service.subscribe(ADA, "intimate")
+
+    await service.end_for_account_deletion(ADA)
+
+    [sub] = subs.rows.values()
+    assert sub.cancel_at_period_end is True and sub.provider_cancel_pending is True
+    assert await service.retry_provider_cancellations() == 1
+
+
+async def test_ending_for_deletion_with_no_subscription_is_a_quiet_no_op() -> None:
+    service, subs, _, _ = build()
+    await service.end_for_account_deletion(ADA)
+    assert subs.rows == {}

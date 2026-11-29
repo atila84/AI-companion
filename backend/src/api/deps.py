@@ -43,6 +43,7 @@ from src.repositories.user_repository import UserRepository
 from src.repositories.age_verification_repository import AgeVerificationRepository
 from src.repositories.crisis_event_repository import crisis_scope
 from src.repositories.subscription_repository import SubscriptionRepository
+from src.services.account_service import AccountService
 from src.services.billing.entitlements import Entitlements
 from src.services.email.mailer import Mailer, shared_mailer
 from src.services.billing.providers import build_billing_provider
@@ -415,3 +416,13 @@ def get_conversation_service(
         summarizer=summarizer,
         recall_budget_tokens=settings.episodic_prompt_token_budget,
     )
+
+
+def get_account_service(
+    users: UserRepository = Depends(get_user_repository),
+    hasher: PasswordHasher = Depends(get_password_hasher),
+    billing: BillingService = Depends(get_billing_service),
+    commit: Callable[[], Awaitable[None]] = Depends(get_commit),
+) -> AccountService:
+    """Return an `AccountService` wired to this request's session."""
+    return AccountService(users, hasher, billing, commit)

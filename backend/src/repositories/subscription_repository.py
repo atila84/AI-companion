@@ -169,11 +169,22 @@ class SubscriptionRepository:
         ).scalars().all()
         return [InvoiceRecord.model_validate(r) for r in rows]
 
+    async def list_unexpired_for_user(self, user_id: UUID) -> list[SubscriptionRecord]:
+        """Every subscription of the user that has not ended, including an unpaid pending checkout."""
+        rows = (
+            await self._session.execute(
+                select(SubscriptionRow).where(
+                    SubscriptionRow.user_id == user_id, SubscriptionRow.status.in_(["pending", "active", "past_due"])
+                )
+            )
+        ).scalars().all()
+        return [SubscriptionRecord.model_validate(r) for r in rows]
+
     async def list_pending_provider_cancellations(self) -> list[SubscriptionRecord]:
         """Cancellations the user made that the processor has not yet been told about."""
         rows = (
             await self._session.execute(
-                select(SubscriptionRow).where(SubscriptionRow.provider_cancel_pending.is_(True), SubscriptionRow.status.in_(["active", "past_due"]))
+                select(SubscriptionRow).where(SubscriptionRow.provider_cancel_pending.is_(True), SubscriptionRow.status.in_(["pending", "active", "past_due"]))
             )
         ).scalars().all()
         return [SubscriptionRecord.model_validate(r) for r in rows]
