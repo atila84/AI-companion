@@ -263,6 +263,64 @@ above 3× median (open decision #1).
 
 ---
 
+## Epic 6 — Launch readiness
+
+*Goal: nothing a real user, a regulator or an attacker would immediately notice is missing. Found in the gap
+review after Epics 1-4; none of it was in the original plan, all of it is table stakes for taking sign-ups and money.*
+
+### F6.1 — Own your data
+
+| id | Story | Status |
+|---|---|---|
+| S6.1.1 | As a user, I can delete my account and everything in it | `TODO` |
+| S6.1.2 | As a user, I can download all my data | `TODO` |
+
+- Deleting must cancel the processor-side subscription (`subscriptions.user_id` is `SET NULL` for this reason)
+- **AC**: after deletion no message, memory fact, summary, persona or credential of the user remains; financial and
+  crisis records keep their rows with the person unlinked (`invoices`, `crisis_events`, `usage_events`)
+- **AC**: the export is complete and contains nothing belonging to another user
+
+### F6.2 — Account recovery and trust
+
+| id | Story | Status |
+|---|---|---|
+| S6.2.1 | As a user, I can reset a forgotten password by email | `TODO` |
+| S6.2.2 | As a user, I can change my password, and sign out everywhere | `TODO` |
+
+- **AC**: a reset link is single-use, expires, is stored only as a hash, and revealing whether an email has an
+  account is impossible (same response either way)
+- **AC**: resetting or changing a password ends every other session
+
+### F6.3 — Never lose a reply
+
+| id | Story | Status |
+|---|---|---|
+| S6.3.1 | As a user, a reply that was cut off by a dropped connection is still saved | `TODO` |
+
+- Known gap since S1.3.3: the user's message is saved before generating, but a reply interrupted by a client
+  disconnect is not (and its cost is now recorded by `usage_events`, so it is paid for and invisible)
+
+### F6.4 — Safe to deploy
+
+| id | Story | Status |
+|---|---|---|
+| S6.4.1 | As an operator, the app ships with production-safe defaults and a documented deployment | `TODO` |
+
+- Security headers, `Secure` cookies behind HTTPS, request size limits, a Dockerfile, an operations guide
+  (backups, key rotation, the cron sweeps, restoring)
+- **AC**: starting with a production-looking config and an unsafe setting fails fast with a clear message
+
+### F6.5 — Terms and privacy
+
+| id | Story | Status |
+|---|---|---|
+| S6.5.1 | As a visitor, I can read the Terms and Privacy Policy, and creating an account records that I accepted them | `TODO` |
+
+- The text is a **draft that needs legal review before launch** (`VISION.md` §4); the mechanism is what this builds
+- **AC**: acceptance stores the document version and time; a changed version asks for acceptance again
+
+---
+
 ## Cross-cutting, every story
 
 Not a phase — conditions of done, per `../CLAUDE.md` and the global standards.
