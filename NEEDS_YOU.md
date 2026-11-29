@@ -9,7 +9,7 @@ Production (`APP_ENV=production`) refuses to start while any development stub is
 |---|------|------------------|-------------|-----------------|
 | 1 | **High-risk merchant account + payment processor** (backlog S4.1.1) | Billing runs on a fake `dev_stub` that takes no money. Mainstream processors may refuse an intimate/companion product. | Apply to a processor that accepts the category; send me the API docs, keys (in `.env`, not chat) and the webhook signing secret. | Add one provider class + registry entry; set `BILLING_PROVIDER`, `BILLING_WEBHOOK_SECRET`, `BILLING_DESCRIPTOR`. |
 | 2 | **Age-verification vendor** | Without one the 18+ tier stays closed for everyone. `dev_stub` approves everybody and is refused in production. | Choose and sign up with a vendor (open decision #2); give me the API docs and keys. | Add the provider class; set `AGE_VERIFICATION_PROVIDER`. |
-| 3 | **Email sending (SMTP)** | Receipts and password resets are only printed to the server log today. | Get SMTP credentials (any transactional email service) and a sending domain. | Nothing in code; you set `EMAIL_BACKEND=smtp`, `SMTP_*`, `EMAIL_FROM` (see `OPERATIONS.md`). |
+| 3 | **Email sending (SMTP)** | Confirmation links, password resets and receipts are only printed to the server log unless set up. | For local testing your Gmail works (see `USAGE.md`). For real users get a sending service (Postmark, Mailgun, Amazon SES) and a domain. | Nothing in code; you set `EMAIL_BACKEND=smtp`, `SMTP_*`, `EMAIL_FROM` (see `OPERATIONS.md`). |
 | 4 | **Hosting, domain, HTTPS** | Production needs HTTPS origins and secure cookies. | Pick a server, a domain and a reverse proxy (Caddy or nginx). | Help with the Docker setup in `OPERATIONS.md`. |
 
 ## 2. Legal review (blocking launch)

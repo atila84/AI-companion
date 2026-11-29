@@ -358,3 +358,17 @@ never saw it. Import it there and regenerate.
 **Autogenerate wants to drop and recreate a column you renamed**
 Expected — it compares states and cannot see intent. Hand-edit the revision to
 use `op.alter_column(..., new_column_name=...)`, or the data is lost.
+
+## Getting emails to your inbox while developing
+
+By default the app **prints** emails (confirmation links, password resets, receipts) in the backend terminal under
+`=== EMAIL` and sends nothing; copy the link from there if you just need to continue. To receive real emails, use your
+Gmail (SMTP is only the mail server's address and login):
+
+1. Google account, Security: turn on 2-Step Verification.
+2. Open https://myaccount.google.com/apppasswords, create an app password called "AI Companion", copy the 16 letters.
+3. In `backend/.env`, uncomment the email block and fill in your Gmail address and the app password. Restart `./dev.sh`.
+4. Create a test account: the email arrives within seconds (check spam). If it does not, the backend terminal shows
+   `verification email not sent` with the reason.
+
+Gmail is for local testing only. Real users need a sending service and your own domain (`OPERATIONS.md`).
