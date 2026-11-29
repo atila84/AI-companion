@@ -295,7 +295,7 @@ review after Epics 1-4; none of it was in the original plan, all of it is table 
 
 | id | Story | Status |
 |---|---|---|
-| S6.3.1 | As a user, a reply that was cut off by a dropped connection is still saved | `TODO` |
+| S6.3.1 | As a user, a reply that was cut off by a dropped connection is still saved | `DONE` |
 
 - Known gap since S1.3.3: the user's message is saved before generating, but a reply interrupted by a client
   disconnect is not (and its cost is now recorded by `usage_events`, so it is paid for and invisible)
