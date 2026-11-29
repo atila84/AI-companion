@@ -119,6 +119,7 @@ export interface Persona {
   backstory: string;
   personality: string;
   tone: string;
+  system_text: string;
   default_mode: CompanionMode;
 }
 

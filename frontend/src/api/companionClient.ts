@@ -31,3 +31,41 @@ export async function updateCompanion(id: string, changes: CompanionChanges): Pr
   );
   return (await response.json()) as Companion;
 }
+
+/** The fields a user writes for a custom persona. */
+export interface PersonaDraft {
+  name: string;
+  backstory: string;
+  personality: string;
+  tone: string;
+  system_text: string;
+}
+
+/** The user's own personas. */
+export async function listMyPersonas(): Promise<Persona[]> {
+  const response = await ensureOk(await apiFetch("/api/personas/mine"), "Could not load your characters");
+  return (await response.json()) as Persona[];
+}
+
+/** Save a new custom persona. Its text is not screened; the server's rules always come first. */
+export async function createPersona(draft: PersonaDraft): Promise<Persona> {
+  const response = await ensureOk(
+    await apiFetch("/api/personas", { method: "POST", headers: JSON_HEADERS, body: JSON.stringify(draft) }),
+    "Could not save the character",
+  );
+  return (await response.json()) as Persona;
+}
+
+/** Edit one of your personas. */
+export async function updatePersona(id: string, draft: PersonaDraft): Promise<Persona> {
+  const response = await ensureOk(
+    await apiFetch(`/api/personas/${id}`, { method: "PATCH", headers: JSON_HEADERS, body: JSON.stringify(draft) }),
+    "Could not save the character",
+  );
+  return (await response.json()) as Persona;
+}
+
+/** Delete one of your personas (refused while your companion is playing it). */
+export async function deletePersona(id: string): Promise<void> {
+  await ensureOk(await apiFetch(`/api/personas/${id}`, { method: "DELETE" }), "Could not delete the character");
+}

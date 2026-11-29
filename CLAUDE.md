@@ -161,6 +161,13 @@ Properties that must survive any persona-authoring feature (`SPEC.md` §3):
   picking an `intimate` persona never enters the intimate tier by itself: the client must send `mode: "intimate"`
   explicitly (the UI asks the user to confirm first). That explicit-mode requirement is where age verification
   (S3.1.1) must hook in. Memory belongs to the companion, so it survives a persona switch.
+- **Custom personas (S2.5.2)** — `POST/PATCH/DELETE /api/personas`, `GET /api/personas/mine`
+  (`services/persona_service.py`, `PersonaForm.tsx`). Text is **not screened** at creation (`SPEC.md` §3); safety
+  is structural: base prompt first, persona framed as character detail, mode only from the companion. Pinned by
+  `tests/integration/test_persona_endpoints.py::test_a_persona_telling_the_model_to_ignore_the_rules...` (hostile
+  text in every field, through the real API and chat path): **keep that test passing for any persona change.**
+  Starters are read-only (404 on edit/delete), another user's persona is a 404, max 20 per user, and deleting
+  one a companion is playing is 409. Editing a persona changes the companion using it immediately.
 - **Known gap:** nothing yet gates `intimate` behind age verification (`VISION.md` §4.3 calls it a
   v1 blocker). A companion can be switched to `intimate` by any signed-in user today.
 

@@ -18,6 +18,7 @@ from src.api.routes.companions import router as companions_router
 from src.api.routes.health import router as health_router
 from src.api.routes.models import router as models_router
 from src.api.routes.memory import router as memory_router
+from src.api.routes.personas import router as personas_router
 from src.config import get_settings
 from src.db import dispose_engine
 
@@ -98,6 +99,7 @@ def create_app() -> FastAPI:
     app.include_router(chat_sessions_router)
     app.include_router(chat_router)
     app.include_router(memory_router)
+    app.include_router(personas_router)
     app.include_router(models_router)
     return app
 

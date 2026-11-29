@@ -1,5 +1,16 @@
 import { useEffect, useState } from "react";
-import { getCompanion, listStarters, updateCompanion, type CompanionChanges } from "../api/companionClient";
+import {
+  createPersona,
+  deletePersona,
+  getCompanion,
+  listMyPersonas,
+  listStarters,
+  updateCompanion,
+  updatePersona,
+  type CompanionChanges,
+  type PersonaDraft,
+} from "../api/companionClient";
+import { PersonaForm } from "./PersonaForm";
 import type { Companion, CompanionMode, Persona } from "../types/chat";
 
 const MODE_LABELS: Record<CompanionMode, string> = {
@@ -19,18 +30,21 @@ interface CompanionPanelProps {
 export function CompanionPanel({ onClose }: CompanionPanelProps): React.JSX.Element {
   const [companion, setCompanion] = useState<Companion | null>(null);
   const [starters, setStarters] = useState<Persona[]>([]);
+  const [mine, setMine] = useState<Persona[]>([]);
+  const [editing, setEditing] = useState<Persona | "new" | null>(null);
   const [name, setName] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
 
   useEffect(() => {
     let cancelled = false;
-    Promise.all([getCompanion(), listStarters()])
-      .then(([mine, personas]) => {
+    Promise.all([getCompanion(), listStarters(), listMyPersonas()])
+      .then(([current, personas, own]) => {
         if (cancelled) return;
-        setCompanion(mine);
-        setName(mine.name);
+        setCompanion(current);
+        setName(current.name);
         setStarters(personas);
+        setMine(own);
       })
       .catch((err: unknown) => {
         if (!cancelled) setError(err instanceof Error ? err.message : "Could not load your companion.");
@@ -56,6 +70,35 @@ export function CompanionPanel({ onClose }: CompanionPanelProps): React.JSX.Elem
   };
 
   /** Anything that enters the intimate tier needs an explicit yes first. */
+  const attempt = async (action: () => Promise<void>): Promise<void> => {
+    setError(null);
+    try {
+      await action();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Something went wrong.");
+    }
+  };
+
+  const saveDraft = (draft: PersonaDraft): Promise<void> =>
+    attempt(async () => {
+      if (editing !== null && editing !== "new") {
+        const saved = await updatePersona(editing.id, draft);
+        setMine((list) => list.map((p) => (p.id === saved.id ? saved : p)));
+        // The companion playing it changes at once, so refresh what we show.
+        if (companion?.persona.id === saved.id) setCompanion(await getCompanion());
+      } else {
+        const saved = await createPersona(draft);
+        setMine((list) => [...list, saved]);
+      }
+      setEditing(null);
+    });
+
+  const removePersona = (persona: Persona): Promise<void> =>
+    attempt(async () => {
+      await deletePersona(persona.id);
+      setMine((list) => list.filter((p) => p.id !== persona.id));
+    });
+
   const confirmAdult = (): boolean => window.confirm(ADULTS_ONLY);
 
   const pick = (persona: Persona): void => {
@@ -136,6 +179,61 @@ export function CompanionPanel({ onClose }: CompanionPanelProps): React.JSX.Elem
               );
             })}
           </ul>
+          <h3 className="companion-heading">Your own characters</h3>
+          {mine.length > 0 && (
+            <ul className="persona-list">
+              {mine.map((persona) => {
+                const current = persona.id === companion.persona.id;
+                return (
+                  <li key={persona.id} className={current ? "persona persona--current" : "persona"}>
+                    <button className="persona-card" disabled={saving} onClick={() => pick(persona)} aria-pressed={current}>
+                      <span className="persona-name">
+                        {persona.name}
+                        {current && <span className="memory-badge">Current</span>}
+                      </span>
+                      <span className="persona-blurb">{persona.backstory || persona.personality || persona.tone || "No description yet."}</span>
+                    </button>
+                    <div className="memory-actions">
+                      <button className="link-button" onClick={() => setEditing(persona)}>
+                        Edit
+                      </button>
+                      <button
+                        className="link-button memory-delete"
+                        onClick={() => {
+                          if (window.confirm(`Delete the character "${persona.name}"?`)) void removePersona(persona);
+                        }}
+                      >
+                        Delete
+                      </button>
+                    </div>
+                  </li>
+                );
+              })}
+            </ul>
+          )}
+          {editing === null ? (
+            <button className="link-button" onClick={() => setEditing("new")}>
+              + Create your own character
+            </button>
+          ) : (
+            <PersonaForm
+              key={editing === "new" ? "new" : editing.id}
+              initial={
+                editing === "new"
+                  ? undefined
+                  : {
+                      name: editing.name,
+                      backstory: editing.backstory,
+                      personality: editing.personality,
+                      tone: editing.tone,
+                      system_text: editing.system_text,
+                    }
+              }
+              submitLabel={editing === "new" ? "Save character" : "Save changes"}
+              onSubmit={saveDraft}
+              onCancel={() => setEditing(null)}
+            />
+          )}
           <p className="auth-hint">Your memories stay with you whichever persona you pick.</p>
         </>
       )}

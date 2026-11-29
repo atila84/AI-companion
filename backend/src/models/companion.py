@@ -11,7 +11,7 @@ from datetime import datetime
 from typing import Literal
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 Mode = Literal["companionship", "roleplay", "intimate"]
 
@@ -62,6 +62,7 @@ class PersonaPublic(BaseModel):
     backstory: str
     personality: str
     tone: str
+    system_text: str = ""
     default_mode: Mode
 
 
@@ -81,3 +82,57 @@ class UpdateCompanionRequest(BaseModel):
     name: str | None = Field(default=None, min_length=1, max_length=NAME_MAX)
     persona_id: UUID | None = Field(default=None, description="Switch to another persona.")
     mode: Mode | None = Field(default=None, description="Switch conversation mode.")
+
+
+class CreatePersonaRequest(BaseModel):
+    """Body of `POST /api/personas`: a user-authored character.
+
+    The text is deliberately **not screened** here (`SPEC.md` §3): safety is enforced when the
+    prompt is built, where the un-overridable prefix always comes first and the mode comes from
+    the companion, never from this text.
+    """
+
+    model_config = ConfigDict(extra="forbid")
+
+    name: str = Field(min_length=1, max_length=NAME_MAX, description="Display name.")
+    backstory: str = Field(default="", max_length=TEXT_MAX, description="Who they are.")
+    personality: str = Field(default="", max_length=TEXT_MAX, description="How they behave.")
+    tone: str = Field(default="", max_length=TEXT_MAX, description="How they speak.")
+    system_text: str = Field(default="", max_length=TEXT_MAX, description="Extra free-form instructions.")
+    default_mode: Mode = Field(default="companionship", description="Mode a companion starts in; only a hint.")
+
+    @model_validator(mode="after")
+    def _tidy(self) -> "CreatePersonaRequest":
+        self.name = " ".join(self.name.split())
+        if not self.name:
+            raise ValueError("name must not be blank")
+        for field in ("backstory", "personality", "tone", "system_text"):
+            setattr(self, field, getattr(self, field).strip())
+        return self
+
+
+class UpdatePersonaRequest(BaseModel):
+    """Body of `PATCH /api/personas/{id}`. Omitted fields are left unchanged."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    name: str | None = Field(default=None, min_length=1, max_length=NAME_MAX)
+    backstory: str | None = Field(default=None, max_length=TEXT_MAX)
+    personality: str | None = Field(default=None, max_length=TEXT_MAX)
+    tone: str | None = Field(default=None, max_length=TEXT_MAX)
+    system_text: str | None = Field(default=None, max_length=TEXT_MAX)
+    default_mode: Mode | None = None
+
+    @model_validator(mode="after")
+    def _tidy(self) -> "UpdatePersonaRequest":
+        if self.name is not None:
+            self.name = " ".join(self.name.split())
+            if not self.name:
+                raise ValueError("name must not be blank")
+        for field in ("backstory", "personality", "tone", "system_text"):
+            value = getattr(self, field)
+            if value is not None:
+                setattr(self, field, value.strip())
+        if not self.model_dump(exclude_none=True):
+            raise ValueError("Send at least one field to change")
+        return self

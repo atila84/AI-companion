@@ -474,3 +474,34 @@ body {
   font-size: 0.85rem;
   color: #555;
 }
+
+.persona-form {
+  display: grid;
+  gap: 0.6rem;
+  margin-top: 0.75rem;
+  padding: 1rem;
+  border: 1px solid #ddd;
+  border-radius: 8px;
+  background: #fafafa;
+}
+
+.persona-form label {
+  display: flex;
+  flex-direction: column;
+  gap: 0.2rem;
+  font-size: 0.8rem;
+  color: #555;
+}
+
+.persona-form input,
+.persona-form textarea {
+  padding: 0.4rem 0.5rem;
+  font: inherit;
+  font-size: 0.9rem;
+}
+
+.persona-form-actions {
+  display: flex;
+  gap: 1rem;
+  align-items: center;
+}
