@@ -284,12 +284,18 @@ class TierLimits(BaseModel):
         cost_budget_usd_per_day: Estimated generation cost (`services/usage/pricing.py`), all kinds
             including the background memory and summary calls. Checked *before* a generation, so a user
             can overshoot by the one reply in flight.
+        memory_window_days: How far back the companion remembers on this tier (`None` = everything).
     """
 
     messages_per_day: int | None = Field(default=None, ge=0)
     images_per_day: int | None = Field(default=None, ge=0)
     videos_per_day: int | None = Field(default=None, ge=0)
     cost_budget_usd_per_day: float | None = Field(default=None, ge=0)
+    memory_window_days: int | None = Field(
+        default=None, ge=1,
+        description="Only memory (facts, earlier chats) touched within this many days is recalled; older is kept "
+        "but not used, and comes back on upgrade. `None` = all of it. Pinned facts are always recalled.",
+    )
 
 
 class Plan(BaseModel):
@@ -329,7 +335,9 @@ def _default_tier_limits() -> dict[str, TierLimits]:
     """Placeholder fair-use limits per tier. **[VALIDATE]** against real unit economics (`VISION.md` §5:
     margin inverts at ~6x median usage) and the pricing table before launch."""
     return {
-        "free": TierLimits(messages_per_day=200, images_per_day=10, videos_per_day=2, cost_budget_usd_per_day=0.50),
+        "free": TierLimits(
+            messages_per_day=200, images_per_day=10, videos_per_day=2, cost_budget_usd_per_day=0.50, memory_window_days=14
+        ),
         "companion": TierLimits(images_per_day=50, videos_per_day=5, cost_budget_usd_per_day=3.00),
         "intimate": TierLimits(images_per_day=100, videos_per_day=10, cost_budget_usd_per_day=6.00),
     }

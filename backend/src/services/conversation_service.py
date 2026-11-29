@@ -9,6 +9,7 @@ message. This service loads the earlier history, saves the user's message
 
 import asyncio
 import logging
+from datetime import datetime, timedelta, timezone
 from collections.abc import AsyncIterator, Awaitable, Callable, Coroutine
 from typing import Any, Protocol
 from uuid import UUID
@@ -175,7 +176,9 @@ class ConversationService:
             raise ChatSessionNotFoundError(str(session_id))
         return session
 
-    async def prepare_turn(self, user_id: UUID, request: ChatRequest) -> PreparedTurn:
+    async def prepare_turn(
+        self, user_id: UUID, request: ChatRequest, memory_window_days: int | None = None
+    ) -> PreparedTurn:
         """Validate a session turn, save the user's message, and assemble full history.
 
         Done before streaming starts so a bad request is a proper HTTP error,
@@ -184,6 +187,8 @@ class ConversationService:
         Args:
             user_id: The signed-in user.
             request: Must have `session_id` and exactly one user message.
+            memory_window_days: The tier's memory window: facts and earlier chats not touched within it are not
+                recalled this turn (they are kept, and return if the user upgrades). `None` = all.
 
         Returns:
             The turn, ready for `stream_turn`.
@@ -199,10 +204,13 @@ class ConversationService:
             raise InvalidTurnError("A saved session takes exactly one new user message; the server keeps the history")
         session = await self._require_owned(user_id, session_id)
 
+        cutoff = (
+            datetime.now(timezone.utc) - timedelta(days=memory_window_days) if memory_window_days is not None else None
+        )
         enabled = await self._memory_on(session.companion_id)
-        memory_block = await self._remembered(session.companion_id) if enabled else None
+        memory_block = await self._remembered(session.companion_id, cutoff) if enabled else None
         summary = await self._summary_of(session_id) if enabled else None
-        earlier = await self._earlier_sessions(session.companion_id, session_id) if enabled else None
+        earlier = await self._earlier_sessions(session.companion_id, session_id, cutoff) if enabled else None
         # With a summary, only what came after it is sent verbatim: the two never overlap or leave a gap.
         recent = await self._messages.list_recent(
             session_id, limit=self._history_limit, after=summary.covers_to if summary else None
@@ -240,12 +248,14 @@ class ConversationService:
             logger.warning("Memory switch read failed: %s", type(exc).__name__)
             return False
 
-    async def _earlier_sessions(self, companion_id: UUID, current: UUID) -> str | None:
+    async def _earlier_sessions(self, companion_id: UUID, current: UUID, cutoff: datetime | None = None) -> str | None:
         """Build the block recalling the companion's other sessions; a failure means "recall nothing"."""
         if self._summaries is None or self._recall_budget <= 0:
             return None
         try:
             found = await self._summaries.list_recent_for_companion(companion_id, exclude=current, limit=RECALL_MAX_SESSIONS)
+            if cutoff is not None:
+                found = [s for s in found if s.covers_to >= cutoff]
             return assemble_recall_block(found, self._recall_budget)
         except Exception as exc:  # noqa: BLE001 - degrade to no recall, never fail the turn
             logger.warning("Earlier-session recall failed: %s", type(exc).__name__)
@@ -261,7 +271,7 @@ class ConversationService:
             logger.warning("Session summary read failed: %s", type(exc).__name__)
             return None
 
-    async def _remembered(self, companion_id: UUID) -> str | None:
+    async def _remembered(self, companion_id: UUID, cutoff: datetime | None = None) -> str | None:
         """Build the prompt block of remembered facts; any failure means "remember nothing".
 
         A broken memory (an unreadable row, a rotated-away key) must not take
@@ -271,7 +281,10 @@ class ConversationService:
         if self._facts is None or self._memory_budget <= 0:
             return None
         try:
-            return assemble_memory_block(await self._facts.list_current(companion_id), self._memory_budget)
+            facts = await self._facts.list_current(companion_id)
+            if cutoff is not None:  # the tier's window: pinned facts were chosen by the user, so they always stay
+                facts = [f for f in facts if f.pinned or f.updated_at >= cutoff]
+            return assemble_memory_block(facts, self._memory_budget)
         except Exception as exc:  # noqa: BLE001 - degrade to no memory, never fail the turn
             logger.warning("Memory assembly failed: %s", type(exc).__name__)
             return None

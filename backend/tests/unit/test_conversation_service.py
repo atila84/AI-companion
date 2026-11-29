@@ -714,3 +714,69 @@ async def test_a_disconnect_before_any_output_saves_no_empty_reply() -> None:
     await stream.aclose()
 
     assert [m.role for m in messages.rows] == ["user"]
+
+
+# --- the free tier's memory window (S4.1.2 entitlement) ---------------------------------------------------------
+
+
+def _aged(fact, days: int, **changes):  # noqa: ANN001, ANN202
+    from datetime import datetime, timedelta, timezone
+
+    return fact.model_copy(update={"updated_at": datetime.now(timezone.utc) - timedelta(days=days), **changes})
+
+
+async def test_a_window_hides_facts_it_has_aged_out_but_never_pinned_ones() -> None:
+    old, fresh, pinned = (_fact("pet", "Biscuit"), _fact("city", "Lisbon"), _fact("name", "Ada"))
+    facts = FakeFacts([_aged(old, 60), _aged(fresh, 2), _aged(pinned, 60, pinned=True)])
+    service, chat = build_with_memory(facts)
+
+    turn = await service.prepare_turn(ALICE, request("hi"), memory_window_days=14)
+    _ = [c async for c in service.stream_turn(turn, PersonaConfig())]
+
+    block = chat.persona.memory_block or ""  # type: ignore[union-attr]
+    assert "Lisbon" in block and "Ada" in block and "Biscuit" not in block
+
+
+async def test_no_window_remembers_everything() -> None:
+    service, chat = build_with_memory(FakeFacts([_aged(_fact("pet", "Biscuit"), 400)]))
+
+    turn = await service.prepare_turn(ALICE, request("hi"))
+    _ = [c async for c in service.stream_turn(turn, PersonaConfig())]
+
+    assert "Biscuit" in (chat.persona.memory_block or "")  # type: ignore[union-attr]
+
+
+async def test_a_window_hides_earlier_chats_it_has_aged_out() -> None:
+    from datetime import datetime, timedelta, timezone
+
+    recent, ancient = _summary("They planned a trip to Lisbon."), _summary("They talked about Mars.")
+    now = datetime.now(timezone.utc)
+    summaries = FakeSummaries([
+        recent.model_copy(update={"covers_to": now - timedelta(days=3)}),
+        ancient.model_copy(update={"covers_to": now - timedelta(days=90)}),
+    ])
+    service, chat = build_recalling(summaries)
+
+    turn = await service.prepare_turn(ALICE, request("hi"), memory_window_days=14)
+    _ = [c async for c in service.stream_turn(turn, PersonaConfig())]
+
+    recalled = chat.persona.earlier_sessions or ""  # type: ignore[union-attr]
+    assert "Lisbon" in recalled and "Mars" not in recalled
+
+
+def test_billing_off_means_no_window_and_billing_on_gives_free_users_one() -> None:
+    from src.config import Settings
+    from src.services.usage.fair_use import FairUseService
+    from tests.conftest import TEST_ENCRYPTION_KEY
+
+    def service(billing: str) -> FairUseService:
+        settings = Settings(  # type: ignore[call-arg]
+            _env_file=None, anthropic_api_key="x", database_url="postgresql+asyncpg://localhost/x",
+            message_encryption_keys=TEST_ENCRYPTION_KEY, billing_provider=billing,
+        )
+        return FairUseService(None, settings)  # type: ignore[arg-type]
+
+    assert service("none").memory_window_days("free") is None
+    assert service("dev_stub").memory_window_days("free") == 14
+    assert service("dev_stub").memory_window_days("companion") is None
+    assert service("dev_stub").memory_window_days("mystery-tier") == 14, "an unknown tier gets the free limits"

@@ -357,7 +357,7 @@ is development only (a startup warning says so). A real processor is one new pro
   also video + the 18+ tier. **Gating is on only when a billing provider is configured** (with none, nobody can subscribe,
   so gating would just lock everyone out); `upgrade_required` (403) carries `X-Required-Tier`. Order of checks in the chat
   route: crisis (never gated) -> **tier** -> age verification -> fair use. Paying is not proof of age. Persona
-  *creation* and `mode: intimate` are gated too. Not enforced: "free tier keeps memory only for a short window".
+  *creation* and `mode: intimate` are gated too. **Memory window:** `TierLimits.memory_window_days` (free 14, **[VALIDATE]**; paid = all) hides facts and earlier-chat summaries not touched within it from the prompt (`prepare_turn(memory_window_days=)`, from `FairUseService.memory_window_days`; pinned facts always stay). Nothing is deleted, so an upgrade brings it all back; like entitlements it applies only when a billing provider is configured.
 - CORS must expose every header the UI reads (`Retry-After`, `X-Usage-Limit`, `X-Required-Tier`, `X-Required-Feature`).
 - `subscriptions.user_id` is `SET NULL`: there is no account-deletion feature yet, and when there is it **must cancel the
   processor-side subscription**. All prices are placeholders to **[VALIDATE]**.

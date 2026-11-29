@@ -65,6 +65,16 @@ class FairUseService:
         limits = self._settings.tier_limits
         return limits.get(tier) or limits.get(FALLBACK_TIER) or TierLimits()
 
+    def memory_window_days(self, tier: str) -> int | None:
+        """How many days back this tier's companion remembers (`None` = all of it).
+
+        Like entitlements, only applied when a billing provider is configured: with none, nobody can upgrade, so a
+        window would just shorten everyone's memory for a reason they cannot act on.
+        """
+        if self._settings.billing_provider == "none":
+            return None
+        return self._limits(tier).memory_window_days
+
     def _since(self) -> datetime:
         return self._now() - timedelta(hours=self._settings.fair_use_window_hours)
 

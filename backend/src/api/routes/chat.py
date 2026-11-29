@@ -143,7 +143,7 @@ async def stream_chat(
         raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Sign in to use saved conversations")
     await require_csrf(http_request)
     try:
-        turn = await conversation.prepare_turn(user.id, request)
+        turn = await conversation.prepare_turn(user.id, request, fair_use.memory_window_days(user.tier))
     except ChatSessionNotFoundError:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Session not found") from None
     except InvalidTurnError as exc:
