@@ -372,3 +372,16 @@ Gmail (SMTP is only the mail server's address and login):
    `verification email not sent` with the reason.
 
 Gmail is for local testing only. Real users need a sending service and your own domain (`OPERATIONS.md`).
+
+## Local, uncensored images on a Mac (Draw Things)
+
+Free, private, nothing leaves your machine. Tested on an M3 MacBook Air (about 18 s for a 512px image with SD 1.5).
+
+1. Install **Draw Things** from the Mac App Store.
+2. Download a model, e.g. SD 1.5 (`v1-5-pruned-emaonly.safetensors`, 4 GB) from Hugging Face
+   (`stable-diffusion-v1-5/stable-diffusion-v1-5`), and import it in Draw Things (model dropdown, Manage, Import).
+3. Draw Things, Settings, **Advanced**: switch **API Server** on, protocol **HTTP**, port **7860** (the gRPC option does not work with this app).
+4. In `backend/.env`: `AUTOMATIC1111_BASE_URL=http://localhost:7860`, then restart `./dev.sh`.
+5. In the app pick **Stable Diffusion (local, uncensored)** in the image-model list.
+
+Draw Things must be open, with a model loaded, whenever you generate. The app's own prompt checks still apply.
