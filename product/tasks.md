@@ -239,7 +239,7 @@ billing entirely (`../VISION.md` §4.1).
 
 | id | Story | Status |
 |---|---|---|
-| S4.2.1 | As a business, I can see per-user cost | `TODO` |
+| S4.2.1 | As a business, I can see per-user cost | `DONE` |
 | S4.2.2 | As a business, fair-use limits prevent negative-margin users | `TODO` |
 | S4.2.3 | As a user, I can see my own usage against my quota | `TODO` |
 
