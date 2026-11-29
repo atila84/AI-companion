@@ -11,6 +11,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from pydantic import ValidationError
 
+from src.api.hardening import BodyLimitMiddleware, SecurityHeadersMiddleware
 from src.api.routes.auth import router as auth_router
 from src.api.routes.chat import router as chat_router
 from src.api.routes.chat_sessions import router as chat_sessions_router
@@ -94,6 +95,8 @@ def create_app() -> FastAPI:
 
     app = FastAPI(title="AI Companion API", lifespan=lifespan)
     app.add_exception_handler(RequestValidationError, redacted_validation_handler)
+    app.add_middleware(SecurityHeadersMiddleware, hsts=settings.app_env == "production")
+    app.add_middleware(BodyLimitMiddleware)
     app.add_middleware(
         CORSMiddleware,
         allow_origins=settings.cors_allow_origins,

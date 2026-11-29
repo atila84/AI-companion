@@ -10,7 +10,7 @@ from functools import lru_cache
 from pathlib import Path
 from typing import Literal
 
-from pydantic import BaseModel, Field, SecretStr, field_validator
+from pydantic import BaseModel, Field, SecretStr, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 from src.services.image_providers.registry import ImageProviderId
@@ -403,6 +403,9 @@ class Settings(BaseSettings):
         google_client_secret: OAuth client secret.
         google_redirect_uri: Callback URL registered with Google; must match
             exactly.
+        app_env: `development` (default) or `production`. Production **refuses to start** with an unsafe setting (see
+            `_production_is_safe`): insecure cookies, a development stub for billing or age verification, console
+            email, non-HTTPS origins, or billing without a webhook secret.
         auth_cookie_secure: Set the `Secure` flag on auth cookies. Leave
             `False` for local http, and set `True` in any deployed environment.
         access_token_ttl_minutes: Lifetime of an access token. Short, because
@@ -510,6 +513,7 @@ class Settings(BaseSettings):
     google_client_id: str | None = None
     google_client_secret: SecretStr | None = None
     google_redirect_uri: str = "http://localhost:8000/api/auth/google/callback"
+    app_env: Literal["development", "production"] = "development"
     auth_cookie_secure: bool = False
     access_token_ttl_minutes: int = Field(default=15, gt=0)
     refresh_token_ttl_days: int = Field(default=30, gt=0)
@@ -549,6 +553,29 @@ class Settings(BaseSettings):
     cors_allow_origins: list[str] = ["http://localhost:5173"]
 
     model_config = SettingsConfigDict(env_file=".env", env_file_encoding="utf-8")
+
+    @model_validator(mode="after")
+    def _production_is_safe(self) -> "Settings":
+        """Fail fast: a production server must not start with a development shortcut still switched on."""
+        if self.app_env != "production":
+            return self
+        problems = []
+        if not self.auth_cookie_secure:
+            problems.append("AUTH_COOKIE_SECURE must be true (cookies must only travel over HTTPS)")
+        if self.age_verification_provider == "dev_stub":
+            problems.append("AGE_VERIFICATION_PROVIDER=dev_stub approves everyone: it is not age verification")
+        if self.billing_provider == "dev_stub":
+            problems.append("BILLING_PROVIDER=dev_stub gives away paid plans")
+        if self.billing_provider != "none" and (self.billing_webhook_secret is None or not self.billing_webhook_secret.get_secret_value()):
+            problems.append("BILLING_WEBHOOK_SECRET is required once billing is on (webhooks must be signed)")
+        if self.email_backend == "console":
+            problems.append("EMAIL_BACKEND=console delivers nothing: receipts and password resets would silently vanish")
+        insecure = [o for o in [*self.cors_allow_origins, self.frontend_base_url] if not o.startswith("https://")]
+        if insecure:
+            problems.append(f"origins must be https:// in production (got {insecure})")
+        if problems:
+            raise ValueError("Unsafe production configuration:\n- " + "\n- ".join(problems))
+        return self
 
     @field_validator("message_encryption_keys")
     @classmethod

@@ -399,6 +399,13 @@ addresses and sends the email in the background (no timing leak); Google-only ac
 max 3 emails/hour/account. A reset or change **ends every other session** and emails a notice; the web app removes
 `?reset_token=` from the address bar at once (`takeResetToken`).
 
+### Production safety (S6.4.1)
+
+`APP_ENV=production` makes `Settings` **refuse to start** with an unsafe setting (`_production_is_safe`), listing every
+problem: keep that validator in step when adding a development shortcut. `api/hardening.py` adds security headers to
+every response (HSTS in production, `no-store` under `/api/`) and a 1 MB request limit. `backend/Dockerfile`, and
+`OPERATIONS.md` (launch checklist, keys, cron, reports, backups, what to watch).
+
 ### Safety layer
 
 **Crisis screening (S3.2.1, SB 243).** `services/safety/crisis.py` is a deterministic, first-person pattern screen

@@ -1,0 +1,49 @@
+# Operations guide
+
+Running the app for real users. Local development is in `USAGE.md`.
+
+## Before you launch (nothing here is optional)
+
+1. `APP_ENV=production` in `backend/.env`. The server then **refuses to start** with a development shortcut still on
+   (insecure cookies, `dev_stub` age verification or billing, console email, non-HTTPS origins, billing without a
+   webhook secret) and lists every problem.
+2. Serve everything over HTTPS behind a reverse proxy (Caddy or nginx). Set `AUTH_COOKIE_SECURE=true`,
+   `CORS_ALLOW_ORIGINS=["https://your.app"]`, `FRONTEND_BASE_URL=https://your.app`.
+3. Real **age verification** vendor (`AGE_VERIFICATION_PROVIDER`): with `none` the 18+ tier stays closed. `dev_stub` is refused in production.
+4. Real **payment processor** and a high-risk merchant account (`S4.1.1`), `BILLING_WEBHOOK_SECRET`, `BILLING_DESCRIPTOR`.
+5. Real **email** (`EMAIL_BACKEND=smtp`, `SMTP_*`, `EMAIL_FROM`): receipts and password resets depend on it.
+6. **Legal review** of the disclosures (`services/safety/DISCLOSURES.md`), the crisis protocol, prices and limits (all placeholders).
+7. A Terms/Privacy page with recorded acceptance (`S6.5.1`, not built yet).
+
+## Deploy
+
+`docker compose up -d` (see `docker-compose.yml`); the backend image is `backend/Dockerfile` and runs `alembic upgrade head`
+on start. Postgres must not be reachable from the internet. Keep the frontend build behind the same proxy.
+
+## Secrets and keys
+
+- `MESSAGE_ENCRYPTION_KEYS`: **losing it makes every stored chat unreadable.** Back it up separately from the database.
+  To rotate, put the new key first and keep the old ones (comma separated); old rows are not re-encrypted.
+- `BILLING_WEBHOOK_SECRET`, `SMTP_PASSWORD`, API keys: environment only, never in git.
+
+## Scheduled jobs (cron, every few minutes)
+
+```
+cd backend && PYTHONPATH=. python ../scripts/billing_sweep.py   # expire lapsed subscriptions, retry cancellations, resend receipts
+```
+
+## Reports
+
+- Per-user cost: `PYTHONPATH=. python ../scripts/usage_report.py 2026-11-01 2026-12-01`
+- California SB 243 annual crisis report (first due 1 Jul 2027): `PYTHONPATH=. python ../scripts/crisis_report.py 2026-07-01 2027-07-01`
+
+## Backups and restore
+
+Back up the database nightly (`pg_dump`) **and** the encryption key. Test a restore. Deleted accounts are removed from the
+live database immediately; they remain in backups until those expire, so state a backup retention period in the Privacy Policy.
+
+## Watch
+
+- Log lines containing `NOT recorded` or `NOT sent` (crisis events, usage events, receipts) mean a compliance or billing record is missing.
+- `a CANCELLED subscription was charged again` means a refund is owed.
+- Chargeback rate (keep under ~1%): `invoices` rows with `status = 'disputed'`.
