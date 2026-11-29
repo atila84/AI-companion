@@ -2,6 +2,8 @@ import { useCallback, useEffect, useState } from "react";
 import { getCurrentUser, logout } from "./api/authClient";
 import { closeSession, createSession, deleteSession, listSessions, renameSession } from "./api/sessionClient";
 import { AuthForm } from "./components/AuthForm";
+import { takeResetToken } from "./api/resetLink";
+import { ResetPasswordForm } from "./components/ResetPasswordForm";
 import { AccountPanel } from "./components/AccountPanel";
 import { BillingPanel } from "./components/BillingPanel";
 import { CompanionPanel } from "./components/CompanionPanel";
@@ -23,6 +25,10 @@ export function App(): React.JSX.Element {
   const [panel, setPanel] = useState<"memory" | "companion" | "billing" | "account" | null>(null);
   // The crisis protocol is reachable from every screen, signed in or not.
   const [showProtocol, setShowProtocol] = useState(false);
+  // A reset link opens the app at `/?reset_token=...`. The token is taken out of the address bar at once, so it does
+  // not linger in history, a screenshot, or a Referer header.
+  const [resetToken, setResetToken] = useState<string | null>(() => takeResetToken());
+  const [resetDone, setResetDone] = useState(false);
   const disclosures = useDisclosures();
   const breakReminder = useBreakReminder();
 
@@ -158,11 +164,29 @@ export function App(): React.JSX.Element {
 
       {!showProtocol && auth.status === "loading" && <p className="auth-hint">Loading…</p>}
 
-      {!showProtocol && auth.status === "anonymous" && (
+      {!showProtocol && resetToken !== null && (
+        <ResetPasswordForm
+          token={resetToken}
+          onDone={() => {
+            setResetToken(null);
+            setResetDone(true);
+          }}
+          onCancel={() => setResetToken(null)}
+        />
+      )}
+
+      {!showProtocol && resetToken === null && auth.status === "anonymous" && (
+        <>
+          {resetDone && (
+            <p className="auth-hint" role="status">
+              Your password was changed. Sign in with the new one.
+            </p>
+          )}
         <AuthForm
           onSignedIn={(user) => setAuth({ status: "signedIn", user })}
           onContinueAnonymously={() => setAuth({ status: "guest" })}
         />
+        </>
       )}
 
       {!showProtocol && auth.status === "guest" && (
@@ -207,6 +231,12 @@ export function App(): React.JSX.Element {
               <AccountPanel
                 user={auth.user}
                 onClose={() => setPanel(null)}
+                onSignedOut={() => {
+                  setSessions([]);
+                  setActiveId(null);
+                  setPanel(null);
+                  setAuth({ status: "anonymous" });
+                }}
                 onDeleted={() => {
                   // The server has ended the session; go back to the start rather than leave a signed-in shell.
                   setSessions([]);

@@ -22,6 +22,7 @@ from src.api.routes.memory import router as memory_router
 from src.api.routes.usage import router as usage_router
 from src.api.routes.billing import router as billing_router
 from src.api.routes.account import router as account_router
+from src.api.routes.password import router as password_router
 from src.api.routes.safety import router as safety_router
 from src.api.routes.personas import router as personas_router
 from src.config import get_settings
@@ -113,6 +114,7 @@ def create_app() -> FastAPI:
     app.include_router(chat_router)
     app.include_router(age_verification_router)
     app.include_router(safety_router)
+    app.include_router(password_router)
     app.include_router(account_router)
     app.include_router(billing_router)
     app.include_router(usage_router)

@@ -733,3 +733,24 @@ body {
   gap: 0.25rem;
   font-size: 0.8rem;
 }
+
+.account-fields {
+  display: grid;
+  gap: 0.5rem;
+  max-width: 22rem;
+  justify-items: start;
+}
+
+.account-fields label {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+  width: 100%;
+  font-size: 0.8rem;
+  color: #555;
+}
+
+.account-fields input {
+  padding: 0.4rem 0.5rem;
+  font-size: 0.9rem;
+}

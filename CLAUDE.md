@@ -391,6 +391,14 @@ Google-only account retypes its email), because a stolen session must not be eno
 - `UserPublic.has_password` is a harmless boolean the account screen needs; the credential-leak guard tests pin the exact
   public field set, so any new field there must be added on purpose.
 
+### Password reset, change, sign out everywhere (S6.2)
+
+`services/password_service.py`, `routes/password.py`, `password_resets` (token **hash** only, single-use via one atomic
+`UPDATE ... RETURNING`, expiring, newest replaces older). `forgot-password` answers identically for known/unknown
+addresses and sends the email in the background (no timing leak); Google-only accounts are told so, never given a link;
+max 3 emails/hour/account. A reset or change **ends every other session** and emails a notice; the web app removes
+`?reset_token=` from the address bar at once (`takeResetToken`).
+
 ### Safety layer
 
 **Crisis screening (S3.2.1, SB 243).** `services/safety/crisis.py` is a deterministic, first-person pattern screen

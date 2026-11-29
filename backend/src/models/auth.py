@@ -103,3 +103,29 @@ class SessionTokens(BaseModel):
     csrf_token: str = Field(description="Double-submit CSRF value, readable by page JavaScript.")
     access_expires_at: datetime = Field(description="Access token expiry.")
     refresh_expires_at: datetime = Field(description="Refresh token expiry.")
+
+
+class ForgotPasswordRequest(BaseModel):
+    """Body of `POST /api/auth/forgot-password`."""
+
+    email: EmailStr = Field(description="The address to send a reset link to, if it has an account.")
+
+
+class ResetPasswordRequest(BaseModel):
+    """Body of `POST /api/auth/reset-password`."""
+
+    token: str = Field(min_length=20, max_length=200, description="The token from the emailed link.")
+    new_password: SecretStr = Field(
+        min_length=MIN_PASSWORD_LENGTH, max_length=MAX_PASSWORD_LENGTH,
+        description=f"{MIN_PASSWORD_LENGTH}-{MAX_PASSWORD_LENGTH} characters.",
+    )
+
+
+class ChangePasswordRequest(BaseModel):
+    """Body of `POST /api/auth/change-password`."""
+
+    current_password: SecretStr = Field(min_length=1, max_length=MAX_PASSWORD_LENGTH)
+    new_password: SecretStr = Field(
+        min_length=MIN_PASSWORD_LENGTH, max_length=MAX_PASSWORD_LENGTH,
+        description=f"{MIN_PASSWORD_LENGTH}-{MAX_PASSWORD_LENGTH} characters.",
+    )

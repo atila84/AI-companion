@@ -35,7 +35,7 @@ CIPHER = FernetCipher([TEST_ENCRYPTION_KEY])
 #: Every table with a foreign key to `users`, and what must happen to its rows when the user goes. A new table
 #: that references users **fails the guard below until it is classified here**, so deletion cannot silently
 #: leave personal data behind.
-CASCADES = {"auth_sessions", "personas", "companions", "age_verifications"}  # (messages, memory_facts, session_summaries via companions)
+CASCADES = {"auth_sessions", "personas", "companions", "age_verifications", "password_resets"}  # (messages, memory_facts, session_summaries via companions)
 RETAINED = {"usage_events", "crisis_events", "subscriptions", "invoices"}  # financial and safety records, person unlinked
 
 

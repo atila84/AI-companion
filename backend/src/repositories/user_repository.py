@@ -78,6 +78,18 @@ class UserRepository(SQLAlchemyRepository[UserRow, UserRecord]):
                 raise DuplicateEmailError(email) from exc
             raise
 
+    async def set_password_hash(self, user_id: UUID, password_hash: str) -> None:
+        """Replace the user's password hash.
+
+        Raises:
+            LookupError: No user has that id.
+        """
+        row = await self._session.get(UserRow, user_id)
+        if row is None:
+            raise LookupError(f"No user with id {user_id}")
+        row.password_hash = password_hash
+        await self._session.flush()
+
     async def link_google_account(self, user_id: UUID, google_sub: str) -> UserRecord:
         """Attach a Google identity to an existing user and clear their password.
 

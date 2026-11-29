@@ -20,6 +20,7 @@ from src.repositories.message_repository import MessageRepository
 from src.repositories.chat_session_repository import ChatSessionRepository
 from src.repositories.age_verification_repository import AgeVerificationRepository
 from src.repositories.crisis_event_repository import CrisisEventRepository
+from src.repositories.password_reset_repository import PasswordResetRepository
 from src.repositories.usage_repository import UsageRepository
 from src.repositories.export_sources import ExportSources
 from src.repositories.subscription_repository import SubscriptionRepository
@@ -114,3 +115,8 @@ async def get_export_sources(
         age=AgeVerificationRepository(session), subscriptions=SubscriptionRepository(session),
         usage=UsageRepository(session), crisis=CrisisEventRepository(session),
     )
+
+
+async def get_password_reset_repository(session: AsyncSession = Depends(get_session)) -> PasswordResetRepository:
+    """Return a `PasswordResetRepository` bound to this request's session."""
+    return PasswordResetRepository(session)

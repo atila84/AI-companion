@@ -37,3 +37,55 @@ export const login = (email: string, password: string): Promise<User> =>
 export async function logout(): Promise<void> {
   await ensureOk(await apiFetch("/api/auth/logout", { method: "POST" }), "Sign-out failed");
 }
+
+/** The new-password rule, mirrored from the backend so people see it before they submit. */
+export const MIN_PASSWORD_LENGTH = 12;
+
+/**
+ * Ask for a password-reset link. The server answers the same way whether or not the address has an account, so this
+ * never says which: the UI must not either.
+ */
+export async function requestPasswordReset(email: string): Promise<void> {
+  const response = await apiFetch("/api/auth/forgot-password", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ email }),
+  });
+  if (response.status === 422) throw new ApiError(422, "Enter a valid email address.");
+  if (response.status === 429) throw new ApiError(429, "Too many attempts. Wait a minute and try again.");
+  await ensureOk(response, "Could not send the link");
+}
+
+/** Choose a new password with the token from the emailed link. Rejects with code `invalid_or_expired_link`. */
+export async function resetPassword(token: string, newPassword: string): Promise<void> {
+  const response = await apiFetch("/api/auth/reset-password", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ token, new_password: newPassword }),
+  });
+  if (response.status === 400) {
+    throw new ApiError(400, "That link has expired or was already used. Ask for a new one.", "invalid_or_expired_link");
+  }
+  if (response.status === 422) {
+    throw new ApiError(422, `Choose a password of at least ${MIN_PASSWORD_LENGTH} characters.`);
+  }
+  await ensureOk(response, "Could not reset the password");
+}
+
+/** Change the password of the signed-in account. Every other device is signed out. */
+export async function changePassword(current: string, next: string): Promise<void> {
+  const response = await apiFetch("/api/auth/change-password", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ current_password: current, new_password: next }),
+  });
+  if (response.status === 422) {
+    throw new ApiError(422, `Choose a new password of at least ${MIN_PASSWORD_LENGTH} characters.`);
+  }
+  await ensureOk(response, "Could not change the password");
+}
+
+/** End every session of this account on every device, this one included. */
+export async function logoutEverywhere(): Promise<void> {
+  await ensureOk(await apiFetch("/api/auth/logout-everywhere", { method: "POST" }), "Could not sign out everywhere");
+}

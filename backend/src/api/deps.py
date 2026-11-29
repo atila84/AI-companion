@@ -26,6 +26,7 @@ from src.config import split_keys
 from src.repositories.companion_repository import CompanionRepository, PersonaRepository
 from src.repositories.session_deps import (
     get_age_verification_repository,
+    get_password_reset_repository,
     get_export_sources,
     get_subscription_repository,
     get_usage_repository,
@@ -45,8 +46,10 @@ from src.repositories.age_verification_repository import AgeVerificationReposito
 from src.repositories.crisis_event_repository import crisis_scope
 from src.repositories.subscription_repository import SubscriptionRepository
 from src.repositories.export_sources import ExportSources
+from src.repositories.password_reset_repository import PasswordResetRepository
 from src.services.account_export import AccountExportService
 from src.services.account_service import AccountService
+from src.services.password_service import PasswordService
 from src.services.billing.entitlements import Entitlements
 from src.services.email.mailer import Mailer, shared_mailer
 from src.services.billing.providers import build_billing_provider
@@ -435,3 +438,16 @@ def get_account_service(
 ) -> AccountService:
     """Return an `AccountService` wired to this request's session."""
     return AccountService(users, hasher, billing, export, commit)
+
+
+def get_password_service(
+    users: UserRepository = Depends(get_user_repository),
+    resets: PasswordResetRepository = Depends(get_password_reset_repository),
+    sessions: SessionRepository = Depends(get_session_repository),
+    hasher: PasswordHasher = Depends(get_password_hasher),
+    mailer: Mailer = Depends(get_mailer),
+    settings: Settings = Depends(get_settings),
+    commit: Callable[[], Awaitable[None]] = Depends(get_commit),
+) -> PasswordService:
+    """Return a `PasswordService` wired to this request's session."""
+    return PasswordService(users, resets, sessions, hasher, mailer, settings, commit)

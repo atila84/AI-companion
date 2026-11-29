@@ -206,6 +206,24 @@ class MemoryFactRow(Base):
     )
 
 
+class PasswordResetRow(Base):
+    """The `password_resets` table: one row per reset link sent. Only a **hash** of the token is stored, so a
+    database leak does not hand out working reset links (the same reason sessions are stored hashed)."""
+
+    __tablename__ = "password_resets"
+
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    user_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    token_hash: Mapped[str] = mapped_column(String(64), unique=True, nullable=False)
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    used_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=func.clock_timestamp()
+    )
+
+
 class SubscriptionRow(Base):
     """The `subscriptions` table (S4.1.2). No card data and no personal data: the processor holds those.
 

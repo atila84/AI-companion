@@ -3,7 +3,7 @@
 from datetime import datetime
 from uuid import UUID
 
-from sqlalchemy import select
+from sqlalchemy import select, update
 
 from src.models.auth import SessionRecord
 from src.repositories.base import SQLAlchemyRepository
@@ -66,6 +66,19 @@ class SessionRepository(SQLAlchemyRepository[SessionRow, SessionRecord]):
         await self._session.flush()
         await self._session.refresh(row)
         return self._to_schema(row)
+
+    async def revoke_all_for_user(self, user_id: UUID, at: datetime, *, except_id: UUID | None = None) -> int:
+        """End every live session of the user, optionally keeping one (the one making the request).
+
+        Returns:
+            How many were ended.
+        """
+        query = update(SessionRow).where(SessionRow.user_id == user_id, SessionRow.revoked_at.is_(None))
+        if except_id is not None:
+            query = query.where(SessionRow.id != except_id)
+        result = await self._session.execute(query.values(revoked_at=at))
+        await self._session.flush()
+        return int(result.rowcount)
 
     async def revoke(self, session_id: UUID, at: datetime) -> None:
         """Mark a session revoked. Idempotent: the first revocation time is kept."""
