@@ -32,4 +32,4 @@ class PollinationsProvider(ImageGenerationProvider):
         # returns the identical (cached) picture. A random seed makes "another
         # one" actually be another one.
         seed = secrets.randbelow(2**31)
-        return f"{POLLINATIONS_BASE_URL}/{encoded_prompt}?model={config.model}&nologo=true&seed={seed}"
+        return f"{POLLINATIONS_BASE_URL}/{encoded_prompt}?model={config.model}&nologo=true&safe=true&seed={seed}"

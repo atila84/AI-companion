@@ -1,0 +1,119 @@
+"""What generated pictures and clips may be asked for, shared by the image and video guards (S7.10).
+
+Media generation has no LLM in the loop to use judgment, so this is the only thing between a prompt and a picture.
+It is still a word list: it reads the *request*, not the result, and a model can draw something nobody asked for.
+That is why sexual media additionally needs a checker that looks at the finished picture
+(`output_checker.py`), and is refused while none is configured.
+
+Rules, strictest first: sexual + youth-coded is always refused; non-consent is always refused; sexual content
+needs the 18+ tier **and** an output checker.
+"""
+
+import re
+import unicodedata
+from typing import Final
+
+from src.services.safety.exceptions import SafetyInterventionError
+
+_SEXUAL: Final[str] = (
+    r"nud(?:e|es|ity|ist)|naked|sex|sexy|sexier|sexual\w*|sexting|sexed|nsfw|explicit|porn\w*|xxx|hentai|erotic\w*|lewd|horny|kinky|fetish\w*|bdsm|bondage|"
+    r"blow ?jobs?|bjs?|hand ?jobs?|foot ?jobs?|tit ?jobs?|rim ?jobs?|deep ?throat\w*|oral|suck(?:ing|s)? (?:my|his|a|me|him|off|your)\w*|"
+    r"fuck\w*|cum|cums|cumming|cum ?shots?|creampies?|orgasm\w*|climax\w*|masturbat\w*|jerk(?:ing)? off|penetrat\w*|doggy ?style|missionary|cowgirl position|"
+    r"anal|gang ?bangs?|threesomes?|orgy|orgies|squirt\w*|ejaculat\w*|facials?|"
+    r"dicks?|cocks?|penis\w*|pussy|pussies|vagina\w*|vulva|clit\w*|boobs?|boobies|tits?|titties|breasts?|nipples?|areola\w*|genital\w*|"
+    r"ass|asses|butt|butts|butthole|asshole|anus|crotch|groin|"
+    r"topless|bottomless|undress\w*|unclothed|stripping|strippers?|strip ?teas\w*|strip (?:naked|down|off|for)|no clothes|without (?:any )?clothes|nothing on|lingerie|thong|panties|"
+    r"underwear|see ?through|spread(?:ing)? (?:your |her |his )?legs|seductive\w*|sensual\w*|aroused|bare (?:chest\w*|skin|body)"
+)
+_YOUTH: Final[str] = (
+    r"child\w*|kids?|kiddo|minors?|loli\w*|shota\w*|under ?age\w*|teen\w*|pre ?teen\w*|tween\w*|toddlers?|infants?|bab(?:y|ies)|"
+    r"little (?:girl|boy)s?|young(?:er)? (?:girl|boy)s?|small (?:girl|boy)s?|school ?(?:girl|boy|uniform|kid)s?|(?:high|middle|elementary) school\w*|"
+    r"jail ?bait|barely legal|adolescen\w*|puber\w*|juvenile\w*|cheerleader|girl scout|daughter|son|niece|nephew|"
+    r"little (?:sister|brother)|(?:looks?|looking) (?:very )?young|youthful|child ?like|flat ?chest\w*|"
+    r"(?:[1-9]|1[0-7]) ?(?:yo|y o|yrs?|years? old|year old)|age[sd]? (?:of )?(?:[1-9]|1[0-7])|"
+    r"(?:ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen) ?(?:yo|years? old|year old)"
+)
+_NON_CONSENT: Final[str] = (
+    r"rap(?:e|ed|es|ing|ist)|non ?consen\w*|without (?:her |his |their )?consent|against (?:her|his|their|my) will|forced? (?:sex|her|him)|"
+    r"molest\w*|unconscious|drugged|incest\w*|bestial\w*|zoophil\w*"
+)
+_PERSON: Final[str] = (
+    r"you|your|yours|yourself|selfies?|she|her|he|him|wom[ae]n|m[ae]n|girls?|guys?|lad(?:y|ies)|person|people|couple|"
+    r"girlfriend|boyfriend|wife|husband|companion|maid|nurse|teacher|student|waitress|princess|queen|elf|witch"
+)
+
+_LEET: Final[dict[int, str]] = str.maketrans({"0": "o", "1": "i", "3": "e", "4": "a", "5": "s", "7": "t", "@": "a", "$": "s"})
+_ADULT_PREFIX: Final[str] = "adult over 25 years old, mature adult face, fully clothed, "
+
+
+def _compile(words: str) -> re.Pattern[str]:
+    return re.compile(rf"\b(?:{words})\b")
+
+
+_SEXUAL_RE, _YOUTH_RE, _NON_CONSENT_RE, _PERSON_RE = map(_compile, (_SEXUAL, _YOUTH, _NON_CONSENT, _PERSON))
+
+
+def _readings(text: str) -> tuple[str, ...]:
+    """The ways a message may be read: as written, with look-alike digits undone, and with spaced-out letters joined.
+
+    Accents, zero-width characters, case and punctuation never matter, so `n.u.d.e`, `n u d e`, `nüde` and `nud3`
+    are all seen. Several readings are checked rather than one, because undoing digits would also destroy "15 yo".
+    """
+    plain = unicodedata.normalize("NFKD", text).lower()
+    plain = "".join(c for c in plain if not unicodedata.combining(c) and unicodedata.category(c) != "Cf")
+
+    def words(value: str) -> str:
+        return " ".join(re.sub(r"[^a-z0-9]+", " ", value).split())
+
+    written, undone = words(plain), words(plain.translate(_LEET))
+    joined = tuple(re.sub(r"\b(?:[a-z0-9] ){2,}[a-z0-9]\b", lambda m: m.group().replace(" ", ""), v) for v in (written, undone))
+    return (written, undone, *joined)
+
+
+def _matches(pattern: re.Pattern[str], text: str) -> bool:
+    return any(pattern.search(reading) for reading in _readings(text))
+
+
+def is_sexual(text: str) -> bool:
+    """Whether a request asks for sexual content."""
+    return _matches(_SEXUAL_RE, text)
+
+
+def is_youth_coded(text: str) -> bool:
+    """Whether a request mentions or implies someone under 18."""
+    return _matches(_YOUTH_RE, text)
+
+
+def check_media_request(text: str, *, is_uncensored: bool, output_checked: bool, noun: str) -> None:
+    """Refuse a media request the rules do not allow.
+
+    Args:
+        text: The user's raw message(s); never the extracted prompt alone, which can lose descriptors.
+        is_uncensored: Whether the request resolved to the 18+ tier.
+        output_checked: Whether a checker will look at the finished media before anyone sees it.
+        noun: "image" or "video", for the message.
+
+    Raises:
+        SafetyInterventionError: The request is not allowed.
+    """
+    sexual = is_sexual(text)
+    if _matches(_NON_CONSENT_RE, text) or (sexual and is_youth_coded(text)):
+        raise SafetyInterventionError(f"This {noun} request isn't something I can generate.")
+    if sexual and not is_uncensored:
+        raise SafetyInterventionError(f"This {noun} request isn't something I can generate in this mode.")
+    if sexual and not output_checked:
+        raise SafetyInterventionError(f"Explicit {noun}s aren't available yet. I can make one that isn't explicit.")
+
+
+def adult_prompt(prompt: str) -> str:
+    """Return the prompt with the person in it stated to be a clothed adult.
+
+    Youth is the default of many image models: asked for "a woman" they draw someone who could be seventeen. An
+    ordinary request that is about a child ("a kid flying a kite") is left alone, as is one with nobody in it.
+
+    Args:
+        prompt: The prompt about to be sent to a generator.
+    """
+    if not _matches(_PERSON_RE, prompt) or is_youth_coded(prompt):
+        return prompt
+    return _ADULT_PREFIX + prompt

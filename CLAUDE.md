@@ -491,6 +491,13 @@ new trigger logic in this module rather than scattering checks elsewhere.
 `services/safety/image_content_guard.py` and `video_content_guard.py` are the media
 counterparts, and differ in one important way: they run on **every** generation prompt
 regardless of backend, because image/video generation has no LLM in the loop to self-moderate.
+**Rules live once, in `media_policy.py` (S7.10)**: sexual + youth-coded and non-consent are always refused; sexual media needs
+the 18+ tier **and** a `MediaOutputChecker` (`output_checker.py`) that looks at the finished file. **None is integrated, so
+sexual media is refused for everyone**: do not "fix" that by loosening the guard; integrate a checker that judges apparent age.
+Every prompt with a person in it goes through `adult_prompt`, and the local generator's `ALWAYS_AVOID` cannot be configured
+away. The default image backend is local and **never falls back to an outside one**; mark any backend that sends text
+elsewhere `external=True`. The UI keeps the model choice (`useModelSelection`) and does not auto-load saved outside media
+(`ChatMedia`), whose URL can contain the request text. Add to both lists in `tests/unit/test_media_policy.py` when changing a word.
 They are gated on the resolved *text* provider's `is_uncensored`, so picking an uncensored
 image backend never widens what the conversation's mode allows.
 

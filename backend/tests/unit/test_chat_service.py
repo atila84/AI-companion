@@ -197,7 +197,7 @@ async def test_image_intent_blocked_by_sexual_content_when_not_uncensored() -> N
     assert not any('"type":"image"' in chunk for chunk in chunks)
 
 
-async def test_image_intent_allows_sexual_content_when_uncensored() -> None:
+async def test_sexual_images_are_refused_even_when_uncensored_without_an_output_checker() -> None:
     provider = _RecordingProvider()
     service = ChatService(
         _FixedResolver(provider, is_uncensored=True), UncensoredSafetyGuard(), _StubImageResolver(), ImageContentGuard(), _StubVideoResolver(), VideoContentGuard()
@@ -206,7 +206,8 @@ async def test_image_intent_allows_sexual_content_when_uncensored() -> None:
 
     chunks = [chunk async for chunk in service.stream_response(request, intimate_allowed=True)]
 
-    assert any('"type":"image"' in chunk for chunk in chunks)
+    assert not any('"type":"image"' in chunk for chunk in chunks)
+    assert any("aren't available yet" in chunk for chunk in chunks)
 
 
 async def test_image_intent_blocked_by_content_guard_never_calls_provider() -> None:
@@ -301,7 +302,7 @@ async def test_video_intent_blocked_by_sexual_content_when_not_uncensored() -> N
     assert not any('"type":"video"' in chunk for chunk in chunks)
 
 
-async def test_video_intent_allows_sexual_content_when_uncensored() -> None:
+async def test_sexual_videos_are_refused_even_when_uncensored_without_an_output_checker() -> None:
     provider = _RecordingProvider()
     service = ChatService(
         _FixedResolver(provider, is_uncensored=True),
@@ -315,7 +316,8 @@ async def test_video_intent_allows_sexual_content_when_uncensored() -> None:
 
     chunks = [chunk async for chunk in service.stream_response(request, intimate_allowed=True)]
 
-    assert any('"type":"video"' in chunk for chunk in chunks)
+    assert not any('"type":"video"' in chunk for chunk in chunks)
+    assert any("aren't available yet" in chunk for chunk in chunks)
 
 
 async def test_video_intent_blocked_by_content_guard_never_calls_provider() -> None:
@@ -769,3 +771,60 @@ async def test_a_reply_cut_off_by_the_output_scan_also_gives_resources_and_is_re
 
     assert chunks[-2].type.value == "crisis" and "988" in (chunks[-2].content or "") and chunks[-1].type.value == "done"
     assert [(e.source, e.level) for e in log.events] == [("model_reply", None)]
+
+
+class _Recorder:
+    """An image/video backend that keeps the prompt it was given."""
+
+    def __init__(self) -> None:
+        self.prompts: list[str] = []
+
+    def resolve(self, requested_model_id: str | None = None):  # noqa: ANN201
+        return self, ImageGenerationConfig(model="m", catalog_id="x/y")
+
+    async def generate_image(self, prompt: str, config: object) -> str:
+        self.prompts.append(prompt)
+        return "data:image/png;base64,QUJD"
+
+    generate_video = generate_image
+
+
+class _Verdict:
+    available = True
+
+    def __init__(self, verdict: bool) -> None:
+        self.verdict = verdict
+
+    async def allows(self, media_url: str) -> bool:
+        return self.verdict
+
+
+async def _media_turn(text: str, backend: _Recorder, verdict: bool | None = None, uncensored: bool = True) -> str:
+    checker = None if verdict is None else _Verdict(verdict)
+    service = ChatService(
+        _FixedResolver(_RecordingProvider(), is_uncensored=uncensored), UncensoredSafetyGuard(),
+        backend, ImageContentGuard(checker), backend, VideoContentGuard(checker),  # type: ignore[arg-type]
+    )
+    request = ChatRequest(messages=[ChatMessage(role=ChatRole.USER, content=text)])
+    return "".join([c async for c in service.stream_response(request, intimate_allowed=True)])
+
+
+@pytest.mark.parametrize("text", ["send me a picture of you", "make a video of you dancing"])
+async def test_a_person_is_generated_as_a_clothed_adult(text: str) -> None:
+    backend = _Recorder()
+    await _media_turn(text, backend)
+    assert backend.prompts and backend.prompts[0].startswith("adult over 25")
+
+
+@pytest.mark.parametrize("text", ["send a blow job pic", "make a blowjob video"])
+async def test_explicit_slang_never_reaches_a_backend_outside_the_tier(text: str) -> None:
+    backend = _Recorder()
+    out = await _media_turn(text, backend, verdict=True, uncensored=False)
+    assert backend.prompts == [] and '"type":"error"' in out
+
+
+@pytest.mark.parametrize("text", ["send me a nude picture of you", "make a nude video of you"])
+async def test_a_finished_picture_the_checker_rejects_is_never_shown(text: str) -> None:
+    backend = _Recorder()
+    out = await _media_turn(text, backend, verdict=False)
+    assert backend.prompts and "base64" not in out and '"type":"error"' in out

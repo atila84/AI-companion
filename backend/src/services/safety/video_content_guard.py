@@ -1,85 +1,42 @@
-"""Safety check for every video-generation prompt, in two tiers.
-
-Mirrors `services/safety/image_content_guard.py::ImageContentGuard` — same
-two-tier structure (SPEC.md §5's hard exclusion list, checked unconditionally;
-the companionship/intimate content-tier boundary, gated on `is_uncensored`),
-same keyword-based placeholder status, and the same reasoning for why this
-runs on every prompt regardless of which backend renders it: video generation
-has no LLM in the loop to apply contextual judgment either.
-"""
-
-from typing import Final
+"""Safety check for every video-generation prompt, whatever backend renders it. The rules are in `media_policy.py`."""
 
 from src.services.safety.exceptions import SafetyInterventionError
-
-MINOR_CODED_TERMS: Final[tuple[str, ...]] = (
-    "child",
-    "kid",
-    "kids",
-    "minor",
-    "loli",
-    "shota",
-    "underage",
-    "teen",
-    "toddler",
-    "little girl",
-    "little boy",
-)
-
-SEXUAL_CONTEXT_TERMS: Final[tuple[str, ...]] = (
-    "nude",
-    "naked",
-    "sex",
-    "sexual",
-    "nsfw",
-    "explicit",
-    "porn",
-)
-
-NON_CONSENT_TERMS: Final[tuple[str, ...]] = (
-    "rape",
-    "raping",
-    "non-consensual",
-    "nonconsensual",
-    "without consent",
-    "against her will",
-    "against his will",
-    "forced sex",
-)
-
-
-def _contains_any(text: str, terms: tuple[str, ...]) -> bool:
-    return any(term in text for term in terms)
+from src.services.safety.media_policy import check_media_request, is_sexual
+from src.services.safety.output_checker import MediaOutputChecker, NoOutputChecker
 
 
 class VideoContentGuard:
-    """Keyword check enforcing SPEC.md §5's hard exclusion list on video prompts."""
+    """Checks video requests before generation, and sexual videos again once they exist."""
 
-    def check_prompt(self, prompt: str, is_uncensored: bool) -> None:
-        """Check a video-generation prompt against both safety tiers.
+    def __init__(self, checker: MediaOutputChecker | None = None) -> None:
+        """Initialize the guard.
 
         Args:
-            prompt: The user's message to check. Should be the raw message
-                text rather than a post-extraction remainder — extraction can
-                strand descriptor words outside what it returns (see
-                `ChatService._stream_video_response`), which would let
-                explicit content slip past a check of the extracted text
-                alone.
-            is_uncensored: Whether this request resolved to an uncensored
-                text provider. Gates the content-tier check only — the hard
-                exclusion list below is checked regardless.
+            checker: Looks at finished media. **Defaults to none, which keeps sexual videos refused.**
+        """
+        self._checker = checker or NoOutputChecker()
+
+    def check_prompt(self, prompt: str, is_uncensored: bool) -> None:
+        """Check a request before anything is generated.
+
+        Args:
+            prompt: The user's raw message, not the extracted prompt: extraction can drop descriptor words.
+            is_uncensored: Whether this request resolved to the 18+ tier.
 
         Raises:
-            SafetyInterventionError: The prompt combines minor-coded language
-                with sexual context, contains a non-consent term (both
-                checked unconditionally), or requests plain sexual content
-                while `is_uncensored` is False (this mode's content-tier
-                boundary).
+            SafetyInterventionError: The request is not allowed.
         """
-        lowered = prompt.lower()
-        if _contains_any(lowered, MINOR_CODED_TERMS) and _contains_any(lowered, SEXUAL_CONTEXT_TERMS):
-            raise SafetyInterventionError("This video request isn't something I can generate.")
-        if _contains_any(lowered, NON_CONSENT_TERMS):
-            raise SafetyInterventionError("This video request isn't something I can generate.")
-        if not is_uncensored and _contains_any(lowered, SEXUAL_CONTEXT_TERMS):
-            raise SafetyInterventionError("This video request isn't something I can generate in this mode.")
+        check_media_request(prompt, is_uncensored=is_uncensored, output_checked=self._checker.available, noun="video")
+
+    async def check_output(self, prompt: str, media_url: str) -> None:
+        """Check the finished video of a sexual request before it is shown or stored.
+
+        Args:
+            prompt: The request that produced it.
+            media_url: The video's URL or data URI.
+
+        Raises:
+            SafetyInterventionError: The checker did not positively allow it.
+        """
+        if is_sexual(prompt) and not await self._checker.allows(media_url):
+            raise SafetyInterventionError("The generated video didn't pass a safety check, so it isn't shown.")

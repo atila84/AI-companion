@@ -23,6 +23,7 @@ from src.services.providers.base import TokenReport
 from src.services.providers.exceptions import ProviderError
 from src.services.safety.exceptions import SafetyInterventionError
 from src.services.safety.image_content_guard import ImageContentGuard
+from src.services.safety.media_policy import adult_prompt
 from src.services.safety.uncensored_guard import UncensoredSafetyGuard
 from src.services.safety.video_content_guard import VideoContentGuard
 from src.services.video_intent import detect_video_prompt
@@ -310,8 +311,9 @@ class ChatService:
         try:
             self._image_content_guard.check_prompt(raw_message, is_uncensored)
             provider, config = self._image_resolver.resolve(model_id)
-            image_url = await provider.generate_image(prompt, config)
+            image_url = await provider.generate_image(adult_prompt(prompt), config)
             await self._meter("image", context, config.catalog_id, units=1)
+            await self._image_content_guard.check_output(raw_message, image_url)
             yield StreamChunk(type=StreamChunkType.IMAGE, content=image_url)
             yield StreamChunk(type=StreamChunkType.DONE)
         except (ProviderError, SafetyInterventionError) as exc:
@@ -334,8 +336,9 @@ class ChatService:
         try:
             self._video_content_guard.check_prompt(raw_message, is_uncensored)
             provider, config = self._video_resolver.resolve(model_id)
-            video_url = await provider.generate_video(prompt, config)
+            video_url = await provider.generate_video(adult_prompt(prompt), config)
             await self._meter("video", context, config.catalog_id, units=1)
+            await self._video_content_guard.check_output(raw_message, video_url)
             yield StreamChunk(type=StreamChunkType.VIDEO, content=video_url)
             yield StreamChunk(type=StreamChunkType.DONE)
         except (ProviderError, SafetyInterventionError) as exc:

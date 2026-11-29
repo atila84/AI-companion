@@ -9,6 +9,7 @@ CLAUDE.md/plan for the "no buttons" requirement), so routing is just
 from src.config import ImageCatalogEntry, Settings
 from src.services.image_providers.base import ImageGenerationConfig, ImageGenerationProvider
 from src.services.image_providers.registry import build_image_provider
+from src.services.providers.exceptions import ProviderConfigError
 
 
 class ImageProviderResolver:
@@ -25,6 +26,9 @@ class ImageProviderResolver:
 
     def _select_entry(self, requested_model_id: str | None) -> ImageCatalogEntry:
         model_id = requested_model_id or self._settings.default_image_model_id
+        if requested_model_id is None and all(e.id != model_id for e in self._settings.enabled_image_catalog()):
+            # Never fall back to another backend: that could send a private request to an outside service.
+            raise ProviderConfigError("No image generator is set up. Choose one under Image, or ask the operator.")
         return self._settings.image_catalog_entry(model_id)
 
     def resolve(

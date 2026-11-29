@@ -234,12 +234,12 @@ async def test_selected_image_model_reaches_the_provider(app_module) -> None:
     assert "model=turbo" in response.text
 
 
-async def test_omitted_image_model_falls_back_to_the_default(app_module) -> None:
+async def test_an_omitted_image_model_never_reaches_an_outside_service(app_module) -> None:
     response = await _post_image_turn(app_module, None)
 
     assert response.status_code == 200
-    assert '"type":"image"' in response.text
-    assert "model=flux" in response.text
+    assert '"type":"error"' in response.text and "No image generator is set up" in response.text
+    assert "pollinations" not in response.text
 
 
 async def test_unknown_image_model_returns_an_error_chunk(app_module) -> None:

@@ -13,6 +13,8 @@ export interface ChatMessage {
   imageUrl?: string;
   /** Frontend-only display field for an auto-generated video reply; never sent to the backend. */
   videoUrl?: string;
+  /** Frontend-only: made just now, at the user's request, so an external file may load without asking. */
+  fresh?: boolean;
   /** Frontend-only: crisis resources shown above this reply. Saved chats reload them as ordinary text. */
   crisis?: string;
 }
@@ -52,6 +54,8 @@ export interface CatalogEntry {
   display_name: string;
   cost_tier: "free" | "paid";
   uncensored: boolean;
+  /** The request text is sent to someone else's server (images only; absent means no). */
+  external?: boolean;
   enabled: boolean;
 }
 

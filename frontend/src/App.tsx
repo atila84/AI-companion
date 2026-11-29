@@ -9,6 +9,7 @@ import { ResetPasswordForm } from "./components/ResetPasswordForm";
 import { AccountPanel } from "./components/AccountPanel";
 import { BillingPanel } from "./components/BillingPanel";
 import { CompanionPanel } from "./components/CompanionPanel";
+import { clearModelSelection } from "./hooks/useModelSelection";
 import { useBreakReminder } from "./hooks/useBreakReminder";
 import { useDisclosures } from "./hooks/useDisclosures";
 import { TermsUpdateBanner } from "./components/TermsUpdateBanner";
@@ -134,6 +135,7 @@ export function App(): React.JSX.Element {
     run(async () => {
       if (activeId !== null) await closeSession(activeId);
       await logout();
+      clearModelSelection();
       setSessions([]);
       setActiveId(null);
       setAuth({ status: "anonymous" });

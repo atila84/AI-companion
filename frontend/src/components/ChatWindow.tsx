@@ -14,6 +14,7 @@ import {
   type StoredMessage,
 } from "../types/chat";
 import { useDisclosures } from "../hooks/useDisclosures";
+import { useModelSelection } from "../hooks/useModelSelection";
 import { CatalogPicker } from "./CatalogPicker";
 import { MessageInput } from "./MessageInput";
 import { MessageList } from "./MessageList";
@@ -49,9 +50,7 @@ export function ChatWindow({ sessionId, onTurnComplete, onOpenProtocol, onActivi
   const [imageModels, setImageModels] = useState<CatalogEntry[]>([]);
   const [videoModels, setVideoModels] = useState<CatalogEntry[]>([]);
 
-  const [modelId, setModelId] = useState<string | undefined>(undefined);
-  const [imageModelId, setImageModelId] = useState<string | undefined>(undefined);
-  const [videoModelId, setVideoModelId] = useState<string | undefined>(undefined);
+  const [selection, setSelection] = useModelSelection();
 
   // A catalog that fails to load leaves its picker empty/disabled rather than
   // breaking the chat — generation still works off the backend's default.
@@ -106,7 +105,6 @@ export function ChatWindow({ sessionId, onTurnComplete, onOpenProtocol, onActivi
         // A reply that was only crisis resources has no text of its own; send those so it is never empty.
         content: content || crisis || (imageUrl ? "[Generated image]" : videoUrl ? "[Generated video]" : content),
       }));
-      const selection = { modelId, imageModelId, videoModelId };
       // A saved chat sends only the new message (the server keeps the history);
       // an unsaved one resends everything, as before.
       const outgoing = sessionId === null ? wireConversation : wireConversation.slice(-1);
@@ -122,14 +120,14 @@ export function ChatWindow({ sessionId, onTurnComplete, onOpenProtocol, onActivi
           setMessages((prev) => {
             const next = [...prev];
             const last = next[next.length - 1];
-            next[next.length - 1] = { ...last, imageUrl: chunk.content ?? undefined };
+            next[next.length - 1] = { ...last, imageUrl: chunk.content ?? undefined, fresh: true };
             return next;
           });
         } else if (chunk.type === StreamChunkType.Video && chunk.content) {
           setMessages((prev) => {
             const next = [...prev];
             const last = next[next.length - 1];
-            next[next.length - 1] = { ...last, videoUrl: chunk.content ?? undefined };
+            next[next.length - 1] = { ...last, videoUrl: chunk.content ?? undefined, fresh: true };
             return next;
           });
         } else if (chunk.type === StreamChunkType.Crisis && chunk.content) {
@@ -167,22 +165,22 @@ export function ChatWindow({ sessionId, onTurnComplete, onOpenProtocol, onActivi
         <CatalogPicker
           label="Chat"
           entries={textModels}
-          value={modelId}
-          onChange={setModelId}
+          value={selection.modelId}
+          onChange={(modelId) => setSelection({ modelId })}
           emptyHint="none available — check API keys"
         />
         <CatalogPicker
           label="Image"
           entries={imageModels}
-          value={imageModelId}
-          onChange={setImageModelId}
+          value={selection.imageModelId}
+          onChange={(imageModelId) => setSelection({ imageModelId })}
           emptyHint="none available"
         />
         <CatalogPicker
           label="Video"
           entries={videoModels}
-          value={videoModelId}
-          onChange={setVideoModelId}
+          value={selection.videoModelId}
+          onChange={(videoModelId) => setSelection({ videoModelId })}
           emptyHint="none available — set COMFYUI_BASE_URL"
         />
       </div>

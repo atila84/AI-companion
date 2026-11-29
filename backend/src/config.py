@@ -160,6 +160,7 @@ class ImageCatalogEntry(BaseModel):
         display_name: Human-readable label (not yet surfaced in any UI).
         cost_tier: Whether calling this model costs money.
         uncensored: Whether this backend applies no built-in content filtering.
+        external: Whether the request text leaves this machine for someone else's server, so the UI can say so.
         enabled: Allows disabling a catalog entry without deleting it.
     """
 
@@ -169,6 +170,7 @@ class ImageCatalogEntry(BaseModel):
     display_name: str
     cost_tier: Literal["free", "paid"]
     uncensored: bool = False
+    external: bool = False
     enabled: bool = True
 
 
@@ -184,6 +186,7 @@ def _default_image_catalog() -> list[ImageCatalogEntry]:
             id="pollinations/flux",
             provider_id=ImageProviderId.POLLINATIONS,
             model="flux",
+            external=True,
             display_name="Pollinations Flux (free, uncensored)",
             cost_tier="free",
             uncensored=True,
@@ -192,6 +195,7 @@ def _default_image_catalog() -> list[ImageCatalogEntry]:
             id="pollinations/turbo",
             provider_id=ImageProviderId.POLLINATIONS,
             model="turbo",
+            external=True,
             display_name="Pollinations Turbo (free, uncensored)",
             cost_tier="free",
             uncensored=True,
@@ -208,6 +212,7 @@ def _default_image_catalog() -> list[ImageCatalogEntry]:
             id="openai/dall-e-3",
             provider_id=ImageProviderId.OPENAI,
             model="dall-e-3",
+            external=True,
             display_name="DALL-E 3 (via OpenAI)",
             cost_tier="paid",
         ),
@@ -508,7 +513,7 @@ class Settings(BaseSettings):
     local_image_negative_prompt: str = (
         "text, caption, watermark, logo, signature, blurry, low quality, deformed, extra fingers, bad anatomy"
     )
-    default_image_model_id: str = "pollinations/flux"
+    default_image_model_id: str = "automatic1111/sdxl"
     image_model_catalog: list[ImageCatalogEntry] = Field(default_factory=_default_image_catalog)
 
     comfyui_base_url: str | None = None

@@ -172,7 +172,7 @@ Frontend has no test suite yet (out of scope for this increment); `npm run build
 
 ## Optional: local video generation (free)
 
-Image generation works out of the box via Pollinations. **Video generation needs a local
+Image generation uses your local generator (see Draw Things below) and never falls back to an outside service; Pollinations can be picked by hand and is marked external. **Video generation needs a local
 ComfyUI server** — there is no free hosted video API (every Pollinations video model is
 paid-only, and Hugging Face retired its free serverless inference tier). Until you set this
 up, the Video picker in the UI stays greyed out; everything else works normally.

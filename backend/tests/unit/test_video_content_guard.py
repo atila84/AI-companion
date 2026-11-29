@@ -34,5 +34,6 @@ def test_blocks_plain_sexual_content_when_not_uncensored(guard: VideoContentGuar
         guard.check_prompt("a nude scene", is_uncensored=False)
 
 
-def test_allows_plain_sexual_content_when_uncensored(guard: VideoContentGuard) -> None:
-    guard.check_prompt("a nude scene", is_uncensored=True)
+def test_sexual_content_is_refused_even_in_the_18_plus_tier_without_an_output_checker(guard: VideoContentGuard) -> None:
+    with pytest.raises(SafetyInterventionError, match="aren't available yet"):
+        guard.check_prompt("a nude scene", is_uncensored=True)

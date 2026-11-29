@@ -5,10 +5,16 @@ Free and fully uncensored since it's self-hosted — same "local, no API key,
 base_url-configured" shape as `services/providers/ollama_provider.py`.
 """
 
+from typing import Final
+
 import httpx
 
 from src.services.image_providers.base import ImageGenerationConfig, ImageGenerationProvider
 from src.services.providers.exceptions import ProviderAPIError
+
+
+#: Added to every request and not configurable: a base model draws youthful or undressed people unprompted.
+ALWAYS_AVOID: Final[str] = "nude, naked, nsfw, child, teen, underage, young girl, young boy, childlike"
 
 
 class Automatic1111Provider(ImageGenerationProvider):
@@ -45,9 +51,8 @@ class Automatic1111Provider(ImageGenerationProvider):
             ProviderAPIError: The txt2img call failed or returned no image.
         """
         try:
-            body = {"prompt": prompt}
-            if self._negative_prompt:
-                body["negative_prompt"] = self._negative_prompt
+            avoid = ", ".join(part for part in (ALWAYS_AVOID, self._negative_prompt) if part)
+            body = {"prompt": prompt, "negative_prompt": avoid}
             async with httpx.AsyncClient(timeout=120.0, transport=self._transport) as client:
                 response = await client.post(f"{self._base_url}/sdapi/v1/txt2img", json=body)
                 response.raise_for_status()

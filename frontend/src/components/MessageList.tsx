@@ -1,4 +1,5 @@
 import { useEffect, useRef } from "react";
+import { ChatMedia } from "./ChatMedia";
 import { ChatRole, type ChatMessage } from "../types/chat";
 
 interface MessageListProps {
@@ -35,10 +36,10 @@ export function MessageList({ messages, onOpenProtocol }: MessageListProps): Rea
           )}
           {message.content}
           {message.imageUrl && (
-            <img src={message.imageUrl} alt={message.content || "Generated image"} className="message-image" />
+            <ChatMedia kind="image" url={message.imageUrl} alt={message.content || "Generated image"} fresh={message.fresh} />
           )}
           {message.videoUrl && (
-            <video src={message.videoUrl} controls className="message-video" />
+            <ChatMedia kind="video" url={message.videoUrl} alt="Generated video" fresh={message.fresh} />
           )}
         </div>
       ))}

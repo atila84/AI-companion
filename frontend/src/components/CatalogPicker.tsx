@@ -12,7 +12,7 @@ interface CatalogPickerProps {
 }
 
 function optionLabel(entry: CatalogEntry): string {
-  return `${entry.display_name} (${entry.cost_tier}${entry.uncensored ? ", uncensored, 18+" : ""})`;
+  return `${entry.display_name} (${entry.cost_tier}${entry.uncensored ? ", uncensored, 18+" : ""}${entry.external ? ", external service" : ""})`;
 }
 
 /**
@@ -45,6 +45,9 @@ export function CatalogPicker({
         ) : (
           <>
             <option value="">Default</option>
+            {value !== undefined && !entries.some((entry) => entry.id === value) && (
+              <option value={value}>{value} (not available now)</option>
+            )}
             {entries.map((entry) => (
               <option key={entry.id} value={entry.id}>
                 {optionLabel(entry)}

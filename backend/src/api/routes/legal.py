@@ -16,7 +16,7 @@ from src.repositories.user_repository import UserRepository
 router = APIRouter(prefix="/api/legal", tags=["legal"])
 
 #: Bump this whenever TERMS.md or PRIVACY.md change in a way that matters: every user is then asked to accept again.
-LEGAL_VERSION = "2026-11-29"
+LEGAL_VERSION = "2026-11-30"
 _DIR = Path(__file__).resolve().parent.parent.parent / "legal"
 
 
