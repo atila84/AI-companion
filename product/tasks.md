@@ -314,7 +314,7 @@ review after Epics 1-4; none of it was in the original plan, all of it is table 
 
 | id | Story | Status |
 |---|---|---|
-| S6.5.1 | As a visitor, I can read the Terms and Privacy Policy, and creating an account records that I accepted them | `TODO` |
+| S6.5.1 | As a visitor, I can read the Terms and Privacy Policy, and creating an account records that I accepted them | `DONE` |
 
 - The text is a **draft that needs legal review before launch** (`VISION.md` §4); the mechanism is what this builds
 - **AC**: acceptance stores the document version and time; a changed version asks for acceptance again
