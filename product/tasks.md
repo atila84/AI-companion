@@ -135,7 +135,7 @@ billing, age verification.
 
 | id | Story | Status |
 |---|---|---|
-| S2.2.1 | As a user, each session is summarized so long histories stay affordable | `TODO` |
+| S2.2.1 | As a user, each session is summarized so long histories stay affordable | `DONE` |
 | S2.2.2 | As a user, earlier sessions inform the current one | `TODO` |
 
 - `session_summaries` table; generate at session close and every N turns
