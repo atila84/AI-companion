@@ -74,7 +74,8 @@ pytest tests/unit/test_chat_service.py::test_name -v   # run a single test
 Frontend (`frontend/`, Node 18+):
 ```bash
 npm run dev       # dev server at http://localhost:5173
-npm run build     # tsc -b type-check + vite build (there is no frontend test suite yet)
+npm test          # vitest + Testing Library (apiFetch single-flight refresh, MemoryPanel, CompanionPanel)
+npm run build     # tsc -b type-check (tests included) + vite build
 ```
 
 Both at once from the repo root: `./dev.sh` (checks for common setup mistakes — missing venv,
