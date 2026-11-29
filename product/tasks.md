@@ -284,8 +284,8 @@ review after Epics 1-4; none of it was in the original plan, all of it is table 
 
 | id | Story | Status |
 |---|---|---|
-| S6.2.1 | As a user, I can reset a forgotten password by email | `TODO` |
-| S6.2.2 | As a user, I can change my password, and sign out everywhere | `TODO` |
+| S6.2.1 | As a user, I can reset a forgotten password by email | `DONE` |
+| S6.2.2 | As a user, I can change my password, and sign out everywhere | `DONE` |
 
 - **AC**: a reset link is single-use, expires, is stored only as a hash, and revealing whether an email has an
   account is impossible (same response either way)
