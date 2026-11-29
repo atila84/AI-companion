@@ -9,6 +9,7 @@ import { BillingPanel } from "./components/BillingPanel";
 import { CompanionPanel } from "./components/CompanionPanel";
 import { useBreakReminder } from "./hooks/useBreakReminder";
 import { useDisclosures } from "./hooks/useDisclosures";
+import { LegalPanel } from "./components/LegalPanel";
 import { SafetyProtocol } from "./components/SafetyProtocol";
 import { MemoryPanel } from "./components/MemoryPanel";
 import { ChatWindow } from "./components/ChatWindow";
@@ -25,6 +26,7 @@ export function App(): React.JSX.Element {
   const [panel, setPanel] = useState<"memory" | "companion" | "billing" | "account" | null>(null);
   // The crisis protocol is reachable from every screen, signed in or not.
   const [showProtocol, setShowProtocol] = useState(false);
+  const [showLegal, setShowLegal] = useState(false);
   // A reset link opens the app at `/?reset_token=...`. The token is taken out of the address bar at once, so it does
   // not linger in history, a screenshot, or a Referer header.
   const [resetToken, setResetToken] = useState<string | null>(() => takeResetToken());
@@ -133,6 +135,10 @@ export function App(): React.JSX.Element {
           <button className="link-button" onClick={() => setShowProtocol(true)}>
             About and safety
           </button>
+          {" "}
+          <button className="link-button" onClick={() => setShowLegal(true)}>
+            Terms &amp; Privacy
+          </button>
           {auth.status === "signedIn" && (
             <>
               {" "}
@@ -160,11 +166,12 @@ export function App(): React.JSX.Element {
         </div>
       )}
 
+      {showLegal && <LegalPanel onClose={() => setShowLegal(false)} />}
       {showProtocol && <SafetyProtocol onClose={() => setShowProtocol(false)} />}
 
-      {!showProtocol && auth.status === "loading" && <p className="auth-hint">Loading…</p>}
+      {!showProtocol && !showLegal && auth.status === "loading" && <p className="auth-hint">Loading…</p>}
 
-      {!showProtocol && resetToken !== null && (
+      {!showProtocol && !showLegal && resetToken !== null && (
         <ResetPasswordForm
           token={resetToken}
           onDone={() => {
@@ -175,7 +182,7 @@ export function App(): React.JSX.Element {
         />
       )}
 
-      {!showProtocol && resetToken === null && auth.status === "anonymous" && (
+      {!showProtocol && !showLegal && resetToken === null && auth.status === "anonymous" && (
         <>
           {resetDone && (
             <p className="auth-hint" role="status">
@@ -185,11 +192,12 @@ export function App(): React.JSX.Element {
         <AuthForm
           onSignedIn={(user) => setAuth({ status: "signedIn", user })}
           onContinueAnonymously={() => setAuth({ status: "guest" })}
+          onOpenLegal={() => setShowLegal(true)}
         />
         </>
       )}
 
-      {!showProtocol && auth.status === "guest" && (
+      {!showProtocol && !showLegal && auth.status === "guest" && (
         <>
           <p className="auth-hint">
             Chatting without an account: nothing is saved.{" "}
@@ -205,7 +213,7 @@ export function App(): React.JSX.Element {
         </>
       )}
 
-      {!showProtocol && auth.status === "signedIn" && (
+      {!showProtocol && !showLegal && auth.status === "signedIn" && (
         <div className="workspace">
           <SessionSidebar
             sessions={sessions}

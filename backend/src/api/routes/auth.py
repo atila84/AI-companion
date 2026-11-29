@@ -65,12 +65,20 @@ async def register(
     Raises:
         HTTPException: 409 if the email is already registered.
     """
+    from src.api.routes.legal import LEGAL_VERSION  # local: legal.py imports deps, which this module is imported by
+
+    if body.accepted_terms_version is not None and body.accepted_terms_version != LEGAL_VERSION:
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "terms_version_outdated")
+    if settings.app_env == "production" and body.accepted_terms_version is None:
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "terms_not_accepted")
     try:
         user = await service.register(body)
     except EmailAlreadyRegisteredError:
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT, detail="An account with this email already exists"
         ) from None
+    if body.accepted_terms_version is not None:
+        await service.record_terms(user.id, body.accepted_terms_version)
     set_session_cookies(response, await sessions.issue(user.id), settings.auth_cookie_secure)
     return user
 

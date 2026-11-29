@@ -29,6 +29,9 @@ class RegisterRequest(BaseModel):
         max_length=MAX_PASSWORD_LENGTH,
         description=f"{MIN_PASSWORD_LENGTH}-{MAX_PASSWORD_LENGTH} characters.",
     )
+    accepted_terms_version: str | None = Field(
+        default=None, max_length=32, description="The Terms/Privacy version the person accepted (required in production)."
+    )
 
 
 class UserRecord(BaseModel):

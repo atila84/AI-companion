@@ -97,6 +97,11 @@ class AuthService:
         await self._commit()
         return UserPublic.model_validate(record, from_attributes=True)
 
+    async def record_terms(self, user_id, version: str) -> None:  # noqa: ANN001
+        """Record that a new user accepted `version` of the Terms and Privacy Policy at sign-up."""
+        await self._users.record_terms(user_id, version)
+        await self._commit()
+
     async def sign_in_with_google(self, identity: GoogleIdentity) -> UserPublic:
         """Find, link or create the account for a Google identity.
 

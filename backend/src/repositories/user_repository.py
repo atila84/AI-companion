@@ -1,7 +1,9 @@
 """Persistence for users. The only code that sees `password_hash` at rest."""
 
+from datetime import datetime
 from uuid import UUID
 
+from sqlalchemy.sql import func
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 
@@ -77,6 +79,19 @@ class UserRepository(SQLAlchemyRepository[UserRow, UserRecord]):
             if "uq_users_email" in str(exc.orig):
                 raise DuplicateEmailError(email) from exc
             raise
+
+    async def record_terms(self, user_id: UUID, version: str) -> None:
+        """Record that the user accepted `version` of the Terms and Privacy Policy, now."""
+        row = await self._session.get(UserRow, user_id)
+        if row is None:
+            raise LookupError(f"No user with id {user_id}")
+        row.terms_version, row.terms_accepted_at = version, func.clock_timestamp()
+        await self._session.flush()
+
+    async def terms_of(self, user_id: UUID) -> tuple[str | None, datetime | None]:
+        """The version the user accepted and when, or `(None, None)`."""
+        row = await self._session.get(UserRow, user_id)
+        return (row.terms_version, row.terms_accepted_at) if row else (None, None)
 
     async def set_password_hash(self, user_id: UUID, password_hash: str) -> None:
         """Replace the user's password hash.

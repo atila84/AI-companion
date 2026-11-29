@@ -65,3 +65,23 @@ describe("AuthForm", () => {
     expect(screen.queryByRole("button", { name: "Forgot password?" })).not.toBeInTheDocument();
   });
 });
+
+describe("AuthForm terms", () => {
+  it("will not create an account until the Terms and Privacy Policy are accepted, then sends the version", async () => {
+    vi.mocked(safety.getDisclosures).mockRejectedValue(new Error("offline"));
+    const legal = await import("../api/legalClient");
+    vi.spyOn(legal, "getLegal").mockResolvedValue({ version: "2026-11-29", terms_markdown: "", privacy_markdown: "" });
+    vi.mocked(auth.register).mockResolvedValue({ id: "1", email: "a@example.com", tier: "free", created_at: "", has_password: true });
+    render(<AuthForm onSignedIn={vi.fn()} onContinueAnonymously={vi.fn()} />);
+    await userEvent.click(screen.getByRole("button", { name: "Need an account? Create one" }));
+    await userEvent.type(screen.getByLabelText("Email"), "a@example.com");
+    await userEvent.type(screen.getByLabelText("Password"), "correct horse battery");
+
+    const create = screen.getByRole("button", { name: "Create account" });
+    expect(create).toBeDisabled();
+    await userEvent.click(screen.getByRole("checkbox"));
+    await userEvent.click(create);
+
+    await vi.waitFor(() => expect(auth.register).toHaveBeenCalledWith("a@example.com", "correct horse battery", "2026-11-29"));
+  });
+});

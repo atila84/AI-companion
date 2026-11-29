@@ -406,6 +406,14 @@ problem: keep that validator in step when adding a development shortcut. `api/ha
 every response (HSTS in production, `no-store` under `/api/`) and a 1 MB request limit. `backend/Dockerfile`, and
 `OPERATIONS.md` (launch checklist, keys, cron, reports, backups, what to watch).
 
+### Terms and privacy (S6.5.1)
+
+`src/legal/TERMS.md` + `PRIVACY.md` (**drafts: need legal review**; the privacy text is pinned by a test to what the
+product does), `LEGAL_VERSION` in `routes/legal.py`, public `GET /api/legal`. Sign-up sends `accepted_terms_version`,
+stored on `users` with a timestamp; production **requires** it (`terms_not_accepted`). Bumping `LEGAL_VERSION` makes
+`GET /api/legal/status` report `up_to_date: false` and `POST /api/legal/accept` records the new one. Not yet: a UI prompt
+that forces re-acceptance after a version bump (the status endpoint exists).
+
 ### Safety layer
 
 **Crisis screening (S3.2.1, SB 243).** `services/safety/crisis.py` is a deterministic, first-person pattern screen

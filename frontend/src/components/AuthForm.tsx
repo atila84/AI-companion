@@ -1,6 +1,7 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import type { FormEvent } from "react";
 import { login, register, requestPasswordReset } from "../api/authClient";
+import { getLegal } from "../api/legalClient";
 import { ApiError } from "../api/http";
 import { useDisclosures } from "../hooks/useDisclosures";
 import type { User } from "../types/chat";
@@ -9,10 +10,12 @@ interface AuthFormProps {
   onSignedIn: (user: User) => void;
   /** Chat without an account. Nothing is saved. */
   onContinueAnonymously: () => void;
+  /** Opens the Terms and Privacy page. */
+  onOpenLegal?: () => void;
 }
 
 /** Sign in or create an account. Registration also signs the user in. */
-export function AuthForm({ onSignedIn, onContinueAnonymously }: AuthFormProps): React.JSX.Element {
+export function AuthForm({ onSignedIn, onContinueAnonymously, onOpenLegal }: AuthFormProps): React.JSX.Element {
   const [mode, setMode] = useState<"login" | "register" | "forgot">("login");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
@@ -21,6 +24,13 @@ export function AuthForm({ onSignedIn, onContinueAnonymously }: AuthFormProps): 
   const disclosures = useDisclosures();
 
   const [sent, setSent] = useState(false);
+  const [accepted, setAccepted] = useState(false);
+  const [legalVersion, setLegalVersion] = useState<string | null>(null);
+  useEffect(() => {
+    getLegal()
+      .then((docs) => setLegalVersion(docs.version))
+      .catch(() => undefined);
+  }, []);
 
   const submit = async (event: FormEvent): Promise<void> => {
     event.preventDefault();
@@ -32,7 +42,7 @@ export function AuthForm({ onSignedIn, onContinueAnonymously }: AuthFormProps): 
         setSent(true); // the same message whether or not the address has an account
         return;
       }
-      const user = await (mode === "login" ? login : register)(email.trim(), password);
+      const user = await mode === "login" ? await login(email.trim(), password) : await register(email.trim(), password, legalVersion ?? undefined);
       onSignedIn(user);
     } catch (err) {
       if (err instanceof ApiError && err.status === 409) {
@@ -110,7 +120,18 @@ export function AuthForm({ onSignedIn, onContinueAnonymously }: AuthFormProps): 
         </p>
       )}
       {error && <div className="chat-error">{error}</div>}
-      <button type="submit" disabled={busy}>
+      {mode === "register" && (
+        <label className="terms-accept">
+          <input type="checkbox" checked={accepted} onChange={(e) => setAccepted(e.target.checked)} />
+          <span>
+            I accept the Terms of Service and Privacy Policy{" "}
+            <button type="button" className="link-button" onClick={() => onOpenLegal?.()}>
+              (read them)
+            </button>
+          </span>
+        </label>
+      )}
+      <button type="submit" disabled={busy || (mode === "register" && !accepted)}>
         {mode === "login" ? "Sign in" : "Create account"}
       </button>
       <button

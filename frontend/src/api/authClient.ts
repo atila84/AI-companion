@@ -10,11 +10,16 @@ export async function getCurrentUser(): Promise<User | null> {
   return (await (await ensureOk(response, "Could not check sign-in")).json()) as User;
 }
 
-async function submitCredentials(path: string, email: string, password: string): Promise<User> {
+async function submitCredentials(
+  path: string,
+  email: string,
+  password: string,
+  acceptedTermsVersion?: string,
+): Promise<User> {
   const response = await apiFetch(path, {
     method: "POST",
     headers: JSON_HEADERS,
-    body: JSON.stringify({ email, password }),
+    body: JSON.stringify(acceptedTermsVersion ? { email, password, accepted_terms_version: acceptedTermsVersion } : { email, password }),
   });
   if (response.status === 422) {
     // The backend rejected the shape (bad email, password too short). Its field
@@ -26,8 +31,8 @@ async function submitCredentials(path: string, email: string, password: string):
 }
 
 /** Create an account and sign in. Rejects with status 409 if the email is taken. */
-export const register = (email: string, password: string): Promise<User> =>
-  submitCredentials("/api/auth/register", email, password);
+export const register = (email: string, password: string, acceptedTermsVersion?: string): Promise<User> =>
+  submitCredentials("/api/auth/register", email, password, acceptedTermsVersion);
 
 /** Sign in. Rejects with status 401 for a wrong email or password. */
 export const login = (email: string, password: string): Promise<User> =>

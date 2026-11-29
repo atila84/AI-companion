@@ -754,3 +754,10 @@ body {
   padding: 0.4rem 0.5rem;
   font-size: 0.9rem;
 }
+
+.terms-accept {
+  flex-direction: row !important;
+  align-items: flex-start;
+  gap: 0.5rem;
+  font-size: 0.8rem;
+}
