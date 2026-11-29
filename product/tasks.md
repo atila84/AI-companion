@@ -148,7 +148,7 @@ billing, age verification.
 | S2.3.1 | As a user, I can see everything the companion remembers | `DONE` |
 | S2.3.2 | As a user, I can edit or delete any fact | `DONE` |
 | S2.3.3 | As a user, I can pin a fact so it is always considered | `DONE` |
-| S2.3.4 | As a user, I can wipe all memory for a companion | `TODO` |
+| S2.3.4 | As a user, I can wipe all memory for a companion | `DONE` |
 
 - `GET/PATCH/DELETE /api/memory/facts`, `POST /api/memory/reset`
 - Facts grouped by category; each shows its source session
