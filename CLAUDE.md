@@ -219,6 +219,17 @@ contain user content). Rules that must hold:
   cap is hard, pinned facts included. A failure reading facts means "remember nothing", never a failed turn.
   Only saved conversations get memory; stateless chat has no companion. Access frequency (`product.md` §5)
   is not tracked yet.
+- **Session summaries (S2.2.1, episodic tier).** `services/session_summary.py::SessionSummarizer` keeps one
+  rolling summary per chat session in `session_summaries` (encrypted; `covers_to` = `created_at` of the last
+  message folded in). `prepare_turn` sends the summary **plus only the messages after `covers_to`** (capped at
+  `chat_history_limit`), so a message is never both summarised and resent, and the prompt stops growing: summary
+  (<= 1500 chars) + at most `chat_history_limit` messages. When the verbatim part exceeds the limit, a detached
+  background task (same rules as extraction: never awaited, failures logged by type, per-session lock) folds the
+  oldest into the summary, about every `SESSION_SUMMARY_BATCH` (20) messages. On failure nothing changes and the
+  next turn retries, so the window just slides as before. It summarises with the chat model unless
+  `SESSION_SUMMARY_MODEL_ID` is set; `SESSION_SUMMARY_ENABLED=false` turns it off (tests do). The summary goes in
+  `PersonaConfig.session_summary`, composed after the facts, framed as background. Not yet: summarising at
+  "session close" (there is no close event), and recalling *other* sessions' summaries (S2.2.2).
 
 ### Safety layer
 

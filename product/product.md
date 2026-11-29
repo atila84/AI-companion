@@ -213,7 +213,7 @@ Postgres. All chat content encrypted at rest (`../SPEC.md` §7).
 | `chat_sessions` | companion_id, title, last_message_at | Multiple named sessions. Named `chat_sessions` so it is never confused with `auth_sessions` (login state) |
 | `messages` | session_id, role, content, media_url, media_type, token_count | Content encrypted |
 | `memory_facts` | companion_id, category, key, value, confidence, source_message_id, pinned, user_edited, superseded_by | The semantic tier. `key` and `value` are encrypted; matching happens in the application |
-| `session_summaries` | session_id, companion_id, summary, covers_from, covers_to | The episodic tier |
+| `session_summaries` | session_id (unique), companion_id, summary, covers_from, covers_to, message_count | The episodic tier. One rolling row per session; `summary` is encrypted; `covers_to` is the cursor after which messages are sent verbatim |
 | `usage_events` | user_id, kind (text/image/video), model_id, tokens_in, tokens_out, cost_cents | Powers metering + margin monitoring |
 | `subscriptions` | user_id, processor, processor_sub_id, tier, status, period_end | |
 | `crisis_events` | user_id, session_id, trigger, action_taken, created_at | **SB 243 annual reporting from 1 Jul 2027** |

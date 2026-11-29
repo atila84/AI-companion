@@ -12,3 +12,4 @@ os.environ.setdefault("MESSAGE_ENCRYPTION_KEYS", TEST_ENCRYPTION_KEY)
 #: Extraction calls a model in the background. Off by default so no test can
 #: reach a real provider by accident; tests that cover it inject their own fakes.
 os.environ.setdefault("MEMORY_EXTRACTION_ENABLED", "false")
+os.environ.setdefault("SESSION_SUMMARY_ENABLED", "false")

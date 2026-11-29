@@ -19,6 +19,7 @@ from src.models.auth import UserPublic
 from src.personas.base import PersonaConfig
 from src.repositories.chat_session_repository import ChatSessionRepository
 from src.repositories.memory_repository import MemoryRepository, memory_scope
+from src.repositories.summary_repository import SessionSummaryRepository, summary_scope
 from src.repositories.message_repository import MessageRepository
 from src.repositories.session_deps import _cipher_for
 from src.config import split_keys
@@ -31,6 +32,7 @@ from src.repositories.session_deps import (
     get_message_repository,
     get_persona_repository,
     get_session_repository,
+    get_summary_repository,
     get_user_repository,
 )
 from src.repositories.session_repository import SessionRepository
@@ -40,6 +42,7 @@ from src.services.chat_session_service import ChatSessionService
 from src.services.companion_service import CompanionService
 from src.services.conversation_service import ConversationService
 from src.services.memory_extraction import MemoryExtractor
+from src.services.session_summary import SessionSummarizer
 from src.services.google_identity import GoogleOAuthClient, HttpGoogleOAuthClient
 from src.services.password_hasher import Argon2PasswordHasher, PasswordHasher
 from src.services.session_service import InvalidSessionError, SessionService
@@ -235,6 +238,27 @@ def get_memory_extractor(
     )
 
 
+def get_session_summarizer(
+    resolver: ProviderResolver = Depends(get_provider_resolver),
+    settings: Settings = Depends(get_settings),
+) -> SessionSummarizer | None:
+    """Return the session summarizer, or `None` when summaries are switched off.
+
+    Like the extractor it gets its own database sessions: it runs after the request.
+    """
+    if not settings.session_summary_enabled:
+        return None
+    cipher = _cipher_for(tuple(split_keys(settings.message_encryption_keys)))
+    return SessionSummarizer(
+        resolver,
+        summary_scope(cipher),
+        history_limit=settings.chat_history_limit,
+        batch=settings.session_summary_batch,
+        model_id=settings.session_summary_model_id,
+        timeout_seconds=settings.memory_extraction_timeout_seconds,
+    )
+
+
 def get_conversation_service(
     sessions: ChatSessionRepository = Depends(get_chat_session_repository),
     messages: MessageRepository = Depends(get_message_repository),
@@ -243,6 +267,8 @@ def get_conversation_service(
     settings: Settings = Depends(get_settings),
     memory: MemoryExtractor | None = Depends(get_memory_extractor),
     facts: MemoryRepository = Depends(get_memory_repository),
+    summaries: SessionSummaryRepository = Depends(get_summary_repository),
+    summarizer: SessionSummarizer | None = Depends(get_session_summarizer),
 ) -> ConversationService:
     """Return a `ConversationService` wired to this request's session and history limit."""
     return ConversationService(
@@ -254,4 +280,6 @@ def get_conversation_service(
         memory,
         facts=facts,
         memory_budget_tokens=settings.memory_prompt_token_budget,
+        summaries=summaries,
+        summarizer=summarizer,
     )

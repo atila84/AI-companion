@@ -42,8 +42,9 @@ class FakeMessages:
         self.rows.append(record)
         return record
 
-    async def list_recent(self, session_id: uuid.UUID, *, limit: int) -> list[MessageRecord]:
-        return [r for r in self.rows if r.session_id == session_id][-limit:]
+    async def list_recent(self, session_id: uuid.UUID, *, limit: int, after: datetime | None = None) -> list[MessageRecord]:
+        rows = [r for r in self.rows if r.session_id == session_id and (after is None or r.created_at > after)]
+        return rows[-limit:]
 
 
 class FakeChat:

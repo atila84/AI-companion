@@ -424,7 +424,7 @@ class FakeMessages:
         self.rows.append(record)
         return record
 
-    async def list_recent(self, session_id: uuid.UUID, *, limit: int) -> list[MessageRecord]:
+    async def list_recent(self, session_id: uuid.UUID, *, limit: int, after: object = None) -> list[MessageRecord]:
         return self.rows[-limit:]
 
 

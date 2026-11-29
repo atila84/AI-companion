@@ -369,6 +369,14 @@ class Settings(BaseSettings):
         memory_prompt_token_budget: Most (estimated) tokens of remembered facts
             put into the system prompt per turn (S2.1.3). A hard cost cap:
             `0` stops facts reaching the prompt without stopping extraction.
+        session_summary_enabled: Summarize the older part of long saved
+            conversations (S2.2.1) so the prompt stays the same size however
+            long a session runs. Turn off to stop sending them for summarizing.
+        session_summary_model_id: `ModelCatalogEntry.id` that summarizes.
+            `None` uses the model that served the chat turn.
+        session_summary_batch: Roughly how many messages each summary update
+            absorbs; larger means fewer model calls but a longer stretch of
+            verbatim history.
         cors_allow_origins: Origins allowed to call this API from a browser.
             Defaults to the local Vite dev server.
     """
@@ -415,6 +423,9 @@ class Settings(BaseSettings):
     memory_extraction_model_id: str | None = None
     memory_extraction_timeout_seconds: int = Field(default=30, gt=0)
     memory_prompt_token_budget: int = Field(default=400, ge=0, le=4000)
+    session_summary_enabled: bool = True
+    session_summary_model_id: str | None = None
+    session_summary_batch: int = Field(default=20, ge=1, le=200)
 
     cors_allow_origins: list[str] = ["http://localhost:5173"]
 

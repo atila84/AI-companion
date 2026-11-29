@@ -32,7 +32,9 @@ from src.models.chat_session import ChatSessionRecord
 from src.services.chat_session_service import ChatSessionNotFoundError
 from src.models.memory import MemoryFactRecord
 from src.services.memory_assembly import assemble_memory_block
+from src.models.session_summary import SessionSummaryRecord
 from src.services.memory_extraction import MemoryExtractor
+from src.services.session_summary import SessionSummarizer
 from src.utils.background import spawn_background
 
 logger = logging.getLogger(__name__)
@@ -43,6 +45,14 @@ class FactReader(Protocol):
 
     async def list_current(self, companion_id: UUID) -> list[MemoryFactRecord]:
         """Return the companion's live facts."""
+        ...
+
+
+class SummaryReader(Protocol):
+    """What this service needs to read a session's summary (`SessionSummaryRepository` fits)."""
+
+    async def get(self, session_id: UUID) -> SessionSummaryRecord | None:
+        """Return the session's summary, if it has one."""
         ...
 
 
@@ -62,6 +72,7 @@ class PreparedTurn(BaseModel):
     user_message_id: UUID
     request: ChatRequest
     memory_block: str | None = None
+    session_summary: str | None = None
 
 
 def _for_model(message: MessageRecord) -> ChatMessage | None:
@@ -95,6 +106,8 @@ class ConversationService:
         spawn: Callable[..., Any] = lambda coro, name: spawn_background(coro, name=name),
         facts: FactReader | None = None,
         memory_budget_tokens: int = 0,
+        summaries: SummaryReader | None = None,
+        summarizer: SessionSummarizer | None = None,
     ) -> None:
         """Initialize the service.
 
@@ -109,6 +122,8 @@ class ConversationService:
                 tests can run (or withhold) the background work deterministically.
             facts: Reads remembered facts for the prompt; `None` disables it.
             memory_budget_tokens: Cap on the facts block; `0` disables it.
+            summaries: Reads a session's rolling summary; `None` disables summaries.
+            summarizer: Keeps summaries up to date in the background.
         """
         self._sessions = sessions
         self._messages = messages
@@ -118,6 +133,8 @@ class ConversationService:
         self._memory = memory
         self._facts = facts
         self._memory_budget = memory_budget_tokens
+        self._summaries = summaries
+        self._summarizer = summarizer
         self._spawn: Callable[[Coroutine[Any, Any, Any], str], Any] = spawn
 
     async def list_messages(self, user_id: UUID, session_id: UUID, *, limit: int = 100) -> list[MessagePublic]:
@@ -161,9 +178,12 @@ class ConversationService:
         session = await self._require_owned(user_id, session_id)
 
         memory_block = await self._remembered(session.companion_id)
-        history = [
-            m for m in map(_for_model, await self._messages.list_recent(session_id, limit=self._history_limit)) if m
-        ]
+        summary = await self._summary_of(session_id)
+        # With a summary, only what came after it is sent verbatim: the two never overlap or leave a gap.
+        recent = await self._messages.list_recent(
+            session_id, limit=self._history_limit, after=summary.covers_to if summary else None
+        )
+        history = [m for m in map(_for_model, recent) if m]
         new_message = request.messages[0]
         saved = await self._messages.add(session_id=session_id, role="user", content=new_message.content)
         await self._commit()
@@ -174,7 +194,18 @@ class ConversationService:
             user_message_id=saved.id,
             request=request.model_copy(update={"messages": [*history, new_message], "session_id": None}),
             memory_block=memory_block,
+            session_summary=summary.summary if summary else None,
         )
+
+    async def _summary_of(self, session_id: UUID) -> SessionSummaryRecord | None:
+        """Read the session's summary; a failure means "no summary", never a failed turn."""
+        if self._summaries is None:
+            return None
+        try:
+            return await self._summaries.get(session_id)
+        except Exception as exc:  # noqa: BLE001 - degrade to the plain sliding window
+            logger.warning("Session summary read failed: %s", type(exc).__name__)
+            return None
 
     async def _remembered(self, companion_id: UUID) -> str | None:
         """Build the prompt block of remembered facts; any failure means "remember nothing".
@@ -214,6 +245,20 @@ class ConversationService:
             "memory-extraction",
         )
 
+    def _summarize(self, turn: PreparedTurn, persona: PersonaConfig | None) -> None:
+        """Start a summary update if one may be due, without waiting for it."""
+        if self._summarizer is None:
+            return
+        self._spawn(
+            self._summarizer.summarize_if_due(
+                session_id=turn.session_id,
+                companion_id=turn.companion_id,
+                chat_model_id=turn.request.model_id,
+                persona=persona or PersonaConfig(),
+            ),
+            "session-summary",
+        )
+
     async def stream_turn(self, turn: PreparedTurn, persona: PersonaConfig | None) -> AsyncIterator[StreamChunk]:
         """Generate the reply, saving it before the stream's closing chunk.
 
@@ -230,8 +275,10 @@ class ConversationService:
         """
         text: list[str] = []
         media: tuple[str, MediaType] | None = None
-        if turn.memory_block:
-            persona = (persona or PersonaConfig()).model_copy(update={"memory_block": turn.memory_block})
+        if turn.memory_block or turn.session_summary:
+            persona = (persona or PersonaConfig()).model_copy(
+                update={"memory_block": turn.memory_block, "session_summary": turn.session_summary}
+            )
 
         async for chunk in self._chat.stream_chunks(turn.request, persona):
             if chunk.type == StreamChunkType.TOKEN and chunk.content:
@@ -250,5 +297,6 @@ class ConversationService:
                 )
                 await self._commit()
                 self._learn_from(turn, "".join(text), persona)
+                self._summarize(turn, persona)
                 text, media = [], None  # saved: do not save twice
             yield chunk

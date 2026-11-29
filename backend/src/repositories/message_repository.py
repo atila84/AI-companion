@@ -1,6 +1,7 @@
 """Persistence for chat messages. Encrypts on write and decrypts on read, so
 services only ever see plaintext and the database only ever sees ciphertext."""
 
+from datetime import datetime
 from uuid import UUID
 
 from sqlalchemy import select, update
@@ -81,17 +82,37 @@ class MessageRepository:
         await self._session.flush()
         return self._to_record(row)
 
-    async def list_recent(self, session_id: UUID, *, limit: int) -> list[MessageRecord]:
+    async def list_after(self, session_id: UUID, after: datetime | None, *, limit: int) -> list[MessageRecord]:
+        """Return the oldest `limit` messages created after `after`, oldest first.
+
+        Args:
+            session_id: The chat session.
+            after: Exclusive lower bound on `created_at`; `None` means from the start.
+            limit: Maximum messages to return.
+        """
+        query = select(MessageRow).where(MessageRow.session_id == session_id)
+        if after is not None:
+            query = query.where(MessageRow.created_at > after)
+        result = await self._session.execute(
+            query.order_by(MessageRow.created_at, MessageRow.id).limit(limit)
+        )
+        return [self._to_record(row) for row in result.scalars().all()]
+
+    async def list_recent(
+        self, session_id: UUID, *, limit: int, after: datetime | None = None
+    ) -> list[MessageRecord]:
         """Return the newest `limit` messages of a session, oldest first.
 
         Args:
             session_id: The chat session.
             limit: Maximum messages to return.
+            after: If given, only messages created after it (exclusive).
         """
+        query = select(MessageRow).where(MessageRow.session_id == session_id)
+        if after is not None:
+            query = query.where(MessageRow.created_at > after)
         result = await self._session.execute(
-            select(MessageRow)
-            .where(MessageRow.session_id == session_id)
-            .order_by(MessageRow.created_at.desc(), MessageRow.id.desc())
+            query.order_by(MessageRow.created_at.desc(), MessageRow.id.desc())
             .limit(limit)
         )
         return [self._to_record(row) for row in reversed(result.scalars().all())]

@@ -199,3 +199,30 @@ class MemoryFactRow(Base):
         ),
         CheckConstraint("confidence >= 0 AND confidence <= 1", name="confidence_range"),
     )
+
+
+class SessionSummaryRow(Base):
+    """The `session_summaries` table: a rolling summary of the start of one chat session.
+
+    `summary_ciphertext` holds **ciphertext**: a summary restates the user's
+    private conversation. One row per session, rewritten as the session grows.
+    `covers_to` is the `created_at` of the last message folded in, so the
+    messages *after* it are exactly the ones still sent verbatim.
+    """
+
+    __tablename__ = "session_summaries"
+
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    session_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("chat_sessions.id", ondelete="CASCADE"), nullable=False, unique=True
+    )
+    companion_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("companions.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    summary_ciphertext: Mapped[str] = mapped_column(Text, nullable=False)
+    covers_from: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    covers_to: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    message_count: Mapped[int] = mapped_column(nullable=False)
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=func.clock_timestamp()
+    )
