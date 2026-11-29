@@ -122,6 +122,16 @@ class MemoryRepository:
         await self._session.refresh(row)
         return self._to_record(row)
 
+    async def set_pinned(self, fact_id: UUID, pinned: bool) -> MemoryFactRecord:
+        """Pin or unpin a fact. Pinning is not an edit of its content, so `user_edited` is untouched."""
+        row = await self._session.get(MemoryFactRow, fact_id)
+        if row is None:  # pragma: no cover - callers check ownership first
+            raise LookupError(f"No fact {fact_id}")
+        row.pinned = pinned
+        await self._session.flush()
+        await self._session.refresh(row)
+        return self._to_record(row)
+
     async def source_sessions(self, message_ids: list[UUID]) -> dict[UUID, SourceSession]:
         """Map message ids to the chat they were said in (one query, however many facts).
 

@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { deleteFact, listFacts, updateFact } from "../api/memoryClient";
+import { deleteFact, listFacts, setPinned, updateFact } from "../api/memoryClient";
 import type { MemoryCategory, MemoryFact } from "../types/chat";
 
 const CATEGORY_LABELS: Record<MemoryCategory, string> = {
@@ -46,6 +46,17 @@ export function MemoryPanel({ onClose, onOpenSession }: MemoryPanelProps): React
       if (!value || value === fact.value) return;
       const saved = await updateFact(fact.id, value);
       setFacts((current) => current?.map((f) => (f.id === saved.id ? saved : f)) ?? null);
+    });
+
+  const togglePin = (fact: MemoryFact): Promise<void> =>
+    run(async () => {
+      const saved = await setPinned(fact.id, !fact.pinned);
+      // Pinned facts sort first, as the server returns them.
+      setFacts((current) =>
+        current === null
+          ? null
+          : current.map((f) => (f.id === saved.id ? saved : f)).sort((a, b) => Number(b.pinned) - Number(a.pinned)),
+      );
     });
 
   const remove = (fact: MemoryFact): Promise<void> =>
@@ -138,6 +149,9 @@ export function MemoryPanel({ onClose, onOpenSession }: MemoryPanelProps): React
                             }}
                           >
                             Edit
+                          </button>
+                          <button className="link-button" onClick={() => void togglePin(fact)}>
+                            {fact.pinned ? "Unpin" : "Pin"}
                           </button>
                           <button
                             className="link-button memory-delete"

@@ -229,3 +229,61 @@ async def test_an_edited_fact_is_never_overwritten_by_extraction(ada, db_session
 
     live = [f for f in (await ada.get("/api/memory/facts")).json() if f["key"] == "city"]
     assert [(f["value"], f["user_edited"]) for f in live] == [("Munich", True)]
+
+
+# --- S2.3.3: pin ---------------------------------------------------------------------
+
+
+async def test_pinning_moves_a_fact_first_without_counting_as_an_edit(ada, db_session) -> None:
+    companion = await companion_of(ada)
+    await remember(db_session, companion, "old_thing", "a")
+    await remember(db_session, companion, "newer_thing", "b")
+    fid = await fact_id(ada, "old_thing")
+    assert (await ada.get("/api/memory/facts")).json()[0]["key"] == "newer_thing"
+
+    response = await ada.patch(f"/api/memory/facts/{fid}", json={"pinned": True}, headers=csrf(ada))
+
+    assert response.status_code == 200 and response.json()["pinned"] is True and response.json()["user_edited"] is False
+    assert (await ada.get("/api/memory/facts")).json()[0]["key"] == "old_thing"
+
+
+async def test_unpinning_and_combined_updates_work(ada, db_session) -> None:
+    await remember(db_session, await companion_of(ada), "city", "Berlin", pinned=True)
+    fid = await fact_id(ada, "city")
+
+    unpinned = await ada.patch(f"/api/memory/facts/{fid}", json={"pinned": False}, headers=csrf(ada))
+    both = await ada.patch(f"/api/memory/facts/{fid}", json={"pinned": True, "value": "Munich"}, headers=csrf(ada))
+
+    assert unpinned.json()["pinned"] is False
+    assert (both.json()["pinned"], both.json()["value"], both.json()["user_edited"]) == (True, "Munich", True)
+
+
+async def test_an_empty_update_is_rejected(ada, db_session) -> None:
+    await remember(db_session, await companion_of(ada), "city", "Berlin")
+    response = await ada.patch(f"/api/memory/facts/{await fact_id(ada, 'city')}", json={}, headers=csrf(ada))
+    assert response.status_code == 422
+
+
+async def test_pinning_someone_elses_fact_is_404(app, ada, db_session) -> None:
+    await remember(db_session, await companion_of(ada), "city", "Berlin")
+    fid = await fact_id(ada, "city")
+    bob = await signed_in(app, "bob@example.com")
+    try:
+        assert (await bob.patch(f"/api/memory/facts/{fid}", json={"pinned": True}, headers=csrf(bob))).status_code == 404
+    finally:
+        await bob.aclose()
+    assert (await ada.get("/api/memory/facts")).json()[0]["pinned"] is False
+
+
+async def test_a_pinned_fact_makes_the_prompt_even_when_the_budget_is_tight(ada, db_session) -> None:
+    from src.services.memory_assembly import HEADER, assemble_memory_block, estimate_tokens
+
+    companion = await companion_of(ada)
+    await remember(db_session, companion, "important", "keep me", pinned=True)
+    for i in range(30):
+        await remember(db_session, companion, f"filler_{i}", "x" * 40)
+    facts = await MemoryRepository(db_session, CIPHER).list_current(companion)
+
+    block = assemble_memory_block(facts, estimate_tokens(HEADER) + 30) or ""
+
+    assert "important: keep me" in block and len(block.splitlines()) < 6

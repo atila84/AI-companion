@@ -22,3 +22,12 @@ export async function updateFact(id: string, value: string): Promise<MemoryFact>
 export async function deleteFact(id: string): Promise<void> {
   await ensureOk(await apiFetch(`/api/memory/facts/${id}`, { method: "DELETE" }), "Could not delete the fact");
 }
+
+/** Pin a fact so it is always considered first, or unpin it. */
+export async function setPinned(id: string, pinned: boolean): Promise<MemoryFact> {
+  const response = await ensureOk(
+    await apiFetch(`/api/memory/facts/${id}`, { method: "PATCH", headers: JSON_HEADERS, body: JSON.stringify({ pinned }) }),
+    "Could not update the pin",
+  );
+  return (await response.json()) as MemoryFact;
+}

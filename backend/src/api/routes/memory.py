@@ -29,9 +29,9 @@ async def edit_fact(
     user: UserPublic = Depends(get_current_user),
     service: MemoryService = Depends(get_memory_service),
 ) -> MemoryFactPublic:
-    """Correct what the companion remembers. The fact is then protected from automatic overwrite. 404 if not yours."""
+    """Correct a fact (then protected from automatic overwrite) and/or pin or unpin it. 404 if not yours."""
     try:
-        return await service.edit_value(user.id, fact_id, body.value)
+        return await service.update(user.id, fact_id, value=body.value, pinned=body.pinned)
     except MemoryFactNotFoundError:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Fact not found") from None
 

@@ -36,6 +36,10 @@ class FactStore(Protocol):
         """Replace a fact's value as a user edit."""
         ...
 
+    async def set_pinned(self, fact_id: UUID, pinned: bool) -> MemoryFactRecord:
+        """Pin or unpin a fact."""
+        ...
+
     async def delete_with_history(self, fact_id: UUID) -> int:
         """Forget a fact and its earlier versions."""
         ...
@@ -90,19 +94,25 @@ class MemoryService:
             raise MemoryFactNotFoundError(str(fact_id))
         return companion, fact
 
-    async def edit_value(self, user_id: UUID, fact_id: UUID, value: str) -> MemoryFactPublic:
-        """Correct a fact's value. It is then protected from extraction (`user_edited`).
+    async def update(
+        self, user_id: UUID, fact_id: UUID, *, value: str | None = None, pinned: bool | None = None
+    ) -> MemoryFactPublic:
+        """Correct a fact's value and/or pin it.
 
-        Runs under the companion's lock so a background extraction cannot
-        interleave with the edit and overwrite it.
+        A corrected value is protected from extraction (`user_edited`); pinning
+        alone is not an edit. Runs under the companion's lock so a background
+        extraction cannot interleave and overwrite the change.
 
         Raises:
             MemoryFactNotFoundError: Not found, superseded, or not the user's.
         """
         companion = await self._companions.primary_companion(user_id)
         async with companion_lock(companion.id):
-            await self._owned(user_id, fact_id)
-            updated = await self._facts.set_value(fact_id, value)
+            _, updated = await self._owned(user_id, fact_id)
+            if value is not None:
+                updated = await self._facts.set_value(fact_id, value)
+            if pinned is not None:
+                updated = await self._facts.set_pinned(fact_id, pinned)
             await self._commit()
         return self._public(updated, await self._facts.source_sessions(
             [updated.source_message_id] if updated.source_message_id else []))

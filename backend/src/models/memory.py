@@ -11,7 +11,7 @@ from datetime import datetime
 from typing import Final, Literal
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 Category = Literal["identity", "preference", "relationship", "event", "goal", "other"]
 Action = Literal["add", "update", "delete", "noop"]
@@ -170,14 +170,24 @@ class MemoryFactPublic(BaseModel):
 
 
 class UpdateFactRequest(BaseModel):
-    """Body of `PATCH /api/memory/facts/{id}`: the user correcting what the companion remembers."""
+    """Body of `PATCH /api/memory/facts/{id}`: the user correcting or pinning what the companion remembers.
+
+    Send `value` to correct it, `pinned` to pin or unpin it, or both.
+    """
 
     model_config = ConfigDict(extra="forbid")
 
-    value: str = Field(min_length=1, max_length=VALUE_MAX, description="The corrected value.")
+    value: str | None = Field(default=None, min_length=1, max_length=VALUE_MAX, description="The corrected value.")
+    pinned: bool | None = Field(default=None, description="Pin (always considered first) or unpin.")
 
     @field_validator("value", mode="before")
     @classmethod
     def _tidy(cls, raw: object) -> object:
         """Collapse whitespace so the value cannot forge a new line in a later system prompt."""
         return _collapse(raw) if isinstance(raw, str) else raw
+
+    @model_validator(mode="after")
+    def _something_to_change(self) -> "UpdateFactRequest":
+        if self.value is None and self.pinned is None:
+            raise ValueError("Send `value`, `pinned`, or both")
+        return self
