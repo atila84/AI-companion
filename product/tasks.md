@@ -172,7 +172,7 @@ billing, age verification.
 
 | id | Story | Status |
 |---|---|---|
-| S2.5.1 | As a user, I can pick a starter persona | `TODO` |
+| S2.5.1 | As a user, I can pick a starter persona | `DONE` |
 | S2.5.2 | As a user, I can write a fully custom persona and save it | `TODO` |
 
 - No screening at creation time (`../SPEC.md` §3); safety is enforced at generation time
