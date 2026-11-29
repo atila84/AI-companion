@@ -59,11 +59,14 @@ margin inverts at ~6× median usage, so anything that generates should record a 
 
 ## Commands
 
+The suite uses its **own** Postgres database (`TEST_DATABASE_URL`, default `ai_companion_test`), created and
+migrated by `tests/conftest.py` on start, so it never reads or writes dev data and live checks cannot break it.
+
 Backend (`backend/`, Python 3.10+, venv at `backend/.venv`):
 ```bash
 source .venv/bin/activate
 python -m uvicorn src.main:app --reload --port 8000   # run
-pytest                                                  # run all tests
+pytest                                                  # run all tests (own DB: ai_companion_test, auto-created and migrated)
 pytest tests/unit/test_chat_service.py                 # run a single test file
 pytest tests/unit/test_chat_service.py::test_name -v   # run a single test
 ```
