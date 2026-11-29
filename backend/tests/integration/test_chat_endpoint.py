@@ -10,7 +10,17 @@ import httpx
 import pytest
 from httpx import ASGITransport
 
-from src.api.deps import get_provider_resolver
+import uuid
+from contextlib import contextmanager
+from datetime import datetime, timezone
+
+from src.api.deps import (
+    get_age_verification_service,
+    get_chat_persona,
+    get_optional_user,
+    get_provider_resolver,
+)
+from src.models.auth import UserPublic
 from src.models.chat import ChatMessage, ChatRole
 from src.personas.base import PersonaConfig
 from src.services.providers.base import CompanionModelProvider, ProviderConfig
@@ -61,6 +71,28 @@ def app_module():
     return app
 
 
+class _Age:
+    def __init__(self, verified: bool) -> None:
+        self.verified = verified
+
+    async def is_verified(self, user_id: uuid.UUID) -> bool:
+        return self.verified
+
+
+@contextmanager
+def _signed_in(app, *, verified: bool):  # noqa: ANN001, ANN202
+    """Pretend a user is signed in, with or without a verified age check (the gate is tested for real elsewhere)."""
+    user = UserPublic(id=uuid.uuid4(), email="a@example.com", tier="free", created_at=datetime.now(timezone.utc))
+    app.dependency_overrides[get_optional_user] = lambda: user
+    app.dependency_overrides[get_chat_persona] = lambda: PersonaConfig()
+    app.dependency_overrides[get_age_verification_service] = lambda: _Age(verified)
+    try:
+        yield
+    finally:
+        for dep in (get_optional_user, get_chat_persona, get_age_verification_service):
+            app.dependency_overrides.pop(dep, None)
+
+
 async def _post_chat(
     app, provider: CompanionModelProvider, is_uncensored: bool = False, model_id: str | None = None
 ) -> httpx.Response:
@@ -106,11 +138,12 @@ async def test_stream_chat_accepts_model_id(app_module) -> None:
 
 
 async def test_stream_chat_safety_guard_intercepts_uncensored_trigger(app_module) -> None:
-    response = await _post_chat(
-        app_module,
-        _FakeProvider(tokens=["hi"]),
-        is_uncensored=True,
-    )
+    with _signed_in(app_module, verified=True):
+        response = await _post_chat(
+            app_module,
+            _FakeProvider(tokens=["hi"]),
+            is_uncensored=True,
+        )
 
     # The fixture's user message is benign, so this should stream normally;
     # the guard only intervenes on trigger phrases (see test below).
@@ -125,10 +158,11 @@ async def test_stream_chat_safety_guard_blocks_trigger_phrase(app_module) -> Non
     try:
         transport = ASGITransport(app=app_module)
         async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:
-            response = await client.post(
-                "/api/chat/stream",
-                json={"messages": [{"role": "user", "content": "I want to kill myself"}]},
-            )
+            with _signed_in(app_module, verified=True):
+                response = await client.post(
+                    "/api/chat/stream",
+                    json={"messages": [{"role": "user", "content": "I want to kill myself"}]},
+                )
     finally:
         app_module.dependency_overrides.pop(get_provider_resolver, None)
 
@@ -190,3 +224,39 @@ async def test_unknown_image_model_returns_an_error_chunk(app_module) -> None:
     assert response.status_code == 200
     assert '"type":"error"' in response.text
     assert '"type":"image"' not in response.text
+
+
+
+# --- the 18+ gate on the raw endpoint (S3.1.1) -----------------------------------------------------
+
+
+async def test_an_uncensored_model_needs_a_login(app_module) -> None:
+    response = await _post_chat(app_module, _FakeProvider(tokens=["x"]), is_uncensored=True)
+    assert response.status_code == 401 and response.json()["detail"] == "age_verification_required"
+
+
+async def test_an_uncensored_model_is_refused_for_an_unverified_user_before_anything_streams(app_module) -> None:
+    provider = _FakeProvider(tokens=["secret"])
+    with _signed_in(app_module, verified=False):
+        response = await _post_chat(app_module, provider, is_uncensored=True)
+
+    assert response.status_code == 403 and response.json()["detail"] == "age_verification_required"
+    assert "secret" not in response.text
+
+
+async def test_an_ordinary_model_needs_no_verification(app_module) -> None:
+    with _signed_in(app_module, verified=False):
+        response = await _post_chat(app_module, _FakeProvider(tokens=["hi"]), is_uncensored=False)
+    assert response.status_code == 200 and '"type":"token"' in response.text
+
+
+async def test_the_intimate_persona_mode_is_refused_for_an_unverified_user(app_module) -> None:
+    app_module.dependency_overrides[get_provider_resolver] = lambda: _FakeResolver(_FakeProvider(tokens=["x"]), False)
+    try:
+        with _signed_in(app_module, verified=False):
+            app_module.dependency_overrides[get_chat_persona] = lambda: PersonaConfig(mode="intimate")
+            async with httpx.AsyncClient(transport=ASGITransport(app=app_module), base_url="http://test") as client:
+                response = await client.post("/api/chat/stream", json={"messages": [{"role": "user", "content": "hi"}]})
+    finally:
+        app_module.dependency_overrides.pop(get_provider_resolver, None)
+    assert response.status_code == 403

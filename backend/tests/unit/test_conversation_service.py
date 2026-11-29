@@ -55,7 +55,10 @@ class FakeChat:
         self.seen: ChatRequest | None = None
         self.persona: PersonaConfig | None = None
 
-    async def stream_chunks(self, request: ChatRequest, persona: PersonaConfig | None = None) -> AsyncIterator[StreamChunk]:
+    def requires_intimate_tier(self, *args: object, **kwargs: object) -> bool:
+        return False
+
+    async def stream_chunks(self, request: ChatRequest, persona: PersonaConfig | None = None, **_: object) -> AsyncIterator[StreamChunk]:
         self.seen, self.persona = request, persona
         for chunk in self.chunks:
             yield chunk

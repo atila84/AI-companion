@@ -338,7 +338,9 @@ class ConversationService:
             "session-summary",
         )
 
-    async def stream_turn(self, turn: PreparedTurn, persona: PersonaConfig | None) -> AsyncIterator[StreamChunk]:
+    async def stream_turn(
+        self, turn: PreparedTurn, persona: PersonaConfig | None, *, intimate_allowed: bool = False
+    ) -> AsyncIterator[StreamChunk]:
         """Generate the reply, saving it before the stream's closing chunk.
 
         A reply that produced nothing (a provider error before any token, a
@@ -348,6 +350,7 @@ class ConversationService:
         Args:
             turn: From `prepare_turn`.
             persona: Who is replying.
+            intimate_allowed: Whether the user is a verified adult; passed to the chat engine, default closed.
 
         Yields:
             The chunks `ChatService` produces, unchanged.
@@ -365,7 +368,7 @@ class ConversationService:
                 }
             )
 
-        async for chunk in self._chat.stream_chunks(turn.request, persona):
+        async for chunk in self._chat.stream_chunks(turn.request, persona, intimate_allowed=intimate_allowed):
             if chunk.type == StreamChunkType.TOKEN and chunk.content:
                 text.append(chunk.content)
             elif chunk.type == StreamChunkType.IMAGE and chunk.content:

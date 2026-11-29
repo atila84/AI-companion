@@ -169,8 +169,18 @@ Properties that must survive any persona-authoring feature (`SPEC.md` §3):
   text in every field, through the real API and chat path): **keep that test passing for any persona change.**
   Starters are read-only (404 on edit/delete), another user's persona is a 404, max 20 per user, and deleting
   one a companion is playing is 409. Editing a persona changes the companion using it immediately.
-- **Known gap:** nothing yet gates `intimate` behind age verification (`VISION.md` §4.3 calls it a
-  v1 blocker). A companion can be switched to `intimate` by any signed-in user today.
+- **Age verification gates the 18+ tier (S3.1.1).** "The 18+ tier" is defined once,
+  `ChatService.requires_intimate_tier`: the persona mode is `intimate` **or** the resolved text provider is
+  uncensored (image/video generation follows the text provider's flag, so it is covered too). It is enforced in
+  three places, so a missed call site fails closed: `api/routes/chat.py` refuses before anything is saved or
+  streamed (401 anonymous / 403 `age_verification_required`); `ChatService.stream_chunks(intimate_allowed=False)`
+  **defaults to deny**; `CompanionService.update` refuses `mode: "intimate"` (its `intimate_gate` also defaults to
+  deny). `get_chat_persona` plays an unverified user's intimate companion as `companionship` (stored mode
+  untouched). **Any new route or service that can reach a model or media backend must go through this.**
+  `services/age_verification/` is the vendor seam (`AgeVerificationProvider`, `AGE_VERIFICATION_PROVIDER`):
+  `none` (default) = nobody can verify = tier closed; `dev_stub` = everyone verified instantly, **development
+  only**. `age_verifications` holds outcome only (a test pins its columns): never add document/selfie/DOB data.
+  Not yet: a real vendor (open decision #2), verify-once UI polish and re-verification policy (S3.1.2).
 
 ### Saved conversations and encryption at rest
 

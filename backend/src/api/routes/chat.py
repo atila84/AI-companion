@@ -6,11 +6,18 @@ from fastapi import APIRouter, Depends, HTTPException, Request, status
 from fastapi.responses import StreamingResponse
 
 from src.api.cookies import require_csrf
-from src.api.deps import get_chat_persona, get_chat_service, get_conversation_service, get_optional_user
+from src.api.deps import (
+    get_age_verification_service,
+    get_chat_persona,
+    get_chat_service,
+    get_conversation_service,
+    get_optional_user,
+)
 from src.models.auth import UserPublic
 from src.models.chat import ChatRequest
 from src.personas.base import PersonaConfig
-from src.services.chat_service import ChatService
+from src.services.age_verification.service import AgeVerificationService
+from src.services.chat_service import AGE_VERIFICATION_REQUIRED, ChatService
 from src.services.chat_session_service import ChatSessionNotFoundError
 from src.services.conversation_service import ConversationService, InvalidTurnError
 from src.utils.sse import format_sse
@@ -26,6 +33,7 @@ async def stream_chat(
     conversation: ConversationService = Depends(get_conversation_service),
     persona: PersonaConfig = Depends(get_chat_persona),
     user: UserPublic | None = Depends(get_optional_user),
+    age: AgeVerificationService = Depends(get_age_verification_service),
 ) -> StreamingResponse:
     """Stream a companion reply as Server-Sent Events.
 
@@ -46,6 +54,7 @@ async def stream_chat(
         conversation: Injected saved-conversation service.
         persona: The signed-in user's companion persona, or the default when anonymous.
         user: The signed-in user, if any.
+        age: Answers whether the user is a verified adult.
 
     Returns:
         A `text/event-stream` response.
@@ -55,8 +64,18 @@ async def stream_chat(
             header, 404 for a session that is not the user's, 422 for a
             saved turn that is not exactly one user message.
     """
+    # The 18+ tier needs a verified adult, by API as well as UI (S3.1.1). Decided before anything is
+    # saved or streamed, so a refused request leaves no trace.
+    verified = user is not None and await age.is_verified(user.id)
+    if not verified and chat_service.requires_intimate_tier(request, persona):
+        if user is None:
+            raise HTTPException(status.HTTP_401_UNAUTHORIZED, AGE_VERIFICATION_REQUIRED)
+        raise HTTPException(status.HTTP_403_FORBIDDEN, AGE_VERIFICATION_REQUIRED)
+
     if request.session_id is None:
-        return StreamingResponse(chat_service.stream_response(request, persona), media_type="text/event-stream")
+        return StreamingResponse(
+            chat_service.stream_response(request, persona, intimate_allowed=verified), media_type="text/event-stream"
+        )
 
     if user is None:
         raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Sign in to use saved conversations")
@@ -69,7 +88,7 @@ async def stream_chat(
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, str(exc)) from None
 
     async def events() -> AsyncIterator[str]:
-        async for chunk in conversation.stream_turn(turn, persona):
+        async for chunk in conversation.stream_turn(turn, persona, intimate_allowed=verified):
             yield format_sse(chunk)
 
     return StreamingResponse(events(), media_type="text/event-stream")

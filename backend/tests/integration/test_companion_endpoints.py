@@ -13,7 +13,7 @@ from httpx import ASGITransport
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from src.api.deps import _auth_rate_limiter, get_chat_service
+from src.api.deps import _auth_rate_limiter, get_age_verification_service, get_chat_service
 from src.db import get_session
 from src.personas.base import BASE_SYSTEM_INSTRUCTIONS, INTIMATE_MODE_SYSTEM_INSTRUCTIONS, PersonaConfig, compose_system_prompt
 
@@ -27,7 +27,10 @@ class RecordingChat:
     def __init__(self) -> None:
         self.persona: PersonaConfig | None = None
 
-    async def stream_response(self, request: object, persona: PersonaConfig | None = None) -> AsyncIterator[str]:
+    def requires_intimate_tier(self, *args: object, **kwargs: object) -> bool:
+        return False
+
+    async def stream_response(self, request: object, persona: PersonaConfig | None = None, **_: object) -> AsyncIterator[str]:
         self.persona = persona
         yield 'data: {"type":"done","content":null}\n\n'
 
@@ -49,6 +52,7 @@ async def app(db_session: AsyncSession):
     yield app
     app.dependency_overrides.pop(get_session, None)
     app.dependency_overrides.pop(get_chat_service, None)
+    app.dependency_overrides.pop(get_age_verification_service, None)
     _auth_rate_limiter.cache_clear()
 
 
@@ -170,6 +174,9 @@ async def test_anonymous_chat_gets_the_default_persona(app) -> None:
 
 
 async def test_signed_in_chat_uses_the_companions_persona_and_mode(app, client: httpx.AsyncClient) -> None:
+    from tests.integration.conftest import verify_everyone
+
+    verify_everyone(app)
     recorder = RecordingChat()
     app.dependency_overrides[get_chat_service] = lambda: recorder
     companion = (await client.get("/api/companions")).json()[0]
@@ -228,7 +235,10 @@ async def test_picking_the_storyteller_changes_who_answers_the_next_chat(app, cl
     assert "game master" in compose_system_prompt(recorder.persona) and "Your name is Storyteller." in compose_system_prompt(recorder.persona)
 
 
-async def test_picking_the_romantic_starter_alone_does_not_enter_the_intimate_tier(client: httpx.AsyncClient) -> None:
+async def test_picking_the_romantic_starter_alone_does_not_enter_the_intimate_tier(app, client: httpx.AsyncClient) -> None:
+    from tests.integration.conftest import verify_everyone
+
+    verify_everyone(app)
     companion = (await client.get("/api/companions")).json()[0]
 
     picked = await client.patch(

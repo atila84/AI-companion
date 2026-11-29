@@ -106,6 +106,11 @@ backend must not widen what the conversation's mode permits.
   service (Joi.com) over age assurance on 15 Jan 2026. Real age verification is a v1 blocker
   for the intimate tier, applied at the point of entering that tier rather than at signup.
   Keep it behind one isolated interface so the vendor can be swapped.
+  **Implemented (S3.1.1):** `services/age_verification/` (provider seam + `age_verifications` table that
+  stores only the outcome, never documents). The 18+ tier = intimate mode **or** any uncensored model, and it is
+  refused without a verified record at the route, in `ChatService` (default-deny) and when switching a companion
+  to intimate. No real vendor is integrated yet (open decision #2): the default provider `none` keeps the tier
+  closed for everyone, and `dev_stub` (development only) approves instantly.
 
 ## 7. Data Handling
 

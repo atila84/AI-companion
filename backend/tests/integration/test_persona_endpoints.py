@@ -23,7 +23,10 @@ class RecordingChat:
     def __init__(self) -> None:
         self.persona: PersonaConfig | None = None
 
-    async def stream_response(self, request: object, persona: PersonaConfig | None = None) -> AsyncIterator[str]:
+    def requires_intimate_tier(self, *args: object, **kwargs: object) -> bool:
+        return False
+
+    async def stream_response(self, request: object, persona: PersonaConfig | None = None, **_: object) -> AsyncIterator[str]:
         self.persona = persona
         yield 'data: {"type":"done","content":null}\n\n'
 

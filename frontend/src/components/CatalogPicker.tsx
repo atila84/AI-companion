@@ -12,7 +12,7 @@ interface CatalogPickerProps {
 }
 
 function optionLabel(entry: CatalogEntry): string {
-  return `${entry.display_name} (${entry.cost_tier}${entry.uncensored ? ", uncensored" : ""})`;
+  return `${entry.display_name} (${entry.cost_tier}${entry.uncensored ? ", uncensored, 18+" : ""})`;
 }
 
 /**

@@ -18,6 +18,7 @@ from src.repositories.encryption import ContentCipher, FernetCipher
 from src.repositories.memory_repository import MemoryRepository, memory_scope
 from src.repositories.message_repository import MessageRepository
 from src.repositories.chat_session_repository import ChatSessionRepository
+from src.repositories.age_verification_repository import AgeVerificationRepository
 from src.repositories.companion_repository import CompanionRepository, PersonaRepository
 from src.repositories.summary_repository import SessionSummaryRepository
 from src.repositories.session_repository import SessionRepository
@@ -79,3 +80,8 @@ async def get_summary_repository(
 ) -> SessionSummaryRepository:
     """Return a `SessionSummaryRepository` that decrypts with the configured keys."""
     return SessionSummaryRepository(session, _cipher_for(tuple(split_keys(settings.message_encryption_keys))))
+
+
+async def get_age_verification_repository(session: AsyncSession = Depends(get_session)) -> AgeVerificationRepository:
+    """Return an `AgeVerificationRepository` bound to this request's session."""
+    return AgeVerificationRepository(session)

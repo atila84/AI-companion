@@ -118,6 +118,13 @@ describe("ensureOk", () => {
     expect(error).toMatchObject({ status: 409, message: "Email already registered" });
   });
 
+  it("turns a known backend code into a sentence a person can act on, keeping the code for the UI", async () => {
+    const error = await ensureOk(json(403, { detail: "age_verification_required" }), "Chat request failed").catch((e) => e);
+    expect(error).toBeInstanceOf(ApiError);
+    expect(error.code).toBe("age_verification_required");
+    expect(error.message).toMatch(/verified adults \(18\+\)/);
+  });
+
   it("falls back to a generic message for a non-JSON error body", async () => {
     const error = await ensureOk(new Response("<html>", { status: 502 }), "Could not load").catch((e) => e);
     expect(error.message).toBe("Could not load (502)");

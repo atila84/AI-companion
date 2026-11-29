@@ -6,10 +6,16 @@ from uuid import UUID
 from src.models.companion import CompanionPublic, CompanionRecord, PersonaPublic, PersonaRecord, UpdateCompanionRequest
 from src.personas.base import PersonaConfig, persona_config_for
 from src.repositories.companion_repository import CompanionRepository, PersonaRepository
+from src.services.age_verification.base import AgeVerificationRequiredError
 
 #: The starter every new user begins with. It is empty on purpose, so it
 #: behaves exactly like the hardcoded persona it replaced.
 DEFAULT_STARTER_SLUG = "companion"
+
+
+async def _deny(user_id: UUID) -> bool:
+    """Default gate: nobody may enter the 18+ tier unless a real gate is wired in."""
+    return False
 
 
 class CompanionNotFoundError(Exception):
@@ -31,6 +37,7 @@ class CompanionService:
         companions: CompanionRepository,
         personas: PersonaRepository,
         commit: Callable[[], Awaitable[None]],
+        intimate_gate: Callable[[UUID], Awaitable[bool]] = _deny,
     ) -> None:
         """Initialize the service.
 
@@ -38,10 +45,13 @@ class CompanionService:
             companions: Companion persistence.
             personas: Persona persistence.
             commit: Commits the current transaction.
+            intimate_gate: Whether a user may enter the 18+ tier (`AgeVerificationService.is_verified`).
+                **Defaults to denying everyone**, so forgetting to wire it closes the tier.
         """
         self._companions = companions
         self._personas = personas
         self._commit = commit
+        self._intimate_gate = intimate_gate
 
     async def list_starters(self) -> list[PersonaPublic]:
         """Return the personas shipped with the app."""
@@ -102,10 +112,14 @@ class CompanionService:
         Raises:
             CompanionNotFoundError: Not found, or not the user's.
             PersonaNotFoundError: The new persona does not exist or is someone else's custom persona.
+            AgeVerificationRequiredError: Entering `intimate` mode without a verified age check.
         """
         companion = await self._companions.get(companion_id)
         if companion is None or companion.user_id != user_id:
             raise CompanionNotFoundError(str(companion_id))
+
+        if request.mode == "intimate" and companion.mode != "intimate" and not await self._intimate_gate(user_id):
+            raise AgeVerificationRequiredError(str(companion_id))
 
         changes = request.model_dump(exclude_none=True)
         if request.persona_id is not None:

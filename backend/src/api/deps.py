@@ -25,6 +25,7 @@ from src.repositories.session_deps import _cipher_for
 from src.config import split_keys
 from src.repositories.companion_repository import CompanionRepository, PersonaRepository
 from src.repositories.session_deps import (
+    get_age_verification_repository,
     get_chat_session_repository,
     get_commit,
     get_companion_repository,
@@ -37,6 +38,10 @@ from src.repositories.session_deps import (
 )
 from src.repositories.session_repository import SessionRepository
 from src.repositories.user_repository import UserRepository
+from src.repositories.age_verification_repository import AgeVerificationRepository
+from src.services.age_verification.base import AgeVerificationProvider
+from src.services.age_verification.providers import build_age_provider
+from src.services.age_verification.service import AgeVerificationService
 from src.services.auth_service import AuthService
 from src.services.chat_session_service import ChatSessionService
 from src.services.companion_service import CompanionService
@@ -171,13 +176,29 @@ async def get_current_user(
         raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Session expired") from None
 
 
+@lru_cache
+def _age_provider_for(provider_name: str) -> AgeVerificationProvider:
+    """Build (once per configured name) the age-verification provider."""
+    return build_age_provider(get_settings())
+
+
+def get_age_verification_service(
+    records: AgeVerificationRepository = Depends(get_age_verification_repository),
+    commit: Callable[[], Awaitable[None]] = Depends(get_commit),
+    settings: Settings = Depends(get_settings),
+) -> AgeVerificationService:
+    """Return an `AgeVerificationService` wired to this request's session and the configured provider."""
+    return AgeVerificationService(records, _age_provider_for(settings.age_verification_provider), commit)
+
+
 def get_companion_service(
     companions: CompanionRepository = Depends(get_companion_repository),
     personas: PersonaRepository = Depends(get_persona_repository),
     commit: Callable[[], Awaitable[None]] = Depends(get_commit),
+    age: AgeVerificationService = Depends(get_age_verification_service),
 ) -> CompanionService:
     """Return a `CompanionService` wired to this request's session."""
-    return CompanionService(companions, personas, commit)
+    return CompanionService(companions, personas, commit, intimate_gate=age.is_verified)
 
 
 async def get_optional_user(
@@ -199,16 +220,25 @@ async def get_optional_user(
 async def get_chat_persona(
     user: UserPublic | None = Depends(get_optional_user),
     companions: CompanionService = Depends(get_companion_service),
+    age: AgeVerificationService = Depends(get_age_verification_service),
 ) -> PersonaConfig:
     """Return the persona this chat turn should use.
 
     A signed-in user gets their companion's persona and mode. Anonymous
     requests get the default persona, so chat keeps working before the
     frontend has a login flow.
+
+    A companion left in `intimate` mode by a user who is **not** a verified adult (verification
+    revoked, a provider change, data from before verification existed) is played in
+    `companionship` instead: the stored mode is untouched, but the 18+ tier is never reachable
+    without a verified record.
     """
     if user is None:
         return PersonaConfig()
-    return await companions.chat_persona(user.id)
+    persona = await companions.chat_persona(user.id)
+    if persona.mode == "intimate" and not await age.is_verified(user.id):
+        return persona.model_copy(update={"mode": "companionship"})
+    return persona
 
 
 def get_chat_session_service(

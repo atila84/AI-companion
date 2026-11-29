@@ -7,7 +7,7 @@ Alembic autogenerate; importing this module is enough.
 import uuid
 from datetime import datetime
 
-from sqlalchemy import CheckConstraint, DateTime, ForeignKey, Index, String, Text, func
+from sqlalchemy import CheckConstraint, DateTime, ForeignKey, Index, String, Text, UniqueConstraint, func
 from sqlalchemy.dialects.postgresql import UUID
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -203,6 +203,33 @@ class MemoryFactRow(Base):
             "category IN ('identity','preference','relationship','event','goal','other')", name="category_valid"
         ),
         CheckConstraint("confidence >= 0 AND confidence <= 1", name="confidence_range"),
+    )
+
+
+class AgeVerificationRow(Base):
+    """The `age_verifications` table: that a check happened and its outcome. **Never** identity data.
+
+    No document, selfie, date of birth or name column exists on purpose; the vendor holds
+    whatever it collected. One user can have several rows (a failed attempt, then a pass).
+    """
+
+    __tablename__ = "age_verifications"
+
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    user_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    vendor: Mapped[str] = mapped_column(String(32), nullable=False)
+    vendor_ref: Mapped[str] = mapped_column(String(255), nullable=False)
+    status: Mapped[str] = mapped_column(String(16), nullable=False)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=func.clock_timestamp()
+    )
+    verified_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+    __table_args__ = (
+        CheckConstraint("status IN ('pending','verified','failed')", name="status_valid"),
+        UniqueConstraint("vendor", "vendor_ref", name="vendor_ref_unique"),
     )
 
 

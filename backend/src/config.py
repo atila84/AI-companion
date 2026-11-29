@@ -372,6 +372,11 @@ class Settings(BaseSettings):
         episodic_prompt_token_budget: Most (estimated) tokens of earlier-session
             summaries put into the system prompt per turn (S2.2.2). A hard cost
             cap, separate from the facts budget; `0` turns recall off.
+        age_verification_provider: Which age-verification vendor gates the 18+
+            tier (S3.1.1). `none` (the default) fails closed: nobody can verify, so
+            nobody reaches intimate mode or an uncensored model. `dev_stub` marks
+            everyone verified instantly and exists only for local development.
+            Real vendors are added in `services/age_verification/providers.py`.
         session_summary_enabled: Summarize the older part of long saved
             conversations (S2.2.1) so the prompt stays the same size however
             long a session runs. Turn off to stop sending them for summarizing.
@@ -427,6 +432,7 @@ class Settings(BaseSettings):
     memory_extraction_timeout_seconds: int = Field(default=30, gt=0)
     memory_prompt_token_budget: int = Field(default=400, ge=0, le=4000)
     episodic_prompt_token_budget: int = Field(default=600, ge=0, le=4000)
+    age_verification_provider: Literal["none", "dev_stub"] = "none"
     session_summary_enabled: bool = True
     session_summary_model_id: str | None = None
     session_summary_batch: int = Field(default=20, ge=1, le=200)

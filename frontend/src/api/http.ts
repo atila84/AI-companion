@@ -8,13 +8,23 @@ export const API_BASE_URL: string = import.meta.env.VITE_API_BASE_URL ?? "http:/
 /** An HTTP error from the backend, carrying its status so callers can branch on it. */
 export class ApiError extends Error {
   readonly status: number;
+  /** The backend's stable machine-readable `detail` (e.g. `age_verification_required`), when it sent one. */
+  readonly code: string | null;
 
-  constructor(status: number, message: string) {
+  constructor(status: number, message: string, code: string | null = null) {
     super(message);
     this.name = "ApiError";
     this.status = status;
+    this.code = code;
   }
 }
+
+/** Backend `detail` codes that deserve a sentence a person can act on. */
+const FRIENDLY_CODES: Record<string, string> = {
+  age_verification_required:
+    "That is for verified adults (18+). Open \"Your companion\" and verify your age to use it.",
+  age_verification_unavailable: "Age verification is not available yet, so 18+ features are switched off.",
+};
 
 const CSRF_COOKIE = "csrf_token";
 const CSRF_HEADER = "X-CSRF-Token";
@@ -87,11 +97,15 @@ export async function apiFetch(path: string, init: RequestInit = {}): Promise<Re
 export async function ensureOk(response: Response, fallback: string): Promise<Response> {
   if (response.ok) return response;
   let message = `${fallback} (${response.status})`;
+  let code: string | null = null;
   try {
     const body = (await response.json()) as { detail?: unknown };
-    if (typeof body.detail === "string") message = body.detail;
+    if (typeof body.detail === "string") {
+      message = FRIENDLY_CODES[body.detail] ?? body.detail;
+      code = body.detail;
+    }
   } catch {
     // Non-JSON error body: keep the generic message.
   }
-  throw new ApiError(response.status, message);
+  throw new ApiError(response.status, message, code);
 }

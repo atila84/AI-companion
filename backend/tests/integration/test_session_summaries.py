@@ -28,12 +28,15 @@ class RecordingChat:
     def __init__(self) -> None:
         self.calls: list[tuple[ChatRequest, PersonaConfig | None]] = []
 
-    async def stream_chunks(self, request: ChatRequest, persona: PersonaConfig | None = None) -> AsyncIterator[StreamChunk]:
+    def requires_intimate_tier(self, *args: object, **kwargs: object) -> bool:
+        return False
+
+    async def stream_chunks(self, request: ChatRequest, persona: PersonaConfig | None = None, **_: object) -> AsyncIterator[StreamChunk]:
         self.calls.append((request, persona))
         yield StreamChunk(type=StreamChunkType.TOKEN, content="ok")
         yield StreamChunk(type=StreamChunkType.DONE)
 
-    async def stream_response(self, request: ChatRequest, persona: PersonaConfig | None = None) -> AsyncIterator[str]:
+    async def stream_response(self, request: ChatRequest, persona: PersonaConfig | None = None, **_: object) -> AsyncIterator[str]:
         from src.utils.sse import format_sse
 
         async for chunk in self.stream_chunks(request, persona):

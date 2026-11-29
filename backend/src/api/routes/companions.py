@@ -8,6 +8,8 @@ from src.api.cookies import require_csrf
 from src.api.deps import get_companion_service, get_current_user
 from src.models.auth import UserPublic
 from src.models.companion import CompanionPublic, PersonaPublic, UpdateCompanionRequest
+from src.services.age_verification.base import AgeVerificationRequiredError
+from src.services.chat_service import AGE_VERIFICATION_REQUIRED
 from src.services.companion_service import CompanionNotFoundError, CompanionService, PersonaNotFoundError
 
 router = APIRouter(tags=["companions"])
@@ -47,7 +49,8 @@ async def update_companion(
         The updated companion.
 
     Raises:
-        HTTPException: 404 if the companion is not the user's, 422 if the persona is unavailable.
+        HTTPException: 404 if the companion is not the user's, 422 if the persona is unavailable, 403
+            (`age_verification_required`) when entering the 18+ mode without a verified age check.
     """
     try:
         return await service.update(user.id, companion_id, body)
@@ -55,3 +58,5 @@ async def update_companion(
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Companion not found") from None
     except PersonaNotFoundError:
         raise HTTPException(422, "Persona not found") from None
+    except AgeVerificationRequiredError:
+        raise HTTPException(status.HTTP_403_FORBIDDEN, AGE_VERIFICATION_REQUIRED) from None

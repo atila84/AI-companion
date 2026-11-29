@@ -18,6 +18,7 @@ from src.personas.base import (
     compose_system_prompt,
     persona_config_for,
 )
+from src.services.age_verification.base import AgeVerificationRequiredError
 from src.services.companion_service import (
     CompanionNotFoundError,
     CompanionService,
@@ -154,6 +155,10 @@ class FakeCompanions:
         return updated
 
 
+async def _verified(user_id: uuid.UUID) -> bool:
+    return True
+
+
 class Commits:
     calls = 0
 
@@ -167,7 +172,7 @@ def world():
     storyteller = _persona(slug="storyteller", mode="roleplay", backstory="A game master.")
     bobs_custom = _persona(user_id=BOB, backstory="Bob's private character.")
     personas, companions, commits = FakePersonas(default, storyteller, bobs_custom), FakeCompanions(), Commits()
-    service = CompanionService(companions, personas, commits)  # type: ignore[arg-type]
+    service = CompanionService(companions, personas, commits, intimate_gate=_verified)  # type: ignore[arg-type]
     return service, companions, commits, default, storyteller, bobs_custom
 
 
@@ -298,7 +303,7 @@ def picker():
     storyteller = _persona(slug="storyteller", mode="roleplay", name="Storyteller", backstory="A game master.")
     romantic = _persona(slug="romantic-partner", mode="intimate", name="Romantic Partner")
     personas, companions, commits = FakePersonas(default, storyteller, romantic), FakeCompanions(), Commits()
-    service = CompanionService(companions, personas, commits)  # type: ignore[arg-type]
+    service = CompanionService(companions, personas, commits, intimate_gate=_verified)  # type: ignore[arg-type]
     return service, default, storyteller, romantic
 
 
@@ -363,3 +368,68 @@ async def test_re_picking_the_same_persona_changes_nothing(picker) -> None:
     again = await service.update(ALICE, companion.id, UpdateCompanionRequest(persona_id=default.id))
 
     assert again.mode == "roleplay", "same persona: the user's mode is not reset"
+
+
+
+# --- entering the 18+ mode needs a verified age check (S3.1.1) -----------------------------------------
+
+
+@pytest.fixture
+def gated():
+    personas = FakePersonas(_persona(slug="companion", name="Default Companion"))
+    companions, commits, verified = FakeCompanions(), Commits(), {ALICE}
+
+    async def gate(user_id: uuid.UUID) -> bool:
+        return user_id in verified
+
+    return CompanionService(companions, personas, commits, intimate_gate=gate), verified  # type: ignore[arg-type]
+
+
+async def test_an_unverified_user_cannot_enter_intimate_mode(gated) -> None:
+    service, _ = gated
+    companion = (await service.list_for_user(BOB))[0]
+
+    with pytest.raises(AgeVerificationRequiredError):
+        await service.update(BOB, companion.id, UpdateCompanionRequest(mode="intimate"))
+
+    assert (await service.list_for_user(BOB))[0].mode == "companionship", "nothing changed"
+
+
+async def test_a_verified_user_can_enter_and_leave_intimate_mode(gated) -> None:
+    service, _ = gated
+    companion = (await service.list_for_user(ALICE))[0]
+
+    entered = await service.update(ALICE, companion.id, UpdateCompanionRequest(mode="intimate"))
+    left = await service.update(ALICE, companion.id, UpdateCompanionRequest(mode="roleplay"))
+
+    assert (entered.mode, left.mode) == ("intimate", "roleplay")
+
+
+async def test_other_modes_and_renaming_never_need_verification(gated) -> None:
+    service, _ = gated
+    companion = (await service.list_for_user(BOB))[0]
+
+    updated = await service.update(BOB, companion.id, UpdateCompanionRequest(mode="roleplay", name="Nova"))
+
+    assert (updated.mode, updated.name) == ("roleplay", "Nova")
+
+
+async def test_a_user_whose_verification_is_gone_can_still_edit_a_companion_already_in_intimate_mode(gated) -> None:
+    """Only *entering* the tier is gated; chat falls back at request time (`get_chat_persona`)."""
+    service, verified = gated
+    companion = (await service.list_for_user(ALICE))[0]
+    await service.update(ALICE, companion.id, UpdateCompanionRequest(mode="intimate"))
+    verified.clear()
+
+    renamed = await service.update(ALICE, companion.id, UpdateCompanionRequest(mode="intimate", name="Nova"))
+
+    assert renamed.name == "Nova"
+
+
+async def test_forgetting_to_wire_a_gate_denies_everyone() -> None:
+    personas = FakePersonas(_persona(slug="companion", name="Default Companion"))
+    service = CompanionService(FakeCompanions(), personas, Commits())  # type: ignore[arg-type]
+    companion = (await service.list_for_user(ALICE))[0]
+
+    with pytest.raises(AgeVerificationRequiredError):
+        await service.update(ALICE, companion.id, UpdateCompanionRequest(mode="intimate"))

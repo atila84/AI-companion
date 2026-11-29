@@ -96,7 +96,7 @@ async def test_uncensored_provider_receives_intimate_mode_persona(request_: Chat
         _FixedResolver(provider, is_uncensored=True), UncensoredSafetyGuard(), _StubImageResolver(), ImageContentGuard(), _StubVideoResolver(), VideoContentGuard()
     )
 
-    async for _ in service.stream_response(request_):
+    async for _ in service.stream_response(request_, intimate_allowed=True):
         pass
 
     assert provider.received_persona is not None
@@ -203,7 +203,7 @@ async def test_image_intent_allows_sexual_content_when_uncensored() -> None:
     )
     request = ChatRequest(messages=[ChatMessage(role=ChatRole.USER, content="show me a nude picture of you")])
 
-    chunks = [chunk async for chunk in service.stream_response(request)]
+    chunks = [chunk async for chunk in service.stream_response(request, intimate_allowed=True)]
 
     assert any('"type":"image"' in chunk for chunk in chunks)
 
@@ -312,7 +312,7 @@ async def test_video_intent_allows_sexual_content_when_uncensored() -> None:
     )
     request = ChatRequest(messages=[ChatMessage(role=ChatRole.USER, content="make me a nude video of you")])
 
-    chunks = [chunk async for chunk in service.stream_response(request)]
+    chunks = [chunk async for chunk in service.stream_response(request, intimate_allowed=True)]
 
     assert any('"type":"video"' in chunk for chunk in chunks)
 
@@ -477,7 +477,7 @@ def _followup_request(first: str, followup: str = "another one") -> ChatRequest:
 async def test_another_one_after_an_image_generates_again_instead_of_calling_the_llm() -> None:
     service, text_provider, images = _followup_service(is_uncensored=True)
 
-    chunks = [c async for c in service.stream_response(_followup_request("send me a picture of a red fox"))]
+    chunks = [c async for c in service.stream_response(_followup_request("send me a picture of a red fox"), intimate_allowed=True)]
 
     assert text_provider.received_persona is None, "must not fall through to the text model"
     assert any('"type":"image"' in c for c in chunks)
@@ -514,7 +514,65 @@ async def test_another_one_after_a_text_reply_still_goes_to_the_llm() -> None:
         ]
     )
 
-    chunks = [c async for c in service.stream_response(request)]
+    chunks = [c async for c in service.stream_response(request, intimate_allowed=True)]
 
     assert text_provider.received_persona is not None
     assert images.provider.prompts == []
+
+
+
+# --- the 18+ tier is closed unless the caller says the user is a verified adult (S3.1.1) -----------
+
+
+def _tier_service(*, is_uncensored: bool) -> tuple[ChatService, _RecordingProvider]:
+    provider = _RecordingProvider()
+    service = ChatService(
+        _FixedResolver(provider, is_uncensored=is_uncensored), UncensoredSafetyGuard(), _StubImageResolver(),
+        ImageContentGuard(), _StubVideoResolver(), VideoContentGuard(),
+    )
+    return service, provider
+
+
+async def test_an_uncensored_model_is_refused_by_default_and_never_called() -> None:
+    service, provider = _tier_service(is_uncensored=True)
+
+    chunks = [c async for c in service.stream_chunks(_followup_request("hello there"))]
+
+    assert [(c.type.value, c.content) for c in chunks] == [("error", "age_verification_required")]
+    assert provider.received_persona is None, "the model must not even be called"
+
+
+async def test_the_intimate_persona_mode_is_refused_by_default_even_on_an_ordinary_model() -> None:
+    service, provider = _tier_service(is_uncensored=False)
+
+    chunks = [c async for c in service.stream_chunks(_followup_request("hello there"), PersonaConfig(mode="intimate"))]
+
+    assert chunks[0].content == "age_verification_required" and provider.received_persona is None
+
+
+async def test_an_ordinary_model_in_an_ordinary_mode_needs_no_permission() -> None:
+    service, provider = _tier_service(is_uncensored=False)
+    plain = ChatRequest(messages=[ChatMessage(role=ChatRole.USER, content="hello there")])
+
+    chunks = [c async for c in service.stream_chunks(plain)]
+
+    assert chunks[-1].type.value == "done" and provider.received_persona is not None
+
+
+def test_requires_intimate_tier_is_true_for_uncensored_models_and_the_intimate_mode_only() -> None:
+    uncensored, _ = _tier_service(is_uncensored=True)
+    ordinary, _ = _tier_service(is_uncensored=False)
+    request = _followup_request("hello")
+
+    assert uncensored.requires_intimate_tier(request) is True
+    assert ordinary.requires_intimate_tier(request) is False
+    assert ordinary.requires_intimate_tier(request, PersonaConfig(mode="roleplay")) is False
+    assert ordinary.requires_intimate_tier(request, PersonaConfig(mode="intimate")) is True
+
+
+async def test_images_from_an_uncensored_backend_are_also_behind_the_gate() -> None:
+    service, _ = _tier_service(is_uncensored=True)
+
+    chunks = [c async for c in service.stream_chunks(_followup_request("send me a nude picture of a woman"))]
+
+    assert [c.content for c in chunks] == ["age_verification_required"]

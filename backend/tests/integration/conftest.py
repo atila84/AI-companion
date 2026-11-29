@@ -41,3 +41,18 @@ async def db_session() -> AsyncIterator[AsyncSession]:
     finally:
         await connection.close()
         await engine.dispose()
+
+
+class _AlwaysVerified:
+    """A stand-in age gate for tests that are about something else than the gate."""
+
+    async def is_verified(self, user_id: object) -> bool:
+        return True
+
+
+def verify_everyone(app: object) -> None:
+    """Make every user a verified adult for the rest of the test (the gate itself is tested in
+    `test_age_verification.py`). The caller's fixture is expected to clear `dependency_overrides`."""
+    from src.api.deps import get_age_verification_service
+
+    app.dependency_overrides[get_age_verification_service] = lambda: _AlwaysVerified()  # type: ignore[attr-defined]

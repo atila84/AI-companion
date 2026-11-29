@@ -1,0 +1,303 @@
+"""Integration tests for age verification and the 18+ gate (S3.1.1) on real Postgres.
+
+The acceptance criterion: the intimate tier is unreachable without a verified record, by API as
+well as UI. So these tests try every way in: switching a companion to intimate mode, picking an
+uncensored model on stateless chat, on saved chat, as an anonymous user, and by leaving a
+companion in intimate mode from before verification existed.
+"""
+
+import os
+import uuid
+from collections.abc import AsyncIterator
+
+import httpx
+import pytest
+from httpx import ASGITransport
+from sqlalchemy import text
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from src.api.deps import _auth_rate_limiter, get_age_verification_service, get_chat_service, get_provider_resolver
+from src.db import get_session
+from src.models.age_verification import VerificationStart, VerificationStatus
+from src.models.chat import ChatRequest, StreamChunk, StreamChunkType
+from src.personas.base import PersonaConfig
+from src.repositories.age_verification_repository import AgeVerificationRepository
+from src.services.age_verification.base import AgeVerificationUnavailableError
+from src.services.age_verification.providers import DevStubProvider, NoProvider
+from src.services.age_verification.service import AgeVerificationService
+from src.services.providers.base import CompanionModelProvider, ProviderConfig
+
+PASSWORD = "correct horse battery"
+
+
+class RecordingProvider(CompanionModelProvider):
+    def __init__(self) -> None:
+        self.calls = 0
+
+    async def stream_reply(self, messages, persona, config) -> AsyncIterator[str]:  # type: ignore[override]
+        self.calls += 1
+        yield "hello"
+
+
+class Resolver:
+    """Routes by explicit model id: `uncensored/x` is uncensored, anything else is not."""
+
+    def __init__(self, provider: RecordingProvider) -> None:
+        self.provider = provider
+
+    def resolve(self, requested_model_id: str | None, persona: PersonaConfig):  # noqa: ANN201
+        uncensored = (requested_model_id or "").startswith("uncensored/") or persona.mode == "intimate"
+        return self.provider, ProviderConfig(model="m"), uncensored
+
+
+class PendingThenVerified:
+    """A vendor that needs a redirect and decides later."""
+
+    name = "pending_vendor"
+    available = True
+
+    def __init__(self) -> None:
+        self.outcome = VerificationStatus.PENDING
+
+    async def start(self, user_id: uuid.UUID) -> VerificationStart:
+        return VerificationStart(ref=f"ref-{user_id}", redirect_url="https://vendor.example/verify", status=VerificationStatus.PENDING)
+
+    async def check(self, ref: str) -> VerificationStatus:
+        return self.outcome
+
+
+@pytest.fixture
+async def provider() -> RecordingProvider:
+    return RecordingProvider()
+
+
+@pytest.fixture
+async def app(db_session: AsyncSession, provider: RecordingProvider):
+    os.environ.setdefault("ANTHROPIC_API_KEY", "sk-ant-test-key")
+    from src.main import app
+
+    if not (await db_session.execute(text("SELECT to_regclass('public.age_verifications')"))).scalar():
+        pytest.skip("age_verifications table missing: run `alembic upgrade head`")
+
+    async def override_session() -> AsyncIterator[AsyncSession]:
+        yield db_session
+
+    app.dependency_overrides[get_session] = override_session
+    app.dependency_overrides[get_provider_resolver] = lambda: Resolver(provider)
+    use_provider(app, db_session, NoProvider())
+    _auth_rate_limiter.cache_clear()
+    yield app
+    for dep in (get_session, get_provider_resolver, get_age_verification_service, get_chat_service):
+        app.dependency_overrides.pop(dep, None)
+    _auth_rate_limiter.cache_clear()
+
+
+def use_provider(app, db: AsyncSession, vendor) -> None:  # noqa: ANN001
+    async def commit() -> None:
+        await db.commit()
+
+    app.dependency_overrides[get_age_verification_service] = lambda: AgeVerificationService(
+        AgeVerificationRepository(db), vendor, commit
+    )
+
+
+async def signed_in(app, email: str) -> httpx.AsyncClient:
+    client = httpx.AsyncClient(transport=ASGITransport(app=app), base_url="http://test")
+    await client.post("/api/auth/register", json={"email": email, "password": PASSWORD})
+    return client
+
+
+@pytest.fixture
+async def ada(app) -> AsyncIterator[httpx.AsyncClient]:
+    client = await signed_in(app, "ada@example.com")
+    yield client
+    await client.aclose()
+
+
+def csrf(client: httpx.AsyncClient) -> dict[str, str]:
+    return {"X-CSRF-Token": client.cookies.get("csrf_token") or ""}
+
+
+async def companion(client: httpx.AsyncClient) -> dict:
+    return (await client.get("/api/companions")).json()[0]
+
+
+async def set_mode(client: httpx.AsyncClient, mode: str) -> httpx.Response:
+    return await client.patch(f"/api/companions/{(await companion(client))['id']}", json={"mode": mode}, headers=csrf(client))
+
+
+async def chat(client: httpx.AsyncClient, model_id: str | None = None, session_id: str | None = None) -> httpx.Response:
+    body: dict = {"messages": [{"role": "user", "content": "hello there"}]}
+    if model_id:
+        body["model_id"] = model_id
+    if session_id:
+        body["session_id"] = session_id
+    return await client.post("/api/chat/stream", json=body, headers=csrf(client))
+
+
+async def verify(app, db: AsyncSession, client: httpx.AsyncClient) -> None:
+    use_provider(app, db, DevStubProvider())
+    assert (await client.post("/api/age-verification", headers=csrf(client))).json()["state"] == "verified"
+
+
+# --- with no provider configured the tier is closed to everyone ------------------------------------
+
+
+async def test_with_no_provider_nobody_can_verify_and_the_tier_stays_closed(ada) -> None:
+    assert (await ada.get("/api/age-verification")).json() == {"state": "unavailable", "redirect_url": None}
+    started = await ada.post("/api/age-verification", headers=csrf(ada))
+    assert started.status_code == 503 and started.json()["detail"] == "age_verification_unavailable"
+    assert (await set_mode(ada, "intimate")).status_code == 403
+
+
+# --- every way into the tier ---------------------------------------------------------------------
+
+
+async def test_switching_to_intimate_mode_needs_verification(app, db_session, ada) -> None:
+    refused = await set_mode(ada, "intimate")
+    assert refused.status_code == 403 and refused.json()["detail"] == "age_verification_required"
+    assert (await companion(ada))["mode"] == "companionship"
+
+    await verify(app, db_session, ada)
+
+    assert (await set_mode(ada, "intimate")).status_code == 200
+    assert (await companion(ada))["mode"] == "intimate"
+
+
+async def test_an_uncensored_model_on_stateless_chat_needs_verification(app, db_session, ada, provider) -> None:
+    refused = await chat(ada, model_id="uncensored/dolphin")
+    assert refused.status_code == 403 and refused.json()["detail"] == "age_verification_required"
+    assert provider.calls == 0, "the model was never called"
+
+    await verify(app, db_session, ada)
+
+    allowed = await chat(ada, model_id="uncensored/dolphin")
+    assert allowed.status_code == 200 and '"type":"token"' in allowed.text and provider.calls == 1
+
+
+async def test_an_uncensored_model_on_saved_chat_is_refused_before_the_message_is_saved(app, db_session, ada, provider) -> None:
+    session = (await ada.post("/api/sessions", json={}, headers=csrf(ada))).json()["id"]
+
+    refused = await chat(ada, model_id="uncensored/dolphin", session_id=session)
+
+    assert refused.status_code == 403
+    assert (await ada.get(f"/api/sessions/{session}/messages")).json() == [], "a refused request leaves no trace"
+
+
+async def test_an_anonymous_visitor_cannot_use_an_uncensored_model(app, provider) -> None:
+    async with httpx.AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as anon:
+        response = await chat(anon, model_id="uncensored/dolphin")
+
+    assert response.status_code == 401 and provider.calls == 0
+
+
+async def test_ordinary_chat_needs_no_verification(ada, provider) -> None:
+    response = await chat(ada)
+    assert response.status_code == 200 and provider.calls == 1
+
+
+async def test_a_companion_left_in_intimate_mode_without_verification_is_played_as_companionship(app, db_session, ada, provider) -> None:
+    """Data from before verification existed, or a revoked check: the stored mode stays, but chat falls back."""
+    await companion(ada)  # companions are created lazily, so make sure it exists first
+    await db_session.execute(text("update companions set mode = 'intimate'"))
+    seen: list[PersonaConfig] = []
+
+    class Spy(Resolver):
+        def resolve(self, requested_model_id, persona):  # noqa: ANN001, ANN201
+            seen.append(persona)
+            return self.provider, ProviderConfig(model="m"), False
+
+    app.dependency_overrides[get_provider_resolver] = lambda: Spy(provider)
+
+    response = await chat(ada)
+
+    assert response.status_code == 200
+    assert seen and all(p.mode == "companionship" for p in seen)
+    assert (await companion(ada))["mode"] == "intimate", "only the effective mode changed"
+
+    await verify(app, db_session, ada)
+    seen.clear()
+    assert (await chat(ada)).status_code == 200 and seen[-1].mode == "intimate"
+
+
+# --- the verification flow -------------------------------------------------------------------------
+
+
+async def test_verification_is_remembered_and_belongs_to_one_user(app, db_session, ada) -> None:
+    use_provider(app, db_session, DevStubProvider())
+    assert (await ada.get("/api/age-verification")).json()["state"] == "none"
+
+    await ada.post("/api/age-verification", headers=csrf(ada))
+    again = await ada.post("/api/age-verification", headers=csrf(ada))
+
+    assert (await ada.get("/api/age-verification")).json()["state"] == "verified"
+    assert again.json()["state"] == "verified"
+    assert (await db_session.execute(text("select count(*) from age_verifications"))).scalar() == 1, "no second check"
+    bob = await signed_in(app, "bob@example.com")
+    try:
+        assert (await bob.get("/api/age-verification")).json()["state"] == "none"
+        assert (await set_mode(bob, "intimate")).status_code == 403
+    finally:
+        await bob.aclose()
+
+
+async def test_a_vendor_that_decides_later_is_polled_until_it_does(app, db_session, ada) -> None:
+    vendor = PendingThenVerified()
+    use_provider(app, db_session, vendor)
+
+    started = (await ada.post("/api/age-verification", headers=csrf(ada))).json()
+    assert started == {"state": "pending", "redirect_url": "https://vendor.example/verify"}
+    assert (await set_mode(ada, "intimate")).status_code == 403, "pending is not verified"
+    assert (await ada.get("/api/age-verification")).json()["state"] == "pending"
+
+    vendor.outcome = VerificationStatus.VERIFIED
+    assert (await ada.get("/api/age-verification")).json()["state"] == "verified"
+    assert (await set_mode(ada, "intimate")).status_code == 200
+
+
+async def test_a_failed_check_does_not_open_the_tier_and_can_be_retried(app, db_session, ada) -> None:
+    vendor = PendingThenVerified()
+    use_provider(app, db_session, vendor)
+    await ada.post("/api/age-verification", headers=csrf(ada))
+
+    vendor.outcome = VerificationStatus.FAILED
+    assert (await ada.get("/api/age-verification")).json()["state"] == "failed"
+    assert (await set_mode(ada, "intimate")).status_code == 403
+
+    vendor.outcome = VerificationStatus.VERIFIED  # a second attempt would be a new vendor ref; here we just flip it
+    await db_session.execute(text("delete from age_verifications"))
+    use_provider(app, db_session, DevStubProvider())
+    await ada.post("/api/age-verification", headers=csrf(ada))
+    assert (await set_mode(ada, "intimate")).status_code == 200
+
+
+async def test_the_endpoints_need_a_login_and_csrf(app, ada) -> None:
+    assert (await ada.post("/api/age-verification")).status_code == 403
+    async with httpx.AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as anon:
+        assert (await anon.get("/api/age-verification")).status_code == 401
+
+
+# --- what is stored ----------------------------------------------------------------------------------
+
+
+async def test_only_the_outcome_is_stored_never_identity_data(app, db_session, ada) -> None:
+    columns = (
+        await db_session.execute(
+            text("select column_name from information_schema.columns where table_name = 'age_verifications'")
+        )
+    ).scalars().all()
+
+    assert set(columns) == {"id", "user_id", "vendor", "vendor_ref", "status", "created_at", "verified_at"}, (
+        "any new column here must be justified: no document, selfie, date of birth or name may be stored"
+    )
+
+
+async def test_deleting_a_user_deletes_their_verification_records(app, db_session, ada) -> None:
+    await verify(app, db_session, ada)
+    await db_session.execute(text("delete from users"))
+    assert (await db_session.execute(text("select count(*) from age_verifications"))).scalar() == 0
+
+
+async def test_the_unconfigured_provider_refuses_to_start_a_check() -> None:
+    with pytest.raises(AgeVerificationUnavailableError):
+        await NoProvider().start(uuid.uuid4())

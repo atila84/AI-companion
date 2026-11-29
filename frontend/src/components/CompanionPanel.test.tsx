@@ -5,7 +5,12 @@ import type { Companion, Persona } from "../types/chat";
 import { CompanionPanel } from "./CompanionPanel";
 
 vi.mock("../api/companionClient");
+vi.mock("../api/ageClient");
+import * as age from "../api/ageClient";
 import * as client from "../api/companionClient";
+import { ApiError } from "../api/http";
+
+const refusedForAge = (): ApiError => new ApiError(403, "That is for verified adults.", "age_verification_required");
 
 const persona = (over: Partial<Persona>): Persona => ({
   id: crypto.randomUUID(),
@@ -64,35 +69,85 @@ describe("CompanionPanel", () => {
     expect(window.confirm).not.toHaveBeenCalled();
   });
 
-  it("picking the adult persona asks first, then explicitly requests the intimate mode", async () => {
+  it("picking the adult persona explicitly requests the intimate mode (the server decides who may)", async () => {
     setup();
 
     await userEvent.click(await screen.findByRole("button", { name: /Romantic Partner/ }));
 
-    expect(window.confirm).toHaveBeenCalledWith(expect.stringMatching(/18 or older/));
     await waitFor(() => expect(client.updateCompanion).toHaveBeenCalledWith("c1", { persona_id: ROMANTIC.id, mode: "intimate" }));
-  });
-
-  it("declining the adults-only question changes nothing", async () => {
-    setup();
-    vi.stubGlobal("confirm", vi.fn(() => false));
-
-    await userEvent.click(await screen.findByRole("button", { name: /Romantic Partner/ }));
-
-    expect(client.updateCompanion).not.toHaveBeenCalled();
-  });
-
-  it("switching the mode to intimate asks first; other modes do not", async () => {
-    setup();
-    const select = await screen.findByLabelText("Mode");
-
-    await userEvent.selectOptions(select, "roleplay");
     expect(window.confirm).not.toHaveBeenCalled();
-    expect(client.updateCompanion).toHaveBeenLastCalledWith("c1", { mode: "roleplay" });
+  });
 
-    await userEvent.selectOptions(select, "intimate");
-    expect(window.confirm).toHaveBeenCalledOnce();
+  it("when the server wants a verified adult, offers verification instead of an error", async () => {
+    setup();
+    vi.mocked(client.updateCompanion).mockRejectedValueOnce(refusedForAge());
+    vi.mocked(age.getAgeStatus).mockResolvedValue({ state: "none", redirect_url: null });
+
+    await userEvent.selectOptions(await screen.findByLabelText("Mode"), "intimate");
+
+    expect(await screen.findByText("Verified adults only (18+)")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Verify my age" })).toBeInTheDocument();
+    expect(screen.queryByText(/That is for verified adults/)).not.toBeInTheDocument();
+  });
+
+  it("verifies, then retries exactly what was refused", async () => {
+    setup();
+    vi.mocked(client.updateCompanion).mockRejectedValueOnce(refusedForAge());
+    vi.mocked(age.getAgeStatus).mockResolvedValue({ state: "none", redirect_url: null });
+    vi.mocked(age.startAgeVerification).mockResolvedValue({ state: "verified", redirect_url: null });
+
+    await userEvent.selectOptions(await screen.findByLabelText("Mode"), "intimate");
+    await userEvent.click(await screen.findByRole("button", { name: "Verify my age" }));
+
+    await waitFor(() => expect(client.updateCompanion).toHaveBeenCalledTimes(2));
     expect(client.updateCompanion).toHaveBeenLastCalledWith("c1", { mode: "intimate" });
+    await waitFor(() => expect(screen.queryByText("Verified adults only (18+)")).not.toBeInTheDocument());
+  });
+
+  it("sends the user to the vendor when verification needs a redirect", async () => {
+    setup();
+    vi.mocked(client.updateCompanion).mockRejectedValueOnce(refusedForAge());
+    vi.mocked(age.getAgeStatus).mockResolvedValue({ state: "none", redirect_url: null });
+    vi.mocked(age.startAgeVerification).mockResolvedValue({ state: "pending", redirect_url: "https://vendor.example/v" });
+    const location = { href: "" };
+    vi.stubGlobal("location", location);
+
+    await userEvent.selectOptions(await screen.findByLabelText("Mode"), "intimate");
+    await userEvent.click(await screen.findByRole("button", { name: "Verify my age" }));
+
+    await waitFor(() => expect(location.href).toBe("https://vendor.example/v"));
+  });
+
+  it("says plainly that 18+ is off when no provider is configured, with no verify button", async () => {
+    setup();
+    vi.mocked(client.updateCompanion).mockRejectedValueOnce(refusedForAge());
+    vi.mocked(age.getAgeStatus).mockResolvedValue({ state: "unavailable", redirect_url: null });
+
+    await userEvent.selectOptions(await screen.findByLabelText("Mode"), "intimate");
+
+    expect(await screen.findByText(/not available yet/)).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Verify my age" })).not.toBeInTheDocument();
+  });
+
+  it("'Not now' dismisses the offer and changes nothing", async () => {
+    setup();
+    vi.mocked(client.updateCompanion).mockRejectedValueOnce(refusedForAge());
+    vi.mocked(age.getAgeStatus).mockResolvedValue({ state: "none", redirect_url: null });
+
+    await userEvent.selectOptions(await screen.findByLabelText("Mode"), "intimate");
+    await userEvent.click(await screen.findByRole("button", { name: "Not now" }));
+
+    expect(screen.queryByText("Verified adults only (18+)")).not.toBeInTheDocument();
+    expect(client.updateCompanion).toHaveBeenCalledTimes(1);
+  });
+
+  it("other modes are saved straight away", async () => {
+    setup();
+
+    await userEvent.selectOptions(await screen.findByLabelText("Mode"), "roleplay");
+
+    expect(client.updateCompanion).toHaveBeenLastCalledWith("c1", { mode: "roleplay" });
+    expect(age.getAgeStatus).not.toHaveBeenCalled();
   });
 
   it("renames the companion on blur, ignoring blank or unchanged names", async () => {

@@ -111,7 +111,10 @@ class RecordingChat:
         self.first_history: list[str] = []
         self.had_summary: list[bool] = []
 
-    async def stream_chunks(self, request: ChatRequest, persona: PersonaConfig | None = None) -> AsyncIterator[StreamChunk]:
+    def requires_intimate_tier(self, *args: object, **kwargs: object) -> bool:
+        return False
+
+    async def stream_chunks(self, request: ChatRequest, persona: PersonaConfig | None = None, **_: object) -> AsyncIterator[StreamChunk]:
         system = compose_system_prompt(persona or PersonaConfig())
         self.sizes.append(len(system) + sum(len(m.content) for m in request.messages))
         self.first_history = [m.content for m in request.messages]

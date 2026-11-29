@@ -436,7 +436,10 @@ async def test_a_paused_companion_gets_no_memory_in_its_prompt(app, ada, db_sess
     seen: list = []
 
     class Chat:
-        async def stream_chunks(self, request, persona=None):  # noqa: ANN001, ANN201
+        def requires_intimate_tier(self, *args: object, **kwargs: object) -> bool:
+            return False
+
+        async def stream_chunks(self, request, persona=None, **_):  # noqa: ANN001, ANN002, ANN003, ANN201
             seen.append(persona)
             yield StreamChunk(type=StreamChunkType.TOKEN, content="ok")
             yield StreamChunk(type=StreamChunkType.DONE)

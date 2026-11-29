@@ -10,6 +10,8 @@ import {
   type CompanionChanges,
   type PersonaDraft,
 } from "../api/companionClient";
+import { getAgeStatus, startAgeVerification, type AgeState } from "../api/ageClient";
+import { ApiError } from "../api/http";
 import { PersonaForm } from "./PersonaForm";
 import type { Companion, CompanionMode, Persona } from "../types/chat";
 
@@ -18,9 +20,6 @@ const MODE_LABELS: Record<CompanionMode, string> = {
   roleplay: "Roleplay",
   intimate: "Romantic / intimate (18+)",
 };
-
-const ADULTS_ONLY =
-  "This is for adults only and can include sexual content. Are you 18 or older, and do you want to continue?";
 
 interface CompanionPanelProps {
   onClose: () => void;
@@ -35,6 +34,8 @@ export function CompanionPanel({ onClose }: CompanionPanelProps): React.JSX.Elem
   const [name, setName] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
+  // Set when the server refused a change because it needs a verified adult; holds the change to retry.
+  const [gate, setGate] = useState<{ changes: CompanionChanges; state: AgeState } | null>(null);
 
   useEffect(() => {
     let cancelled = false;
@@ -62,8 +63,15 @@ export function CompanionPanel({ onClose }: CompanionPanelProps): React.JSX.Elem
       const saved = await updateCompanion(companion.id, changes);
       setCompanion(saved);
       setName(saved.name);
+      setGate(null);
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Something went wrong.");
+      if (err instanceof ApiError && err.code === "age_verification_required") {
+        // Not an error to show: offer the verification flow, and remember what the user was trying to do.
+        const status = await getAgeStatus().catch(() => null);
+        setGate({ changes, state: status?.state ?? "none" });
+      } else {
+        setError(err instanceof Error ? err.message : "Something went wrong.");
+      }
     } finally {
       setSaving(false);
     }
@@ -99,13 +107,30 @@ export function CompanionPanel({ onClose }: CompanionPanelProps): React.JSX.Elem
       setMine((list) => list.filter((p) => p.id !== persona.id));
     });
 
-  const confirmAdult = (): boolean => window.confirm(ADULTS_ONLY);
+  const verifyAge = async (): Promise<void> => {
+    if (gate === null) return;
+    setError(null);
+    try {
+      const status = gate.state === "pending" ? await getAgeStatus() : await startAgeVerification();
+      if (status.state === "verified") {
+        const retry = gate.changes;
+        setGate(null);
+        await save(retry); // the server now accepts what it refused a moment ago
+      } else if (status.redirect_url) {
+        window.location.href = status.redirect_url;
+      } else {
+        setGate({ ...gate, state: status.state });
+      }
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Something went wrong.");
+    }
+  };
 
   const pick = (persona: Persona): void => {
     if (companion === null || persona.id === companion.persona.id) return;
     if (persona.default_mode === "intimate") {
-      // The server never enters the intimate tier on a persona pick alone, so ask, then request it explicitly.
-      if (!confirmAdult()) return;
+      // The server never enters the intimate tier on a persona pick alone: request it explicitly, and the
+      // server will say if a verified adult is needed.
       void save({ persona_id: persona.id, mode: "intimate" });
       return;
     }
@@ -113,7 +138,6 @@ export function CompanionPanel({ onClose }: CompanionPanelProps): React.JSX.Elem
   };
 
   const changeMode = (mode: CompanionMode): void => {
-    if (mode === "intimate" && !confirmAdult()) return;
     void save({ mode });
   };
 
@@ -132,6 +156,28 @@ export function CompanionPanel({ onClose }: CompanionPanelProps): React.JSX.Elem
         </button>
       </header>
       {error && <div className="chat-error">{error}</div>}
+      {gate !== null && (
+        <div className="age-gate" role="alert">
+          <strong>Verified adults only (18+)</strong>
+          {gate.state === "unavailable" ? (
+            <p>Age verification is not available yet, so 18+ features are switched off for everyone.</p>
+          ) : (
+            <>
+              <p>
+                {gate.state === "pending"
+                  ? "Your age check is still in progress."
+                  : gate.state === "failed"
+                    ? "The last age check did not pass. You can try again."
+                    : "To continue, verify that you are 18 or older. We only keep the result, never your documents."}
+              </p>
+              <button onClick={() => void verifyAge()}>{gate.state === "pending" ? "Check again" : "Verify my age"}</button>
+            </>
+          )}
+          <button className="link-button" onClick={() => setGate(null)}>
+            Not now
+          </button>
+        </div>
+      )}
       {companion === null && !error && <p className="auth-hint">Loading…</p>}
       {companion !== null && (
         <>

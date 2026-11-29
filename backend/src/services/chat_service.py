@@ -4,6 +4,9 @@ from collections.abc import AsyncIterator
 
 from src.models.chat import ChatRequest, StreamChunk, StreamChunkType
 from src.personas.base import PersonaConfig
+
+#: Stable code for "this needs a verified adult"; the HTTP layer and the UI both recognise it.
+AGE_VERIFICATION_REQUIRED = "age_verification_required"
 from src.services.image_intent import detect_image_followup, detect_image_prompt
 from src.services.image_router import ImageProviderResolver
 from src.services.provider_router import ProviderResolver
@@ -57,7 +60,26 @@ class ChatService:
         self._video_resolver = video_resolver
         self._video_content_guard = video_content_guard
 
-    async def stream_response(self, request: ChatRequest, persona: PersonaConfig | None = None) -> AsyncIterator[str]:
+    def requires_intimate_tier(self, request: ChatRequest, persona: PersonaConfig | None = None) -> bool:
+        """Whether this request would use the 18+ tier: an uncensored model, or the intimate mode.
+
+        This is the single definition of "the intimate tier". Routes use it to refuse an unverified
+        user before anything is saved or streamed; `stream_chunks` enforces it again, fail-closed.
+
+        Returns:
+            `False` when the model cannot even be resolved: that error surfaces normally when streaming.
+        """
+        persona = persona or PersonaConfig()
+        if persona.mode == "intimate":
+            return True
+        try:
+            return self._resolver.resolve(request.model_id, persona)[2]
+        except ProviderError:
+            return False
+
+    async def stream_response(
+        self, request: ChatRequest, persona: PersonaConfig | None = None, *, intimate_allowed: bool = False
+    ) -> AsyncIterator[str]:
         """Stream the reply as SSE-framed events.
 
         A thin framing wrapper over `stream_chunks`; see it for behavior.
@@ -69,10 +91,12 @@ class ChatService:
         Yields:
             SSE `data:` lines, one per chunk.
         """
-        async for chunk in self.stream_chunks(request, persona):
+        async for chunk in self.stream_chunks(request, persona, intimate_allowed=intimate_allowed):
             yield format_sse(chunk)
 
-    async def stream_chunks(self, request: ChatRequest, persona: PersonaConfig | None = None) -> AsyncIterator[StreamChunk]:
+    async def stream_chunks(
+        self, request: ChatRequest, persona: PersonaConfig | None = None, *, intimate_allowed: bool = False
+    ) -> AsyncIterator[StreamChunk]:
         """Stream an SSE-framed companion reply for the given request.
 
         Args:
@@ -81,6 +105,8 @@ class ChatService:
                 `image_model_id` / `video_model_id`.
             persona: Who is replying (the user's companion). `None` means the
                 default persona, used for anonymous requests.
+            intimate_allowed: Whether the caller has verified this user is an adult. **Defaults to
+                `False`**: forgetting to pass it closes the 18+ tier rather than opening it.
 
         Yields:
             Chunks: zero or more TOKEN chunks, or exactly one
@@ -105,6 +131,11 @@ class ChatService:
             )
         except ProviderError as exc:
             yield StreamChunk(type=StreamChunkType.ERROR, content=str(exc))
+            return
+
+        if (is_uncensored or persona.mode == "intimate") and not intimate_allowed:
+            # Defence in depth: routes refuse first (403), so this only trips if a caller forgot to.
+            yield StreamChunk(type=StreamChunkType.ERROR, content=AGE_VERIFICATION_REQUIRED)
             return
 
         # Resolved before branching so image/video generation respects the

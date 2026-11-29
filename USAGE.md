@@ -112,6 +112,18 @@ saved conversation becomes permanently unreadable. To rotate, list the new key
 first and keep the old one(s), comma-separated (`MESSAGE_ENCRYPTION_KEYS=<new>,<old>`);
 old messages stay readable, new ones use the new key.
 
+### Using the 18+ features locally (intimate mode, uncensored models)
+
+These need a verified adult, and **no real age-verification vendor is integrated yet**. By default the 18+ tier
+is closed for everyone. For local development, opt in to the stub in `backend/.env`:
+
+```
+AGE_VERIFICATION_PROVIDER=dev_stub
+```
+
+Then open **Your companion** and choose the mode or persona; the app offers "Verify my age", and the stub
+approves instantly. `dev_stub` is **not** age verification: never enable it on a deployed server.
+
 ### Check it
 
 ```bash
