@@ -367,6 +367,8 @@ class Settings(BaseSettings):
             `PersonaConfig.mode == "intimate"` and the request omits an
             explicit `model_id`.
         model_catalog: The full set of selectable (provider, model) pairs.
+        local_image_negative_prompt: What local Stable Diffusion images should avoid (sent as `negative_prompt`).
+            The default keeps a base model from adding captions and watermarks. Empty sends none.
         automatic1111_base_url: Base URL of a local Automatic1111/ComfyUI
             Stable Diffusion WebUI server. `None` (the default) disables the
             `automatic1111` image catalog entry — unlike `ollama_base_url`,
@@ -503,6 +505,9 @@ class Settings(BaseSettings):
     model_catalog: list[ModelCatalogEntry] = Field(default_factory=_default_catalog)
 
     automatic1111_base_url: str | None = None
+    local_image_negative_prompt: str = (
+        "text, caption, watermark, logo, signature, blurry, low quality, deformed, extra fingers, bad anatomy"
+    )
     default_image_model_id: str = "pollinations/flux"
     image_model_catalog: list[ImageCatalogEntry] = Field(default_factory=_default_image_catalog)
 

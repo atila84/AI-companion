@@ -19,6 +19,13 @@ os.environ.setdefault("SESSION_SUMMARY_ENABLED", "false")
 #: module and the app's own settings see the same database.
 TEST_DATABASE_URL = os.environ.get("TEST_DATABASE_URL", "postgresql+asyncpg://localhost/ai_companion_test")
 os.environ["DATABASE_URL"] = TEST_DATABASE_URL
+#: A developer's local image/video servers (Draw Things, ComfyUI) must never be reached by the suite: a test that
+#: generates for real is slow and spends their machine. Forced empty, which overrides `backend/.env`.
+for _local_backend in ("AUTOMATIC1111_BASE_URL", "COMFYUI_BASE_URL"):
+    os.environ[_local_backend] = ""
+#: Likewise email: a developer's real SMTP settings in `.env` must never make the suite send mail (it signs up
+#: hundreds of throwaway users). Tests that need a mailer build their own.
+os.environ["EMAIL_BACKEND"] = "console"
 
 
 def pytest_sessionstart(session: object) -> None:

@@ -14,14 +14,21 @@ from src.services.providers.exceptions import ProviderAPIError
 class Automatic1111Provider(ImageGenerationProvider):
     """Calls a local Automatic1111 `/sdapi/v1/txt2img` endpoint."""
 
-    def __init__(self, base_url: str) -> None:
+    def __init__(
+        self, base_url: str, negative_prompt: str = "", transport: httpx.AsyncBaseTransport | None = None
+    ) -> None:
         """Initialize the provider.
 
         Args:
             base_url: Base URL of the local Automatic1111 WebUI server, e.g.
                 `"http://localhost:7860"`.
+            negative_prompt: What the picture should avoid (e.g. captions and watermarks, which a base model adds
+                when a prompt reads like a meme or a screenshot). Empty sends none.
+            transport: Injectable for tests.
         """
         self._base_url = base_url.rstrip("/")
+        self._negative_prompt = negative_prompt
+        self._transport = transport
 
     async def generate_image(self, prompt: str, config: ImageGenerationConfig) -> str:
         """Generate an image via Automatic1111's txt2img endpoint.
@@ -38,11 +45,11 @@ class Automatic1111Provider(ImageGenerationProvider):
             ProviderAPIError: The txt2img call failed or returned no image.
         """
         try:
-            async with httpx.AsyncClient(timeout=120.0) as client:
-                response = await client.post(
-                    f"{self._base_url}/sdapi/v1/txt2img",
-                    json={"prompt": prompt},
-                )
+            body = {"prompt": prompt}
+            if self._negative_prompt:
+                body["negative_prompt"] = self._negative_prompt
+            async with httpx.AsyncClient(timeout=120.0, transport=self._transport) as client:
+                response = await client.post(f"{self._base_url}/sdapi/v1/txt2img", json=body)
                 response.raise_for_status()
                 payload = response.json()
         except httpx.HTTPError as exc:

@@ -1,0 +1,45 @@
+"""The local Stable Diffusion provider (Automatic1111-style API, e.g. Draw Things)."""
+
+import json
+
+import httpx
+import pytest
+
+from src.services.image_providers.automatic1111_provider import Automatic1111Provider
+from src.services.image_providers.base import ImageGenerationConfig
+from src.services.providers.exceptions import ProviderAPIError
+
+CONFIG = ImageGenerationConfig(model="sdxl")
+
+
+def server(seen: list[dict], reply: dict | None = None, status: int = 200) -> httpx.MockTransport:
+    def handle(request: httpx.Request) -> httpx.Response:
+        seen.append({"path": request.url.path, "body": json.loads(request.content)})
+        return httpx.Response(status, json=reply if reply is not None else {"images": ["QUJD"]})
+
+    return httpx.MockTransport(handle)
+
+
+async def test_it_posts_the_prompt_with_the_negative_prompt_and_returns_a_data_uri() -> None:
+    seen: list[dict] = []
+    provider = Automatic1111Provider("http://localhost:7860/", "text, watermark", server(seen))
+
+    result = await provider.generate_image("a red apple", CONFIG)
+
+    assert result == "data:image/png;base64,QUJD"
+    assert seen == [{"path": "/sdapi/v1/txt2img", "body": {"prompt": "a red apple", "negative_prompt": "text, watermark"}}]
+
+
+async def test_an_empty_negative_prompt_is_not_sent() -> None:
+    seen: list[dict] = []
+
+    await Automatic1111Provider("http://x", "", server(seen)).generate_image("p", CONFIG)
+
+    assert seen[0]["body"] == {"prompt": "p"}
+
+
+async def test_a_failing_or_empty_server_is_a_provider_error() -> None:
+    with pytest.raises(ProviderAPIError):
+        await Automatic1111Provider("http://x", "", server([], status=500)).generate_image("p", CONFIG)
+    with pytest.raises(ProviderAPIError, match="no images"):
+        await Automatic1111Provider("http://x", "", server([], reply={"images": []})).generate_image("p", CONFIG)

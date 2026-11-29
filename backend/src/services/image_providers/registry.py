@@ -42,7 +42,7 @@ def _build_pollinations(settings: "Settings") -> ImageGenerationProvider:
 def _build_automatic1111(settings: "Settings") -> ImageGenerationProvider:
     if not settings.automatic1111_base_url:
         raise ProviderConfigError("AUTOMATIC1111_BASE_URL is not set.")
-    return Automatic1111Provider(settings.automatic1111_base_url)
+    return Automatic1111Provider(settings.automatic1111_base_url, settings.local_image_negative_prompt)
 
 
 def _build_openai_image(settings: "Settings") -> ImageGenerationProvider:

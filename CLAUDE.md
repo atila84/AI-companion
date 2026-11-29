@@ -54,6 +54,10 @@ margin inverts at ~6× median usage, so anything that generates should record a 
   points (`await asyncio.sleep(0)`), then remove the guard once and confirm the test fails.
 - **Postgres `now()` is frozen for the whole transaction.** Rows written in one transaction tie on it;
   use `clock_timestamp()` for columns that order rows (`chat_sessions`, `messages`, `memory_facts`).
+- **The suite must not inherit the developer's `.env`.** Once real SMTP settings and a local image server were added to
+  `backend/.env`, tests quietly sent real email through the developer's Gmail and generated real images (the run went
+  from 27 s to 175 s). `tests/conftest.py` now forces `EMAIL_BACKEND=console` and empties the local-server URLs, and a test
+  pins it. Anything new in `.env` that has a side effect outside the process belongs in that list.
 - **Check what a "live" claim rests on.** "Memory works" from a model's chat reply proves nothing about
   what was stored; read the table (decrypting) and the logs.
 

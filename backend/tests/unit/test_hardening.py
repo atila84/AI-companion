@@ -96,3 +96,17 @@ def test_an_oversized_request_is_refused_before_it_is_read() -> None:
 
     assert big.status_code == 413 and big.json() == {"detail": "request_too_large"}
     assert small.status_code == 200
+
+
+def test_the_suite_can_never_reach_a_developers_real_email_or_local_image_servers() -> None:
+    """`.env` holds a developer's real SMTP login and local servers; tests must not inherit them (`tests/conftest.py`)."""
+    import os
+
+    from src.config import get_settings
+
+    get_settings.cache_clear()
+    settings = get_settings()
+
+    assert settings.email_backend == "console"
+    assert not settings.automatic1111_base_url and not settings.comfyui_base_url
+    assert os.environ["EMAIL_BACKEND"] == "console"
