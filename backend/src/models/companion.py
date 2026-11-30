@@ -11,6 +11,7 @@ from datetime import datetime
 from typing import Literal
 from uuid import UUID
 
+from src.personas.looks import Look
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 Mode = Literal["companionship", "roleplay", "intimate"]
@@ -132,6 +133,7 @@ class CreatePersonaRequest(BaseModel):
     tone: str = Field(default="", max_length=TEXT_MAX, description="How they speak.")
     system_text: str = Field(default="", max_length=TEXT_MAX, description="Extra free-form instructions.")
     default_mode: Mode = Field(default="companionship", description="Mode a companion starts in; only a hint.")
+    avatar_key: Look = Field(default="", description="One of the preset faces; never an address.")
 
     @model_validator(mode="after")
     def _tidy(self) -> "CreatePersonaRequest":
@@ -154,6 +156,7 @@ class UpdatePersonaRequest(BaseModel):
     tone: str | None = Field(default=None, max_length=TEXT_MAX)
     system_text: str | None = Field(default=None, max_length=TEXT_MAX)
     default_mode: Mode | None = None
+    avatar_key: Look | None = None
 
     @model_validator(mode="after")
     def _tidy(self) -> "UpdatePersonaRequest":

@@ -9,6 +9,8 @@ from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from datetime import datetime, timezone
 
+from src.models.request_context import RequestContext
+from src.services.memory_extraction import WORKED_EXAMPLES
 import pytest
 from pydantic import ValidationError
 
@@ -836,3 +838,60 @@ async def test_an_extraction_in_flight_when_memory_is_paused_writes_nothing() ->
 
     assert await remember(extractor) == 0
     assert store.rows == [] and all(u.commits == 0 for u in units)
+
+
+# --- worked examples (S7.6): a measured property of the model, never a default -----------------------
+
+
+class ExamplesResolver(FakeResolver):
+    def __init__(self, provider: FakeProvider, examples: bool) -> None:
+        super().__init__(provider)
+        self.examples = examples
+
+    def resolve(self, requested_model_id: str | None, persona: PersonaConfig):  # noqa: ANN201
+        provider, config, uncensored = super().resolve(requested_model_id, persona)
+        return provider, config.model_copy(update={"extraction_examples": self.examples}), uncensored
+
+
+@pytest.mark.parametrize("examples", [True, False])
+async def test_worked_examples_are_shown_only_to_models_measured_to_need_them(examples: bool) -> None:
+    sent: list[list[ChatMessage]] = []
+
+    class Recording(FakeProvider):
+        async def stream_reply(self, messages, persona, config):  # noqa: ANN001, ANN201
+            sent.append(list(messages))
+            yield '{"facts": []}'
+
+    extractor = MemoryExtractor(ExamplesResolver(Recording(""), examples), None, model_id=None, timeout_seconds=5)  # type: ignore[arg-type]
+    await extractor._ask_model("My sister Anna is visiting", "Nice!", None, PersonaConfig(), [], RequestContext())
+
+    assert sent[0][:-1] == (WORKED_EXAMPLES if examples else [])
+    assert "Anna" in sent[0][-1].content, "the real exchange always comes last"
+
+
+def test_the_worked_examples_are_valid_and_half_of_them_teach_nothing() -> None:
+    asks, answers = WORKED_EXAMPLES[::2], WORKED_EXAMPLES[1::2]
+    assert all(m.role == ChatRole.USER for m in asks) and all(m.role == ChatRole.ASSISTANT for m in answers)
+    learned = [parse_extraction(m.content) for m in answers]
+    assert all(json.loads(m.content)["facts"] == [] or facts for m, facts in zip(answers, learned))
+    assert sum(not facts for facts in learned) >= len(learned) // 2
+
+
+def test_only_the_model_we_measured_gets_them() -> None:
+    from src.config import _default_catalog
+
+    assert [e.id for e in _default_catalog() if e.extraction_examples] == ["openrouter/llama-3.1-8b-instruct"]
+
+
+def test_the_catalog_setting_reaches_the_extractor() -> None:
+    from src.config import Settings
+    from src.services.provider_router import ProviderResolver
+    from tests.conftest import TEST_ENCRYPTION_KEY
+
+    resolver = ProviderResolver(Settings(  # type: ignore[call-arg]
+        _env_file=None, anthropic_api_key="x", openrouter_api_key="x", database_url="postgresql+asyncpg://localhost/x",
+        message_encryption_keys=TEST_ENCRYPTION_KEY,
+    ))
+    flags = {m: resolver.resolve(m, PersonaConfig())[1].extraction_examples
+             for m in ("openrouter/llama-3.1-8b-instruct", "claude/claude-opus-5")}
+    assert flags == {"openrouter/llama-3.1-8b-instruct": True, "claude/claude-opus-5": False}

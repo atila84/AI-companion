@@ -11,11 +11,14 @@ user can never see, edit or delete another's.
 from collections.abc import Awaitable, Callable
 from uuid import UUID
 
+from src.personas.looks import APPEARANCE
 from src.models.companion import CreatePersonaRequest, PersonaPublic, UpdatePersonaRequest
 from src.repositories.companion_repository import CompanionRepository, PersonaRepository
 
 #: Bounds storage and the size of a persona list per user.
 MAX_CUSTOM_PERSONAS = 20
+#: How many a user may write without a plan that includes persona authoring.
+FREE_CUSTOM_PERSONAS = 1
 
 
 class PersonaNotFoundError(Exception):
@@ -59,7 +62,7 @@ class PersonaService:
         """
         if len(await self._personas.list_for_user(user_id)) >= MAX_CUSTOM_PERSONAS:
             raise PersonaLimitError(str(MAX_CUSTOM_PERSONAS))
-        record = await self._personas.add(user_id=user_id, slug=None, **request.model_dump())
+        record = await self._personas.add(user_id=user_id, slug=None, appearance=APPEARANCE.get(request.avatar_key, ""), **request.model_dump())
         await self._commit()
         return PersonaPublic.model_validate(record, from_attributes=True)
 
@@ -75,7 +78,10 @@ class PersonaService:
             PersonaNotFoundError: Not found, a starter, or someone else's.
         """
         await self._owned(user_id, persona_id)
-        record = await self._personas.update(persona_id, **request.model_dump(exclude_none=True))
+        changes = request.model_dump(exclude_none=True)
+        if request.avatar_key is not None:
+            changes["appearance"] = APPEARANCE.get(request.avatar_key, "")  # pictures follow the face
+        record = await self._personas.update(persona_id, **changes)
         await self._commit()
         return PersonaPublic.model_validate(record, from_attributes=True)
 

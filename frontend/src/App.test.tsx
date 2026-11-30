@@ -12,6 +12,8 @@ import { StreamChunkType, type Companion, type Persona, type User } from "./type
   vi.mock("./api/sessionClient");
   vi.mock("./api/chatClient");
   vi.mock("./api/legalClient");
+  vi.mock("./api/memoryClient");
+  vi.mock("./api/ageClient");
   vi.mock("./api/usageClient");
   vi.mock("./api/billingClient");
   vi.mock("./api/safetyClient", async (original) => ({
@@ -26,6 +28,10 @@ import * as companions from "./api/companionClient";
 import * as legal from "./api/legalClient";
 import * as safety from "./api/safetyClient";
 import * as sessions from "./api/sessionClient";
+import * as age from "./api/ageClient";
+import * as memory from "./api/memoryClient";
+import { ApiError } from "./api/http";
+import { LOOKS } from "./pages/CreatePage";
 import * as usage from "./api/usageClient";
 
 const persona = (slug: string, vibe: string, extra: Partial<Persona> = {}): Persona => ({
@@ -55,6 +61,11 @@ beforeEach(() => {
   vi.mocked(auth.getCurrentUser).mockResolvedValue(null);
   vi.mocked(companions.listStarters).mockResolvedValue([MARA, NORA, PLAIN]);
   vi.mocked(companions.listCompanions).mockResolvedValue([]);
+  vi.mocked(companions.listMyPersonas).mockResolvedValue([]);
+  vi.mocked(companions.getCompanion).mockResolvedValue(companion(MARA));
+  vi.mocked(age.getAgeStatus).mockReturnValue(never);
+  vi.mocked(memory.listFacts).mockResolvedValue([]);
+  vi.mocked(memory.getMemoryEnabled).mockResolvedValue(true);
   vi.mocked(companions.createCompanion).mockImplementation((id) => Promise.resolve(companion(id === MARA.id ? MARA : NORA)));
   vi.mocked(sessions.listSessions).mockResolvedValue([]);
   vi.mocked(sessions.listMessages).mockResolvedValue([]);
@@ -107,7 +118,7 @@ describe("a visitor", () => {
     expect(screen.queryByRole("link", { name: "Create free account" })).not.toBeInTheDocument();
   });
 
-  it.each(["/chats", "/chat/s1", "/you", "/billing", "/account", "/memory/c", "/companion/c"])("must sign in for %s", async (path) => {
+  it.each(["/chats", "/chat/s1", "/you", "/billing", "/account", "/memory/c", "/companion/c", "/create"])("must sign in for %s", async (path) => {
     open(path);
     expect(await screen.findByRole("heading", { name: "Sign in" })).toBeInTheDocument();
   });
@@ -205,7 +216,7 @@ describe("someone signed in", () => {
 });
 
 describe("every screen", () => {
-  it.each(["/", "/meet/mara", "/chats", "/chat/m1", "/you", "/billing", "/account", "/safety", "/legal", "/nowhere"])(
+  it.each(["/", "/meet/mara", "/chats", "/chat/m1", "/create", "/companion/c-mara", "/memory/c-mara", "/you", "/billing", "/account", "/safety", "/legal", "/nowhere"])(
     "says this is an AI and is one click from safety and billing: %s",
     async (path) => {
       vi.mocked(auth.getCurrentUser).mockResolvedValue(ada);
@@ -217,4 +228,109 @@ describe("every screen", () => {
       expect(screen.getAllByRole("link", { name: "About and safety" })[0]).toHaveAttribute("href", "/safety");
     },
   );
+});
+
+describe("creating a character", () => {
+  beforeEach(() => {
+    vi.mocked(auth.getCurrentUser).mockResolvedValue(ada);
+    const vi_ = persona("vi", "", { id: "p-vi", slug: null, greeting: "" });
+    vi.mocked(companions.createPersona).mockResolvedValue(vi_);
+    vi.mocked(companions.createCompanion).mockResolvedValue({ ...companion(MARA), id: "c-vi", name: "Vi", persona: vi_ });
+    vi.mocked(sessions.createSession).mockResolvedValue({ ...session("v1", MARA), companion_id: "c-vi" });
+  });
+
+  async function toTheEnd(): Promise<void> {
+    open("/create");
+    for (const pick of ["Playful", "Mischievous", "Witty"]) {
+      await userEvent.click(await screen.findByRole("button", { name: pick }));
+      await userEvent.click(screen.getByRole("button", { name: "Continue" }));
+    }
+    await userEvent.type(screen.getByLabelText("Backstory"), "Keeps a lighthouse.");
+    await userEvent.click(screen.getByRole("button", { name: "Continue" }));
+    await userEvent.click(screen.getByRole("button", { name: "Face 4" }));
+    await userEvent.click(screen.getByRole("button", { name: "Continue" }));
+    expect(screen.getByRole("button", { name: "Meet them" })).toBeDisabled();
+    await userEvent.type(screen.getByLabelText("Name"), "Vi");
+    await userEvent.click(screen.getByRole("button", { name: "Meet Vi" }));
+  }
+
+  it("saves what was chosen and opens a chat with them", async () => {
+    await toTheEnd();
+    await waitFor(() => expect(sessions.createSession).toHaveBeenCalledWith(undefined, "c-vi"));
+    expect(companions.createPersona).toHaveBeenCalledWith({
+      name: "Vi", backstory: "Keeps a lighthouse.", personality: "Playful and mischievous.", tone: "Witty.", system_text: "", avatar_key: LOOKS[3],
+    });
+  });
+
+  it("does not write the character twice when opening the chat failed the first time", async () => {
+    vi.mocked(companions.createCompanion).mockRejectedValueOnce(new Error("offline"));
+    await toTheEnd();
+    expect(await screen.findByText("offline")).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Meet Vi" }));
+    await waitFor(() => expect(sessions.createSession).toHaveBeenCalled());
+    expect(companions.createPersona).toHaveBeenCalledOnce();
+  });
+
+  it("explains the free allowance and offers plans when it is used", async () => {
+    vi.mocked(companions.createPersona).mockRejectedValue(new ApiError(403, "x", "upgrade_required"));
+    vi.mocked(companions.listMyPersonas).mockResolvedValue([persona("iris", "", { name: "Iris" })]);
+    await toTheEnd();
+    expect(await screen.findByText(/first character is free, and you already wrote Iris/)).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "See plans" })).toHaveAttribute("href", "/billing");
+  });
+});
+
+describe("when something is refused in a chat", () => {
+  async function refused(code: string, path: string): Promise<void> {
+    vi.mocked(chat.streamChatReply).mockImplementation(async function* () {
+      throw new ApiError(403, "refused", code);
+    });
+    open(path);
+    await userEvent.type(await screen.findByPlaceholderText("Message your companion..."), "hi");
+    await userEvent.click(screen.getByRole("button", { name: "Send" }));
+  }
+
+  it.each([
+    ["upgrade_required", "See plans", "/billing"],
+    ["age_verification_required", "Verify my age", "/companion/c-mara"],
+    ["usage_limit_reached", "See plans", "/billing"],
+    ["free_capacity_reached", "See plans", "/billing"],
+  ])("%s offers the next step to someone signed in", async (code, label, href) => {
+    vi.mocked(auth.getCurrentUser).mockResolvedValue(ada);
+    vi.mocked(companions.listCompanions).mockResolvedValue([companion(MARA)]);
+    vi.mocked(sessions.listSessions).mockResolvedValue([session("m1", MARA)]);
+    await refused(code, "/chat/m1");
+    expect(await screen.findByRole("link", { name: label })).toHaveAttribute("href", href);
+  });
+
+  it.each(["upgrade_required", "age_verification_required", "usage_limit_reached", "free_capacity_reached"])(
+    "%s offers a guest an account, keeping the character",
+    async (code) => {
+      await refused(code, "/try/mara");
+      expect(await screen.findByRole("link", { name: "Create free account" })).toHaveAttribute("href", "/join?with=mara");
+    },
+  );
+
+  it("offers nothing for an ordinary failure", async () => {
+    await refused("boom", "/try/mara");
+    expect(await screen.findByRole("alert")).toHaveTextContent("refused");
+    expect(screen.queryByRole("link", { name: "Create free account" })).not.toBeInTheDocument();
+  });
+});
+
+describe("removing a companion", () => {
+  it("needs their name typed, then goes back to the chats", async () => {
+    vi.mocked(auth.getCurrentUser).mockResolvedValue(ada);
+    vi.mocked(companions.listCompanions).mockResolvedValue([companion(MARA)]);
+    open("/companion/c-mara");
+    const button = await screen.findByRole("button", { name: "Remove Mara" });
+    expect(button).toBeDisabled();
+    await userEvent.type(screen.getByLabelText("Type Mara to confirm"), "Nora");
+    expect(button).toBeDisabled();
+    await userEvent.clear(screen.getByLabelText("Type Mara to confirm"));
+    await userEvent.type(screen.getByLabelText("Type Mara to confirm"), "Mara");
+    await userEvent.click(button);
+    expect(await screen.findByRole("heading", { name: "Your companions" })).toBeInTheDocument();
+    expect(companions.deleteCompanion).toHaveBeenCalledWith("c-mara");
+  });
 });

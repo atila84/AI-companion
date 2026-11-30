@@ -80,6 +80,9 @@ export function ChatsPage(): React.JSX.Element {
         <Link className="button button--primary" to="/">
           Meet someone new
         </Link>
+        <Link className="button" to="/create">
+          Create your own
+        </Link>
       </div>
       <p className="small muted">Each companion keeps separate chats and memories.</p>
     </div>

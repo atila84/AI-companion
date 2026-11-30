@@ -5,6 +5,7 @@ import { takeResetToken, takeVerifyToken } from "./api/resetLink";
 import { AccountPanel } from "./components/AccountPanel";
 import { BillingPanel } from "./components/BillingPanel";
 import { CompanionPanel } from "./components/CompanionPanel";
+import { DeleteCompanion } from "./components/DeleteCompanion";
 import { LegalPanel } from "./components/LegalPanel";
 import { MemoryPanel } from "./components/MemoryPanel";
 import { ResetPasswordForm } from "./components/ResetPasswordForm";
@@ -15,6 +16,7 @@ import { useBreakReminder } from "./hooks/useBreakReminder";
 import { useDisclosures } from "./hooks/useDisclosures";
 import { ChatPage } from "./pages/ChatPage";
 import { ChatsPage } from "./pages/ChatsPage";
+import { CreatePage } from "./pages/CreatePage";
 import { DiscoverPage } from "./pages/DiscoverPage";
 import { NotFoundPage } from "./pages/NotFoundPage";
 import { ProfilePage } from "./pages/ProfilePage";
@@ -45,7 +47,14 @@ function MemoryRoute(): React.JSX.Element {
 
 function CompanionRoute(): React.JSX.Element {
   const { companionId } = useParams();
-  return <CompanionPanel companionId={companionId} onClose={useBack()} />;
+  const navigate = useNavigate();
+  const back = useBack();
+  return (
+    <>
+      <CompanionPanel companionId={companionId} onClose={back} />
+      {companionId && <DeleteCompanion companionId={companionId} onDeleted={() => navigate("/chats", { replace: true })} />}
+    </>
+  );
 }
 
 function AccountRoute(): React.JSX.Element {
@@ -83,6 +92,7 @@ function Shell({ verifyNotice }: { verifyNotice: string | null }): React.JSX.Ele
         <nav className="nav" aria-label="Main">
           <NavLink to="/" end>Discover</NavLink>
           <NavLink to="/chats">Chats</NavLink>
+          <NavLink to="/create">Create</NavLink>
           <NavLink to="/you">You</NavLink>
         </nav>
         <main className="view">
@@ -165,6 +175,7 @@ export function App(): React.JSX.Element {
           <Route path="safety" element={<SafetyProtocol onClose={home} />} />
           <Route path="legal" element={<LegalPanel onClose={home} />} />
           <Route element={<Private />}>
+            <Route path="create" element={<CreatePage />} />
             <Route path="chats" element={<ChatsPage />} />
             <Route path="chat/:sessionId" element={<ChatPage onActivity={breakReminder.noteActivity} />} />
             <Route path="companion/:companionId" element={<CompanionRoute />} />

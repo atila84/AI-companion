@@ -231,6 +231,16 @@ chunk**, so a reload never loses either. Saved mode needs a session and the CSRF
 - A reply cut off by a client disconnect is saved as far as it got (`stream_turn`'s `finally`, shielded from
   cancellation, `_save_partial`); an empty one is not. `messages.token_count` is filled (estimated).
 
+### Memory moments and characters people write (S7.6 to S7.8)
+
+`MemoryMoments` shows what was just learned by **reading stored facts after the reply** (a few polls, then it stops): never await
+extraction or add it to the stream. Nothing is shown while memory is paused or when the starting point could not be read.
+`CreatePage` writes a persona; its face is a preset (`personas/looks.py`, mirrored in `CreatePage.LOOKS`) and `appearance` is always
+our text, never the user's. The first custom character is free (`FREE_CUSTOM_PERSONAS`). `ChatProblem` turns a refusal code into the
+one useful next step. **Fact extraction is measured, not assumed**: `scripts/extraction_bench.py <model> [rounds]`. Worked examples
+(`ModelCatalogEntry.extraction_examples`) took llama-3.1-8b from 64% to 83% on unseen sentences and made dolphin-llama3 invent facts
+for 15 of 16, so they are per model. The recall eval's 96% overstates facts mentioned in passing.
+
 ### Memory: fact extraction (semantic tier)
 
 After a saved turn's reply is stored, `ConversationService._learn_from` starts

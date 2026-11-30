@@ -10,6 +10,7 @@ from src.models.auth import UserPublic
 from src.models.companion import CreatePersonaRequest, PersonaPublic, UpdatePersonaRequest
 from src.services.billing.entitlements import Entitlements, UpgradeRequiredError
 from src.services.persona_service import (
+    FREE_CUSTOM_PERSONAS,
     MAX_CUSTOM_PERSONAS,
     PersonaInUseError,
     PersonaLimitError,
@@ -37,7 +38,9 @@ async def create_persona(
 ) -> PersonaPublic:
     """Save a custom persona. Its text is not screened; it can never override the system rules."""
     try:
-        entitlements.require(user.tier, "persona_authoring")
+        # The first character is free: someone who wrote one has a reason to come back (S7.7).
+        if len(await service.list_mine(user.id)) >= FREE_CUSTOM_PERSONAS:
+            entitlements.require(user.tier, "persona_authoring")
     except UpgradeRequiredError as exc:
         raise HTTPException(status.HTTP_403_FORBIDDEN, "upgrade_required", headers={"X-Required-Tier": exc.needed_tier}) from None
     try:

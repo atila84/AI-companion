@@ -252,7 +252,8 @@ async def test_a_free_user_is_asked_to_upgrade_for_media_video_and_the_18_plus_t
     assert (await say(ada, "tell me a story please")).status_code == 200, "ordinary chat stays free"
 
 
-async def test_persona_authoring_and_intimate_mode_need_a_paid_tier(app, ada) -> None:
+async def test_the_first_character_is_free_and_more_and_intimate_mode_need_a_paid_tier(app, ada) -> None:
+    assert (await ada.post("/api/personas", json={"name": "First"}, headers=csrf(ada))).status_code == 201
     needs(await ada.post("/api/personas", json={"name": "Mine"}, headers=csrf(ada)), "companion")
     companion = (await ada.get("/api/companions")).json()[0]
     needs(await ada.patch(f"/api/companions/{companion['id']}", json={"mode": "intimate"}, headers=csrf(ada)), "intimate")

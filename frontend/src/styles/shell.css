@@ -81,3 +81,17 @@
   .chat-list-toggle { display: none; }
   .chat-page--split .chat-side { display: block; max-height: none; border-bottom: 0; border-right: 1px solid var(--line); }
 }
+
+/* What was just remembered: the one place outside primary actions that uses coral. */
+.moments { margin: 0 16px 0.5rem; display: grid; gap: 0.3rem; color: var(--coral); font-size: 0.9rem; }
+.moment { display: flex; flex-wrap: wrap; gap: 0.1rem 0.9rem; align-items: baseline; justify-content: flex-end; }
+.moment mark { background: none; color: inherit; text-decoration: underline 2px; text-underline-offset: 4px; overflow-wrap: anywhere; }
+.moment input { padding: 0.1rem 0.4rem; color: var(--text); }
+.create { display: grid; gap: 1.75rem; max-width: 880px; }
+.create > .stack { align-content: start; }
+.create h1 { font-size: 2.3rem; }
+.create-preview { max-width: 260px; }
+.looks { display: grid; align-items: start; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 0.5rem; }
+.looks button { padding: 0; border: 2px solid transparent; background: none; }
+.looks button[aria-pressed="true"] { border-color: var(--text); }
+@media (min-width: 640px) { .create { grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); } .create-preview { max-width: none; } }

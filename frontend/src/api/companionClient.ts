@@ -60,6 +60,8 @@ export interface PersonaDraft {
   personality: string;
   tone: string;
   system_text: string;
+  /** One of the preset faces. */
+  avatar_key?: string;
 }
 
 /** The user's own personas. */

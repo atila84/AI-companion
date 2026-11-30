@@ -40,6 +40,8 @@ class ProviderConfig(BaseModel):
     max_tokens: int = Field(default=1024, gt=0)
     #: The catalog entry this resolved from, so usage can be priced (S4.2.1). `None` when unknown.
     catalog_id: str | None = None
+    extraction_examples: bool = False
+    """Whether fact extraction should show this model worked examples (a measured property of the model)."""
     #: Out-parameter: the provider writes the vendor's token counts here once the stream ends. A caller that wants
     #: them gives each request its own (`model_copy(update={"report": TokenReport()})`); never share one.
     report: TokenReport = Field(default_factory=TokenReport, exclude=True)

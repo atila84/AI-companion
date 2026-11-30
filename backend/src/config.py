@@ -31,6 +31,8 @@ class ModelCatalogEntry(BaseModel):
         cost_tier: Whether calling this model costs money.
         uncensored: Whether this model has no built-in content filtering.
             Drives the independent safety-layer wrap in `ChatService`.
+        extraction_examples: Whether fact extraction on this model works better with worked examples. **Measure before
+            setting it** (`scripts/extraction_bench.py`): they help some small models and make others invent facts.
         enabled: Allows disabling a catalog entry without deleting it.
     """
 
@@ -40,6 +42,7 @@ class ModelCatalogEntry(BaseModel):
     display_name: str
     cost_tier: Literal["free", "paid"]
     uncensored: bool = False
+    extraction_examples: bool = False
     enabled: bool = True
 
 
@@ -63,6 +66,7 @@ def _default_catalog() -> list[ModelCatalogEntry]:
             provider_id=ProviderId.OPENROUTER,
             model="meta-llama/llama-3.1-8b-instruct",
             display_name="Llama 3.1 8B (via OpenRouter)",
+            extraction_examples=True,
             cost_tier="paid",
         ),
         ModelCatalogEntry(

@@ -2,6 +2,8 @@ import { useCallback, useEffect, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { listCompanions } from "../api/companionClient";
 import { closeSession, createSession, deleteSession, listSessions, renameSession } from "../api/sessionClient";
+import { ChatProblem } from "../components/ChatProblem";
+import { MemoryMoments } from "../components/MemoryMoments";
 import { ChatWindow } from "../components/ChatWindow";
 import { Portrait } from "../components/Portrait";
 import { SessionSidebar } from "../components/SessionSidebar";
@@ -15,6 +17,7 @@ export function ChatPage({ onActivity }: { onActivity?: () => void }): React.JSX
   const [sessions, setSessions] = useState<ChatSession[] | null>(null);
   const [companions, setCompanions] = useState<Companion[]>([]);
   const [error, setError] = useState<string | null>(null);
+  const [turns, setTurns] = useState(0);
   const [listOpen, setListOpen] = useState(false); // phones only: wider screens always show the list
 
   const refresh = useCallback(async (): Promise<ChatSession[]> => {
@@ -25,6 +28,7 @@ export function ChatPage({ onActivity }: { onActivity?: () => void }): React.JSX
 
   useEffect(() => {
     setListOpen(false);
+    setTurns(0);
     Promise.all([refresh(), listCompanions().then(setCompanions)]).catch((err: unknown) =>
       setError(err instanceof Error ? err.message : "Could not load your chats."),
     );
@@ -99,7 +103,14 @@ export function ChatPage({ onActivity }: { onActivity?: () => void }): React.JSX
           key={session.id}
           sessionId={session.id}
           character={companion.persona}
-          onTurnComplete={() => void refresh().catch(() => undefined)}
+          onTurnComplete={() => {
+            setTurns((n) => n + 1);
+            void refresh().catch(() => undefined);
+          }}
+          footnote={() => (
+            <MemoryMoments companionId={companion.id} companionName={companion.name} sessionId={session.id} turns={turns} />
+          )}
+          problem={(code) => <ChatProblem code={code} signedIn companionId={companion.id} />}
           onOpenProtocol={() => navigate("/safety")}
           onActivity={onActivity}
         />

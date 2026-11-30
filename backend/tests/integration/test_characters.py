@@ -2,6 +2,7 @@
 
 import re
 from pathlib import Path
+from typing import get_args
 
 import httpx
 import pytest
@@ -9,6 +10,7 @@ from httpx import ASGITransport
 
 from src.api.deps import _anonymous_chat_limiter
 from src.personas.base import BASE_SYSTEM_INSTRUCTIONS, compose_system_prompt
+from src.personas.looks import APPEARANCE, Look
 from src.services.safety.media_policy import is_sexual, is_youth_coded
 from tests.integration.test_several_companions import RecordingChat, ada, app, chat  # noqa: F401 (fixtures)
 
@@ -114,3 +116,37 @@ async def test_a_companion_made_from_a_character_knows_what_it_looks_like(ada, c
     await try_out(ada, "nora", session_id=session)
 
     assert "auburn" in chat.personas[0].appearance and companion["persona"]["greeting"] == mara["greeting"]
+
+
+# --- faces for characters people write (S7.7) -------------------------------------------------
+
+
+def test_every_preset_face_exists_and_describes_an_adult() -> None:
+    assert set(get_args(Look)) == {"", *APPEARANCE}
+    for key, words in APPEARANCE.items():
+        assert (PORTRAITS / f"{key}.jpg").stat().st_size > 10_000
+        assert int(re.search(r"(\d+) years old", words).group(1)) >= 25
+        assert not is_youth_coded(words) and not is_sexual(words)
+
+
+async def test_a_written_character_gets_the_chosen_face_and_pictures_match_it(ada, chat) -> None:  # noqa: F811
+    made = (await ada.post("/api/personas", json={"name": "Vi", "avatar_key": "dusk"})).json()
+    companion = (await ada.post("/api/companions", json={"persona_id": made["id"]})).json()
+    session = (await ada.post("/api/sessions", json={"companion_id": companion["id"]})).json()["id"]
+    await try_out(ada, "mara", session_id=session)
+    await ada.patch(f"/api/personas/{made['id']}", json={"avatar_key": "amber"})
+    await try_out(ada, "mara", session_id=session)
+
+    assert made["avatar_key"] == "dusk" and "appearance" not in made
+    assert [p.appearance for p in chat.personas] == [APPEARANCE["dusk"], APPEARANCE["amber"]]
+
+
+@pytest.mark.parametrize("bad", [
+    {"avatar_key": "https://evil.example/x.jpg"}, {"avatar_key": "../secret"}, {"avatar_key": "mara"},
+    {"appearance": "schoolgirl"}, {"age": 12}, {"greeting": "hi"},
+])
+async def test_a_face_is_a_preset_and_nothing_else_about_looks_can_be_written(ada, bad) -> None:  # noqa: F811
+    made = (await ada.post("/api/personas", json={"name": "Ok"})).json()
+
+    assert (await ada.post("/api/personas", json={"name": "Vi", **bad})).status_code == 422
+    assert (await ada.patch(f"/api/personas/{made['id']}", json=bad)).status_code == 422

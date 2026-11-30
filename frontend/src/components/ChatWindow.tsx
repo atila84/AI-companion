@@ -5,6 +5,7 @@ import {
   fetchVideoModelCatalog,
   streamChatReply,
 } from "../api/chatClient";
+import { ApiError } from "../api/http";
 import { listMessages } from "../api/sessionClient";
 import {
   ChatRole,
@@ -27,6 +28,8 @@ interface ChatWindowProps {
   character?: Persona;
   /** Shown under the conversation, e.g. an invitation to sign up. */
   footnote?: (userMessages: number) => React.ReactNode;
+  /** What to offer when a message was refused, given the server's code for why. */
+  problem?: (code: string | null) => React.ReactNode;
   /** Called after a saved turn finishes, so the chat list can re-sort by recency. */
   onTurnComplete?: () => void;
   /** Opens the published crisis protocol from a crisis message. */
@@ -45,11 +48,12 @@ function toChatMessage(stored: StoredMessage): ChatMessage {
   };
 }
 
-export function ChatWindow({ sessionId, character, footnote, onTurnComplete, onOpenProtocol, onActivity }: ChatWindowProps): React.JSX.Element {
+export function ChatWindow({ sessionId, character, footnote, problem, onTurnComplete, onOpenProtocol, onActivity }: ChatWindowProps): React.JSX.Element {
   const disclosures = useDisclosures();
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [isStreaming, setIsStreaming] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [errorCode, setErrorCode] = useState<string | null>(null);
 
   const [textModels, setTextModels] = useState<CatalogEntry[]>([]);
   const [imageModels, setImageModels] = useState<CatalogEntry[]>([]);
@@ -99,6 +103,7 @@ export function ChatWindow({ sessionId, character, footnote, onTurnComplete, onO
     setMessages([...conversation, { role: ChatRole.Assistant, content: "" }]);
     setIsStreaming(true);
     setError(null);
+    setErrorCode(null);
 
     try {
       // Strip the frontend-only `imageUrl`/`videoUrl` display fields before
@@ -148,6 +153,7 @@ export function ChatWindow({ sessionId, character, footnote, onTurnComplete, onO
       }
     } catch (err) {
       setError(err instanceof Error ? err.message : "Something went wrong.");
+      setErrorCode(err instanceof ApiError ? err.code : null);
     } finally {
       setIsStreaming(false);
       if (sessionId !== null) onTurnComplete?.();
@@ -200,6 +206,7 @@ export function ChatWindow({ sessionId, character, footnote, onTurnComplete, onO
       <MessageList messages={messages} greeting={character?.greeting} waiting={isStreaming} onOpenProtocol={onOpenProtocol} />
       {footnote?.(messages.filter((m) => m.role === ChatRole.User).length)}
       {error && <div className="chat-error" role="alert">{error}</div>}
+      {error && problem?.(errorCode)}
       <MessageInput disabled={isStreaming} onSend={handleSend} />
     </div>
   );

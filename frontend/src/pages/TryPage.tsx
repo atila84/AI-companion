@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { Link, Navigate, useNavigate, useParams } from "react-router-dom";
+import { ChatProblem } from "../components/ChatProblem";
 import { ChatWindow } from "../components/ChatWindow";
 import { Portrait } from "../components/Portrait";
 import { useAuth } from "../state/auth";
@@ -37,6 +38,7 @@ export function TryPage({ onActivity }: { onActivity?: () => void }): React.JSX.
           sessionId={null}
           character={character}
           onActivity={onActivity}
+          problem={(code) => <ChatProblem code={code} signedIn={false} characterSlug={character.slug} />}
           onOpenProtocol={() => navigate("/safety")}
           footnote={(sent) =>
             sent >= INVITE_AFTER && !dismissed ? (
