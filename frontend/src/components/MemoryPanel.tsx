@@ -19,12 +19,15 @@ function labelFor(key: string): string {
 }
 
 interface MemoryPanelProps {
+  /** Whose memory; the oldest companion when omitted. */
+  companionId?: string;
   onClose: () => void;
   onOpenSession: (id: string) => void;
 }
 
 /** Everything the companion remembers about the user, grouped by category. */
-export function MemoryPanel({ onClose, onOpenSession }: MemoryPanelProps): React.JSX.Element {
+export function MemoryPanel({ companionId, onClose, onOpenSession }: MemoryPanelProps): React.JSX.Element {
+  const scope: [string?] = companionId ? [companionId] : [];
   const [facts, setFacts] = useState<MemoryFact[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [enabled, setEnabled] = useState<boolean | null>(null);
@@ -45,13 +48,13 @@ export function MemoryPanel({ onClose, onOpenSession }: MemoryPanelProps): React
       const value = draft.trim();
       setEditingId(null);
       if (!value || value === fact.value) return;
-      const saved = await updateFact(fact.id, value);
+      const saved = await updateFact(fact.id, value, ...scope);
       setFacts((current) => current?.map((f) => (f.id === saved.id ? saved : f)) ?? null);
     });
 
   const togglePin = (fact: MemoryFact): Promise<void> =>
     run(async () => {
-      const saved = await setPinned(fact.id, !fact.pinned);
+      const saved = await setPinned(fact.id, !fact.pinned, ...scope);
       // Pinned facts sort first, as the server returns them.
       setFacts((current) =>
         current === null
@@ -62,26 +65,26 @@ export function MemoryPanel({ onClose, onOpenSession }: MemoryPanelProps): React
 
   const wipeAll = (): Promise<void> =>
     run(async () => {
-      await resetMemory();
+      await resetMemory(...scope);
       setFacts([]);
     });
 
   const remove = (fact: MemoryFact): Promise<void> =>
     run(async () => {
-      await deleteFact(fact.id);
+      await deleteFact(fact.id, ...scope);
       setFacts((current) => current?.filter((f) => f.id !== fact.id) ?? null);
     });
 
   useEffect(() => {
     let cancelled = false;
-    listFacts()
+    listFacts(...scope)
       .then((list) => {
         if (!cancelled) setFacts(list);
       })
       .catch((err: unknown) => {
         if (!cancelled) setError(err instanceof Error ? err.message : "Could not load memory.");
       });
-    getMemoryEnabled()
+    getMemoryEnabled(...scope)
       .then((value) => {
         if (!cancelled) setEnabled(value);
       })
@@ -89,11 +92,12 @@ export function MemoryPanel({ onClose, onOpenSession }: MemoryPanelProps): React
     return () => {
       cancelled = true;
     };
-  }, []);
+    // `scope` is rebuilt each render from this id.
+  }, [companionId]);
 
   const toggleEnabled = (next: boolean): Promise<void> =>
     run(async () => {
-      setEnabled(await setMemoryEnabled(next));
+      setEnabled(await setMemoryEnabled(next, ...scope));
     });
 
   return (

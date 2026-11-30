@@ -10,12 +10,12 @@ export async function listSessions(): Promise<ChatSession[]> {
 }
 
 /** Start a new named chat. */
-export async function createSession(title?: string): Promise<ChatSession> {
+export async function createSession(title?: string, companionId?: string): Promise<ChatSession> {
   const response = await ensureOk(
     await apiFetch("/api/sessions", {
       method: "POST",
       headers: JSON_HEADERS,
-      body: JSON.stringify(title ? { title } : {}),
+      body: JSON.stringify({ ...(title ? { title } : {}), ...(companionId ? { companion_id: companionId } : {}) }),
     }),
     "Could not create chat",
   );

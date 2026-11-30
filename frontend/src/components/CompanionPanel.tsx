@@ -22,11 +22,13 @@ const MODE_LABELS: Record<CompanionMode, string> = {
 };
 
 interface CompanionPanelProps {
+  /** Which companion; the first when omitted. */
+  companionId?: string;
   onClose: () => void;
 }
 
 /** Choose who your companion is: a starter persona, a name, and a conversation mode. */
-export function CompanionPanel({ onClose }: CompanionPanelProps): React.JSX.Element {
+export function CompanionPanel({ companionId, onClose }: CompanionPanelProps): React.JSX.Element {
   const [companion, setCompanion] = useState<Companion | null>(null);
   const [starters, setStarters] = useState<Persona[]>([]);
   const [mine, setMine] = useState<Persona[]>([]);
@@ -46,7 +48,7 @@ export function CompanionPanel({ onClose }: CompanionPanelProps): React.JSX.Elem
         if (!cancelled) setAgeState(status.state);
       })
       .catch(() => undefined);
-    Promise.all([getCompanion(), listStarters(), listMyPersonas()])
+    Promise.all([getCompanion(companionId), listStarters(), listMyPersonas()])
       .then(([current, personas, own]) => {
         if (cancelled) return;
         setCompanion(current);
@@ -60,7 +62,7 @@ export function CompanionPanel({ onClose }: CompanionPanelProps): React.JSX.Elem
     return () => {
       cancelled = true;
     };
-  }, []);
+  }, [companionId]);
 
   const save = async (changes: CompanionChanges): Promise<void> => {
     if (companion === null) return;
@@ -100,7 +102,7 @@ export function CompanionPanel({ onClose }: CompanionPanelProps): React.JSX.Elem
         const saved = await updatePersona(editing.id, draft);
         setMine((list) => list.map((p) => (p.id === saved.id ? saved : p)));
         // The companion playing it changes at once, so refresh what we show.
-        if (companion?.persona.id === saved.id) setCompanion(await getCompanion());
+        if (companion?.persona.id === saved.id) setCompanion(await getCompanion(companionId));
       } else {
         const saved = await createPersona(draft);
         setMine((list) => [...list, saved]);

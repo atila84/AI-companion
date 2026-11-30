@@ -1,0 +1,29 @@
+/* The design's only literal colours. Coral is for primary actions and memory, and little else. */
+:root {
+  color-scheme: dark;
+  --bg: #1b1018;
+  --deep: #140b11;
+  --raised: #281924;
+  --lift: #372331;
+  --line: #5a4152;
+  --text: #f6ebe4;
+  --soft: #c9b2b9;
+  --coral: #ff8f78;
+  --ink: #2a0f0c;
+  --warn: #f2b866;
+  --bad: #ff9d9d;
+  --display: "Gloock", Georgia, serif;
+  --body: system-ui, -apple-system, "Segoe UI", sans-serif;
+}
+
+* { box-sizing: border-box; }
+html, body, #root { height: 100%; }
+body { margin: 0; background: var(--bg); color: var(--text); font: 16px/1.5 var(--body); }
+h1, h2, h3 { font-family: var(--display); font-weight: 400; line-height: 1.12; text-wrap: balance; }
+button, input, textarea, select { font: inherit; color: inherit; }
+input, textarea, select { background: var(--deep); border: 1px solid var(--line); border-radius: 8px; padding: 0.55rem 0.7rem; min-width: 0; }
+button { cursor: pointer; background: var(--lift); border: 1px solid var(--line); border-radius: 8px; padding: 0.5rem 0.9rem; }
+button:disabled { opacity: 0.5; cursor: not-allowed; }
+a { color: inherit; text-underline-offset: 3px; }
+:focus-visible { outline: 2px solid var(--coral); outline-offset: 2px; }
+@media (prefers-reduced-motion: reduce) { * { transition: none !important; scroll-behavior: auto !important; } }

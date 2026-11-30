@@ -11,6 +11,7 @@ import {
   StreamChunkType,
   type CatalogEntry,
   type ChatMessage,
+  type Persona,
   type StoredMessage,
 } from "../types/chat";
 import { useDisclosures } from "../hooks/useDisclosures";
@@ -22,6 +23,10 @@ import { MessageList } from "./MessageList";
 interface ChatWindowProps {
   /** A saved chat to show and continue. `null` is an unsaved, one-off chat. */
   sessionId: string | null;
+  /** Who this chat is with, for the opening line and (unsaved) which character to try. */
+  character?: Persona;
+  /** Shown under the conversation, e.g. an invitation to sign up. */
+  footnote?: (userMessages: number) => React.ReactNode;
   /** Called after a saved turn finishes, so the chat list can re-sort by recency. */
   onTurnComplete?: () => void;
   /** Opens the published crisis protocol from a crisis message. */
@@ -40,7 +45,7 @@ function toChatMessage(stored: StoredMessage): ChatMessage {
   };
 }
 
-export function ChatWindow({ sessionId, onTurnComplete, onOpenProtocol, onActivity }: ChatWindowProps): React.JSX.Element {
+export function ChatWindow({ sessionId, character, footnote, onTurnComplete, onOpenProtocol, onActivity }: ChatWindowProps): React.JSX.Element {
   const disclosures = useDisclosures();
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [isStreaming, setIsStreaming] = useState(false);
@@ -108,7 +113,7 @@ export function ChatWindow({ sessionId, onTurnComplete, onOpenProtocol, onActivi
       // A saved chat sends only the new message (the server keeps the history);
       // an unsaved one resends everything, as before.
       const outgoing = sessionId === null ? wireConversation : wireConversation.slice(-1);
-      for await (const chunk of streamChatReply(outgoing, selection, undefined, sessionId ?? undefined)) {
+      for await (const chunk of streamChatReply(outgoing, selection, undefined, sessionId ?? undefined, sessionId === null ? character?.slug ?? undefined : undefined)) {
         if (chunk.type === StreamChunkType.Token && chunk.content) {
           setMessages((prev) => {
             const next = [...prev];
@@ -161,6 +166,8 @@ export function ChatWindow({ sessionId, onTurnComplete, onOpenProtocol, onActivi
 
   return (
     <div className="chat-window">
+      <details className="advanced">
+        <summary>Advanced: models</summary>
       <div className="model-toolbar">
         <CatalogPicker
           label="Chat"
@@ -184,13 +191,15 @@ export function ChatWindow({ sessionId, onTurnComplete, onOpenProtocol, onActivi
           emptyHint="none available — set COMFYUI_BASE_URL"
         />
       </div>
+      </details>
       {messages.length === 0 && (
         <div className="chat-intro" role="note" aria-label="About this chat">
           <strong>{disclosures.ai_notice}</strong> {disclosures.suitability_notice}
         </div>
       )}
-      <MessageList messages={messages} onOpenProtocol={onOpenProtocol} />
-      {error && <div className="chat-error">{error}</div>}
+      <MessageList messages={messages} greeting={character?.greeting} waiting={isStreaming} onOpenProtocol={onOpenProtocol} />
+      {footnote?.(messages.filter((m) => m.role === ChatRole.User).length)}
+      {error && <div className="chat-error" role="alert">{error}</div>}
       <MessageInput disabled={isStreaming} onSend={handleSend} />
     </div>
   );

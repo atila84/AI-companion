@@ -47,3 +47,8 @@ live database immediately; they remain in backups until those expire, so state a
 - Log lines containing `NOT recorded` or `NOT sent` (crisis events, usage events, receipts) mean a compliance or billing record is missing.
 - `a CANCELLED subscription was charged again` means a refund is owed.
 - Chargeback rate (keep under ~1%): `invoices` rows with `status = 'disputed'`.
+
+## Web app routing
+
+The web app has real URLs (`/meet/mara`, `/chat/<id>`). Serve `frontend/dist` and answer any path that is not a file or
+`/api/` with `index.html`, or a reload on those pages returns 404.

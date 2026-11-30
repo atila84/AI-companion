@@ -160,7 +160,7 @@ age and fair-use checks), the same companion its memory comes from; resolving it
 omitted; `CompanionService.resolve` is the only way from a client id to a companion (404 for missing and not-yours alike).
 `POST /api/companions` never enters `intimate` unless `mode` says so explicitly. Deleting takes its chats and memory.
 Pinned by `tests/integration/test_several_companions.py` and the `nothing_leaks_between_companions` recall scenario.
-A new user still gets an automatic default companion until the gallery exists (S7.5).
+The web app never creates a default companion; only callers that omit `companion_id` still do.
 
 **Characters (S7.3).** Eight starters (all women, 26 to 41, fictional) carry `tagline`, `vibe`, `greeting`, `avatar_key`, `age` and
 `appearance`. **None of it reaches the system prompt**: the first five are display only, and `appearance` (not public) only goes
@@ -527,6 +527,15 @@ Auth lives in `services/auth_service.py` (register, login, Google sign-in) and
   conversation threads; `auth_sessions` is login state. Every chat-session query joins through
   `companions` on `user_id`, and a missing and a not-yours id are the same 404.
 - Login takes equal time for unknown emails (`PasswordHasher.burn`), so never short-circuit it.
+
+### Web app shell (S7.4, S7.5)
+
+`App.tsx` is routes plus `Shell` (AI notice, safety, legal and **billing on every screen**: cancel must stay two clicks away; tests
+pin it). Pages are in `src/pages/`, session state in `src/state/auth.ts`; `Private` waits for the session check before redirecting.
+`startChatWith(slug)` is the one way into a chat with a character (resume the latest, else create). `/join?with=` and `/sign-in?with=`
+take **a slug only**, never an address. A greeting is display only: never stored, never sent. `ChatPage` closes a chat when leaving it.
+Colours live in `styles/tokens.css` only. Fonts are self-hosted. The product name is `config.ts::BRAND` (placeholder).
+The web server must answer unknown paths with `index.html`. New users get no automatic companion (`?existing_only=true`).
 
 ### Streaming
 

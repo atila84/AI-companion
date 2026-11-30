@@ -9,12 +9,33 @@ export async function listStarters(): Promise<Persona[]> {
   return (await response.json()) as Persona[];
 }
 
-/** The signed-in user's main companion. */
-export async function getCompanion(): Promise<Companion> {
+/** The signed-in user's companions, oldest first. Listing never creates one. */
+export async function listCompanions(): Promise<Companion[]> {
+  const response = await ensureOk(await apiFetch("/api/companions?existing_only=true"), "Could not load your companions");
+  return (await response.json()) as Companion[];
+}
+
+/** One of the signed-in user's companions; their first when no id is given. */
+export async function getCompanion(id?: string): Promise<Companion> {
   const response = await ensureOk(await apiFetch("/api/companions"), "Could not load your companion");
   const list = (await response.json()) as Companion[];
-  if (list.length === 0) throw new Error("No companion found");
-  return list[0];
+  const found = id ? list.find((c) => c.id === id) : list[0];
+  if (!found) throw new Error("No companion found");
+  return found;
+}
+
+/** Start a companion with its own chats and memory. Never enters the 18+ mode. */
+export async function createCompanion(personaId: string): Promise<Companion> {
+  const response = await ensureOk(
+    await apiFetch("/api/companions", { method: "POST", headers: JSON_HEADERS, body: JSON.stringify({ persona_id: personaId }) }),
+    "Could not start this companion",
+  );
+  return (await response.json()) as Companion;
+}
+
+/** Delete a companion with its chats and memory, for good. */
+export async function deleteCompanion(id: string): Promise<void> {
+  await ensureOk(await apiFetch(`/api/companions/${id}`, { method: "DELETE" }), "Could not delete the companion");
 }
 
 export interface CompanionChanges {

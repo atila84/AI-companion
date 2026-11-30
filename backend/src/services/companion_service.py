@@ -170,9 +170,15 @@ class CompanionService:
             created_at=companion.created_at,
         )
 
-    async def list_for_user(self, user_id: UUID) -> list[CompanionPublic]:
-        """Return a user's companions, creating the default on first call."""
-        return [await self._public(c) for c in await self._ensure_default(user_id)]
+    async def list_for_user(self, user_id: UUID, *, create_default: bool = True) -> list[CompanionPublic]:
+        """Return a user's companions, oldest first.
+
+        Args:
+            user_id: The signed-in user.
+            create_default: Give someone with none the default companion.
+        """
+        found = await (self._ensure_default(user_id) if create_default else self._companions.list_for_user(user_id))
+        return [await self._public(c) for c in found]
 
     async def update(self, user_id: UUID, companion_id: UUID, request: UpdateCompanionRequest) -> CompanionPublic:
         """Rename a companion, switch its persona, or change its mode.

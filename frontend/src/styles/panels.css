@@ -1,42 +1,12 @@
-* {
-  box-sizing: border-box;
-}
-
-body {
-  margin: 0;
-  font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
-  background: #f5f5f7;
-  color: #1a1a1a;
-}
-
-.app {
-  max-width: 1000px;
-  margin: 0 auto;
-  height: 100vh;
-  display: flex;
-  flex-direction: column;
-  padding: 1rem;
-}
-
-.app-header h1 {
-  margin: 0;
-  font-size: 1.25rem;
-}
-
-.disclosure {
-  margin: 0.25rem 0 1rem;
-  font-size: 0.8rem;
-  color: #666;
-}
-
+/* Chat and the settings panels. Colours come from tokens.css only. */
 .chat-window {
   flex: 1;
   display: flex;
   flex-direction: column;
   min-height: 0;
-  background: white;
+  background: var(--raised);
   border-radius: 12px;
-  border: 1px solid #e0e0e0;
+  border: 1px solid var(--line);
   overflow: hidden;
 }
 
@@ -45,7 +15,7 @@ body {
   flex-wrap: wrap;
   gap: 0.5rem 1rem;
   padding: 0.6rem 1rem;
-  border-bottom: 1px solid #e0e0e0;
+  border-bottom: 1px solid var(--line);
   font-size: 0.8rem;
 }
 
@@ -58,22 +28,22 @@ body {
 
 .catalog-picker-label {
   font-weight: 600;
-  color: #444;
+  color: var(--soft);
 }
 
 .catalog-picker select {
   max-width: 15rem;
   padding: 0.2rem 0.3rem;
   border-radius: 6px;
-  border: 1px solid #ccc;
-  background: white;
+  border: 1px solid var(--line);
+  background: var(--raised);
   font-family: inherit;
   font-size: 0.8rem;
 }
 
 .catalog-picker select:disabled {
-  background: #f0f0f0;
-  color: #999;
+  background: var(--raised);
+  color: var(--soft);
   cursor: not-allowed;
 }
 
@@ -96,14 +66,14 @@ body {
 
 .message--user {
   align-self: flex-end;
-  background: #2563eb;
-  color: white;
+  background: var(--lift);
+  color: var(--text);
 }
 
 .message--assistant {
   align-self: flex-start;
-  background: #eee;
-  color: #1a1a1a;
+  background: var(--raised);
+  color: var(--text);
 }
 
 .message-image,
@@ -116,7 +86,7 @@ body {
 
 .chat-error {
   padding: 0.5rem 1rem;
-  color: #b91c1c;
+  color: var(--bad);
   font-size: 0.85rem;
 }
 
@@ -124,7 +94,7 @@ body {
   display: flex;
   gap: 0.5rem;
   padding: 0.75rem;
-  border-top: 1px solid #e0e0e0;
+  border-top: 1px solid var(--line);
 }
 
 .message-input textarea {
@@ -132,7 +102,7 @@ body {
   resize: none;
   padding: 0.5rem;
   border-radius: 8px;
-  border: 1px solid #ccc;
+  border: 1px solid var(--line);
   font-family: inherit;
   font-size: 0.95rem;
 }
@@ -141,14 +111,14 @@ body {
   padding: 0 1.25rem;
   border-radius: 8px;
   border: none;
-  background: #2563eb;
-  color: white;
+  background: var(--coral);
+  color: var(--ink);
   font-weight: 600;
   cursor: pointer;
 }
 
 .message-input button:disabled {
-  background: #9ca3af;
+  background: var(--line);
   cursor: not-allowed;
 }
 
@@ -161,8 +131,8 @@ body {
   max-width: 340px;
   margin: 2rem auto;
   padding: 1.5rem;
-  background: white;
-  border: 1px solid #e0e0e0;
+  background: var(--raised);
+  border: 1px solid var(--line);
   border-radius: 12px;
 }
 
@@ -180,7 +150,7 @@ body {
 
 .auth-form input {
   padding: 0.5rem;
-  border: 1px solid #ccc;
+  border: 1px solid var(--line);
   border-radius: 6px;
   font: inherit;
 }
@@ -188,14 +158,14 @@ body {
 .auth-hint {
   margin: 0;
   font-size: 0.8rem;
-  color: #666;
+  color: var(--soft);
 }
 
 .link-button {
   background: none;
   border: none;
   padding: 0;
-  color: #3a5bd9;
+  color: var(--text);
   font: inherit;
   font-size: 0.85rem;
   cursor: pointer;
@@ -229,8 +199,8 @@ body {
   gap: 0.5rem;
   min-height: 0;
   padding: 0.75rem;
-  background: white;
-  border: 1px solid #e0e0e0;
+  background: var(--raised);
+  border: 1px solid var(--line);
   border-radius: 12px;
 }
 
@@ -255,7 +225,7 @@ body {
 }
 
 .session--active {
-  background: #eef1fb;
+  background: var(--raised);
 }
 
 .session-title {
@@ -284,7 +254,7 @@ body {
 .session-delete {
   background: none;
   border: none;
-  color: #999;
+  color: var(--soft);
   font-size: 1.1rem;
   cursor: pointer;
   visibility: hidden;
@@ -295,7 +265,7 @@ body {
 }
 
 .session-delete:hover {
-  color: #c0392b;
+  color: var(--bad);
 }
 
 .sidebar-footer {
@@ -304,7 +274,7 @@ body {
   justify-content: space-between;
   gap: 0.5rem;
   font-size: 0.75rem;
-  color: #666;
+  color: var(--soft);
 }
 
 .sidebar-email {
@@ -316,8 +286,8 @@ body {
 .memory-panel {
   flex: 1;
   overflow-y: auto;
-  background: #fff;
-  border: 1px solid #ddd;
+  background: var(--raised);
+  border: 1px solid var(--line);
   border-radius: 8px;
   padding: 1rem 1.25rem;
 }
@@ -338,7 +308,7 @@ body {
   font-size: 0.8rem;
   text-transform: uppercase;
   letter-spacing: 0.04em;
-  color: #666;
+  color: var(--soft);
 }
 
 .memory-list {
@@ -349,7 +319,7 @@ body {
 
 .memory-fact {
   padding: 0.5rem 0;
-  border-bottom: 1px solid #eee;
+  border-bottom: 1px solid var(--line);
 }
 
 .memory-fact-main {
@@ -365,8 +335,8 @@ body {
 
 .memory-badge {
   font-size: 0.7rem;
-  background: #eef;
-  color: #446;
+  background: var(--raised);
+  color: var(--soft);
   border-radius: 999px;
   padding: 0 0.5rem;
 }
@@ -391,13 +361,13 @@ body {
 }
 
 .memory-delete {
-  color: #b00020;
+  color: var(--bad);
 }
 
 .memory-footer {
   margin-top: 1.5rem;
   padding-top: 1rem;
-  border-top: 1px solid #eee;
+  border-top: 1px solid var(--line);
 }
 
 .memory-switch {
@@ -420,7 +390,7 @@ body {
   flex-direction: column;
   gap: 0.25rem;
   font-size: 0.8rem;
-  color: #555;
+  color: var(--soft);
 }
 
 .companion-fields input,
@@ -434,7 +404,7 @@ body {
   font-size: 0.8rem;
   text-transform: uppercase;
   letter-spacing: 0.04em;
-  color: #666;
+  color: var(--soft);
 }
 
 .persona-list {
@@ -452,15 +422,15 @@ body {
   gap: 0.25rem;
   text-align: left;
   padding: 0.75rem 1rem;
-  border: 1px solid #ddd;
+  border: 1px solid var(--line);
   border-radius: 8px;
-  background: #fff;
+  background: var(--raised);
   cursor: pointer;
 }
 
 .persona--current .persona-card {
-  border-color: #446;
-  background: #f4f4ff;
+  border-color: var(--line);
+  background: var(--raised);
 }
 
 .persona-name {
@@ -472,7 +442,7 @@ body {
 
 .persona-blurb {
   font-size: 0.85rem;
-  color: #555;
+  color: var(--soft);
 }
 
 .persona-form {
@@ -480,9 +450,9 @@ body {
   gap: 0.6rem;
   margin-top: 0.75rem;
   padding: 1rem;
-  border: 1px solid #ddd;
+  border: 1px solid var(--line);
   border-radius: 8px;
-  background: #fafafa;
+  background: var(--raised);
 }
 
 .persona-form label {
@@ -490,7 +460,7 @@ body {
   flex-direction: column;
   gap: 0.2rem;
   font-size: 0.8rem;
-  color: #555;
+  color: var(--soft);
 }
 
 .persona-form input,
@@ -509,9 +479,9 @@ body {
 .age-gate {
   margin: 1rem 0;
   padding: 0.75rem 1rem;
-  border: 1px solid #c9a227;
+  border: 1px solid var(--line);
   border-radius: 8px;
-  background: #fffbea;
+  background: var(--raised);
   display: grid;
   gap: 0.4rem;
   justify-items: start;
@@ -532,10 +502,10 @@ body {
 .crisis-card {
   margin: 0 0 0.6rem;
   padding: 0.75rem 1rem;
-  border-left: 4px solid #1f6feb;
+  border-left: 4px solid var(--text);
   border-radius: 6px;
-  background: #eef5ff;
-  color: #112;
+  background: var(--raised);
+  color: var(--text);
   font-size: 0.9rem;
 }
 
@@ -557,8 +527,8 @@ body {
 
 .protocol-urgent {
   padding: 0.6rem 0.8rem;
-  border-left: 4px solid #1f6feb;
-  background: #eef5ff;
+  border-left: 4px solid var(--text);
+  background: var(--raised);
   border-radius: 6px;
 }
 
@@ -571,7 +541,7 @@ body {
 
 .protocol-table th,
 .protocol-table td {
-  border: 1px solid #ddd;
+  border: 1px solid var(--line);
   padding: 0.4rem 0.6rem;
   text-align: left;
   vertical-align: top;
@@ -581,9 +551,9 @@ body {
   margin: 0.5rem 0 0;
   padding: 0.6rem 0.9rem;
   border-radius: 8px;
-  background: #f0f0f5;
+  background: var(--raised);
   font-size: 0.85rem;
-  color: #333;
+  color: var(--soft);
 }
 
 .break-reminder {
@@ -594,8 +564,8 @@ body {
   margin: 0 0 0.75rem;
   padding: 0.6rem 0.9rem;
   border-radius: 8px;
-  background: #eefaf0;
-  border: 1px solid #b7e1c1;
+  background: var(--raised);
+  border: 1px solid var(--line);
   font-size: 0.85rem;
 }
 
@@ -608,7 +578,7 @@ body {
   margin: 0.5rem 0;
   padding: 0.5rem 0.6rem;
   border-radius: 6px;
-  background: #f6f6f9;
+  background: var(--raised);
   font-size: 0.75rem;
 }
 
@@ -629,7 +599,7 @@ body {
 }
 
 .usage-row--near {
-  color: #a15c00;
+  color: var(--warn);
   font-weight: 600;
 }
 
@@ -637,22 +607,22 @@ body {
   height: 5px;
   margin-top: 0.4rem;
   border-radius: 3px;
-  background: #ddd;
+  background: var(--line);
   overflow: hidden;
 }
 
 .usage-bar {
   height: 100%;
-  background: #4a7;
+  background: var(--coral);
 }
 
 .usage-bar--near {
-  background: #d98a00;
+  background: var(--warn);
 }
 
 .usage-reset {
   margin-top: 0.25rem;
-  color: #a15c00;
+  color: var(--warn);
 }
 
 .plan-card {
@@ -670,7 +640,7 @@ body {
   margin: 0;
   padding-left: 1.1rem;
   font-size: 0.85rem;
-  color: #444;
+  color: var(--soft);
 }
 
 .billing-current {
@@ -680,9 +650,9 @@ body {
 .billing-manage {
   margin: 0.75rem 0;
   padding: 0.75rem 1rem;
-  border: 1px solid #ddd;
+  border: 1px solid var(--line);
   border-radius: 8px;
-  background: #fafafa;
+  background: var(--raised);
 }
 
 .billing-manage p {
@@ -691,9 +661,9 @@ body {
 }
 
 .billing-cancel {
-  background: #fff;
-  color: #b00020;
-  border: 1px solid #b00020;
+  background: var(--raised);
+  color: var(--bad);
+  border: 1px solid var(--bad);
 }
 
 .account-proof {
@@ -703,7 +673,7 @@ body {
   max-width: 22rem;
   margin-top: 1rem;
   font-size: 0.8rem;
-  color: #555;
+  color: var(--soft);
 }
 
 .account-proof input,
@@ -717,9 +687,9 @@ body {
   gap: 0.6rem;
   justify-items: start;
   padding: 0.75rem 1rem;
-  border: 1px solid #e3b4bb;
+  border: 1px solid var(--line);
   border-radius: 8px;
-  background: #fff6f7;
+  background: var(--raised);
 }
 
 .account-danger p {
@@ -747,7 +717,7 @@ body {
   gap: 0.25rem;
   width: 100%;
   font-size: 0.8rem;
-  color: #555;
+  color: var(--soft);
 }
 
 .account-fields input {
@@ -766,7 +736,7 @@ body {
   display: block;
   margin-top: 0.5rem;
   padding: 0.75rem 1rem;
-  border: 1px dashed #999;
+  border: 1px dashed var(--line);
   border-radius: 8px;
   background: none;
   color: inherit;

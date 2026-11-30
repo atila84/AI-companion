@@ -42,11 +42,15 @@ async def list_starters(service: CompanionService = Depends(get_companion_servic
 
 @router.get("/api/companions")
 async def list_companions(
+    existing_only: bool = False,
     user: UserPublic = Depends(get_current_user),
     service: CompanionService = Depends(get_companion_service),
 ) -> list[CompanionPublic]:
-    """List the signed-in user's companions, creating the default one on first call."""
-    return await service.list_for_user(user.id)
+    """List the signed-in user's companions, oldest first.
+
+    Creates the default one on first call, unless `existing_only`: the gallery lets people choose who they meet.
+    """
+    return await service.list_for_user(user.id, create_default=not existing_only)
 
 
 @router.patch("/api/companions/{companion_id}", dependencies=[Depends(require_csrf)])

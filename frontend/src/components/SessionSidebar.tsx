@@ -5,16 +5,10 @@ import { UsageMeter } from "./UsageMeter";
 interface SessionSidebarProps {
   sessions: ChatSession[];
   activeId: string | null;
-  email: string;
   onSelect: (id: string) => void;
   onNew: () => void;
   onRename: (id: string, title: string) => void;
   onDelete: (id: string) => void;
-  onSignOut: () => void;
-  onOpenMemory: () => void;
-  onOpenCompanion: () => void;
-  onOpenBilling: () => void;
-  onOpenAccount: () => void;
   /** Changes after every turn so the usage meter re-reads. */
   usageKey?: unknown;
 }
@@ -23,16 +17,10 @@ interface SessionSidebarProps {
 export function SessionSidebar({
   sessions,
   activeId,
-  email,
   onSelect,
   onNew,
   onRename,
   onDelete,
-  onSignOut,
-  onOpenMemory,
-  onOpenCompanion,
-  onOpenBilling,
-  onOpenAccount,
   usageKey,
 }: SessionSidebarProps): React.JSX.Element {
   const [editingId, setEditingId] = useState<string | null>(null);
@@ -45,7 +33,7 @@ export function SessionSidebar({
   };
 
   return (
-    <aside className="sidebar">
+    <div className="sidebar">
       <button className="sidebar-new" onClick={onNew}>
         + New chat
       </button>
@@ -90,26 +78,6 @@ export function SessionSidebar({
         ))}
       </ul>
       <UsageMeter refreshKey={usageKey} />
-      <button className="link-button sidebar-memory" onClick={onOpenAccount}>
-        Account
-      </button>
-      <button className="link-button sidebar-memory" onClick={onOpenBilling}>
-        Plan &amp; billing
-      </button>
-      <button className="link-button sidebar-memory" onClick={onOpenCompanion}>
-        Your companion
-      </button>
-      <button className="link-button sidebar-memory" onClick={onOpenMemory}>
-        What I remember
-      </button>
-      <div className="sidebar-footer">
-        <span className="sidebar-email" title={email}>
-          {email}
-        </span>
-        <button className="link-button" onClick={onSignOut}>
-          Sign out
-        </button>
-      </div>
-    </aside>
+    </div>
   );
 }

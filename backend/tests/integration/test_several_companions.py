@@ -333,3 +333,13 @@ async def test_deleting_takes_its_chats_and_memory_and_nothing_else(ada, pair, d
     assert await count("select count(*) from messages where session_id = :s", s=uuid.UUID(gone)) == 0
     assert await count("select count(*) from memory_facts where companion_id = :c", c=uuid.UUID(pair[0])) == 1
     assert [s["id"] for s in (await ada.get("/api/sessions")).json()] == [kept]
+
+
+async def test_a_new_user_can_choose_who_they_meet_first(ada) -> None:
+    only_existing = {"existing_only": "true"}
+    assert (await ada.get("/api/companions", params=only_existing)).json() == []
+    mara = await starter(ada, "mara")
+    made = (await ada.post("/api/companions", json={"persona_id": mara})).json()
+    await ada.post("/api/sessions", json={"companion_id": made["id"]})
+
+    assert [c["name"] for c in (await ada.get("/api/companions", params=only_existing)).json()] == ["Mara"]

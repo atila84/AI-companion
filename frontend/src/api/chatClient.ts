@@ -67,6 +67,7 @@ export async function fetchVideoModelCatalog(): Promise<VideoCatalogEntry[]> {
  *   defers to the backend's own routing / configured default.
  * @param signal - Optional abort signal to cancel an in-flight generation.
  * @param sessionId - A saved chat to continue. Omit for a one-off, unsaved chat.
+ * @param personaSlug - A character to try in an unsaved chat.
  * @yields Each `StreamChunk` sent by the backend, in order.
  */
 export async function* streamChatReply(
@@ -74,6 +75,7 @@ export async function* streamChatReply(
   selection: ModelSelection = {},
   signal?: AbortSignal,
   sessionId?: string,
+  personaSlug?: string,
 ): AsyncGenerator<StreamChunk> {
   const response = await apiFetch("/api/chat/stream", {
     method: "POST",
@@ -84,6 +86,7 @@ export async function* streamChatReply(
       image_model_id: selection.imageModelId,
       video_model_id: selection.videoModelId,
       session_id: sessionId,
+      persona_slug: personaSlug,
     } satisfies ChatRequest),
     signal,
   });

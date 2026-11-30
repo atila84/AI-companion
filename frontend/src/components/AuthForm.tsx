@@ -7,6 +7,8 @@ import { useDisclosures } from "../hooks/useDisclosures";
 import type { User } from "../types/chat";
 
 interface AuthFormProps {
+  /** Which side to open on. */
+  initialMode?: "login" | "register";
   onSignedIn: (user: User) => void;
   /** Chat without an account. Nothing is saved. */
   onContinueAnonymously: () => void;
@@ -15,8 +17,8 @@ interface AuthFormProps {
 }
 
 /** Sign in or create an account. Registration also signs the user in. */
-export function AuthForm({ onSignedIn, onContinueAnonymously, onOpenLegal }: AuthFormProps): React.JSX.Element {
-  const [mode, setMode] = useState<"login" | "register" | "forgot">("login");
+export function AuthForm({ initialMode = "login", onSignedIn, onContinueAnonymously, onOpenLegal }: AuthFormProps): React.JSX.Element {
+  const [mode, setMode] = useState<"login" | "register" | "forgot">(initialMode);
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [error, setError] = useState<string | null>(null);

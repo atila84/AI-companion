@@ -26,6 +26,8 @@ export interface ChatRequest {
   video_model_id?: string;
   /** A saved chat to continue; when set, `messages` holds only the new user message. */
   session_id?: string;
+  /** A character being tried without an account; unsaved chats only. */
+  persona_slug?: string;
 }
 
 export enum StreamChunkType {
@@ -133,6 +135,12 @@ export interface Persona {
   tone: string;
   system_text: string;
   default_mode: CompanionMode;
+  /** Presentation; empty for custom characters and the plain starters. */
+  tagline?: string;
+  vibe?: string;
+  greeting?: string;
+  avatar_key?: string;
+  age?: number | null;
 }
 
 /** The user's relationship with a persona. Mirrors backend `CompanionPublic`. */

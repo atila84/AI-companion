@@ -1,7 +1,11 @@
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
+import { BrowserRouter } from "react-router-dom";
+import "@fontsource/gloock/latin-400.css";
 import { App } from "./App";
-import "./styles/index.css";
+import "./styles/tokens.css";
+import "./styles/panels.css";
+import "./styles/shell.css";
 
 const rootElement = document.getElementById("root");
 if (!rootElement) {
@@ -10,6 +14,8 @@ if (!rootElement) {
 
 createRoot(rootElement).render(
   <StrictMode>
-    <App />
+    <BrowserRouter>
+      <App />
+    </BrowserRouter>
   </StrictMode>,
 );
