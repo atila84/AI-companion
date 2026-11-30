@@ -207,7 +207,9 @@ async def test_checking_a_limit_costs_one_query(ada, db_session) -> None:
     finally:
         event.remove(sync_engine, "before_cursor_execute", count)
 
-    assert len(statements) == 1, "one round trip to read the window"
+    per_user = [s for s in statements if "usage_events.user_id =" in s]
+    assert len(per_user) == 1, "one round trip to read the window"
+    assert len(statements) == 2, "and one for the budget free use shares (S7.9)"
 
 
 # --- S4.2.3: the user's own view ------------------------------------------------------------------------------------

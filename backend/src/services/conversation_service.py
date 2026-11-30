@@ -316,7 +316,8 @@ class ConversationService:
         )
 
     def _sweep_idle(
-        self, companion_id: UUID, current: UUID, persona: PersonaConfig | None, user_id: UUID | None = None
+        self, companion_id: UUID, current: UUID, persona: PersonaConfig | None, user_id: UUID | None = None,
+        model_id: str | None = None,
     ) -> None:
         """A new session has started: close earlier ones that were left without a close."""
         if self._summarizer is None:
@@ -324,18 +325,21 @@ class ConversationService:
         self._spawn(
             self._summarizer.close_idle_sessions(
                 companion_id=companion_id, exclude_session_id=current, persona=persona or PersonaConfig(),
-                user_id=user_id,
+                user_id=user_id, chat_model_id=model_id,
             ),
             "session-close-sweep",
         )
 
-    async def close_session(self, user_id: UUID, session_id: UUID, persona: PersonaConfig | None) -> None:
+    async def close_session(
+        self, user_id: UUID, session_id: UUID, persona: PersonaConfig | None, model_id: str | None = None
+    ) -> None:
         """The user is leaving a session: summarise it in the background so later sessions can recall it.
 
         Args:
             user_id: The signed-in user.
             session_id: The session being left.
             persona: The companion's persona, so routing matches the chat.
+            model_id: The model to summarise with; `None` uses the persona's usual routing.
 
         Raises:
             ChatSessionNotFoundError: Not found, or not the user's.
@@ -345,7 +349,7 @@ class ConversationService:
             return
         self._spawn(
             self._summarizer.close_session(
-                session_id=session_id, companion_id=session.companion_id, chat_model_id=None,
+                session_id=session_id, companion_id=session.companion_id, chat_model_id=model_id,
                 persona=persona or PersonaConfig(), user_id=user_id,
             ),
             "session-close",
@@ -405,7 +409,7 @@ class ConversationService:
         media: tuple[str, MediaType] | None = None
         crisis_turn = False
         if turn.first_turn:
-            self._sweep_idle(turn.companion_id, turn.session_id, persona, user_id)
+            self._sweep_idle(turn.companion_id, turn.session_id, persona, user_id, turn.request.model_id)
         if turn.memory_block or turn.session_summary or turn.earlier_sessions:
             persona = (persona or PersonaConfig()).model_copy(
                 update={

@@ -22,9 +22,10 @@ export class ApiError extends Error {
 /** Backend `detail` codes that deserve a sentence a person can act on. */
 const FRIENDLY_CODES: Record<string, string> = {
   age_verification_required:
-    "That is for verified adults (18+). Open \"Your companion\" and verify your age to use it.",
+    "That is for verified adults (18+). Open your companion's Settings and verify your age to use it.",
   age_verification_unavailable: "Age verification is not available yet, so 18+ features are switched off.",
   usage_limit_reached: "You have reached your usage limit for now.",
+  free_capacity_reached: "Free chat is full for now. Please come back a little later.",
   upgrade_required: "That is part of a paid plan.",
   already_subscribed: "You already have a subscription.",
   billing_unavailable: "Subscriptions are not available yet.",
@@ -125,10 +126,10 @@ export async function ensureOk(response: Response, fallback: string): Promise<Re
       const retryAfter = Number(response.headers.get("Retry-After"));
       const needed = response.headers.get("X-Required-Tier");
       if (code === "upgrade_required" && needed) {
-        message = `That needs the ${planName(needed)} plan. Open "Plan & billing" in the sidebar to upgrade.`;
+        message = `That needs the ${planName(needed)} plan. Open "Plan & billing" to upgrade.`;
       }
       if (code === "usage_limit_reached" && retryAfter > 0) {
-        message += ` More frees up in ${describeWait(retryAfter)}; your usage is shown in the sidebar.`;
+        message += ` More frees up in ${describeWait(retryAfter)}; your usage is shown under You.`;
       }
     }
   } catch {

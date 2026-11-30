@@ -320,6 +320,7 @@ class SessionSummarizer:
         exclude_session_id: UUID | None,
         persona: PersonaConfig,
         user_id: UUID | None = None,
+        chat_model_id: str | None = None,
     ) -> int:
         """Close the companion's other sessions that went quiet without being closed (a crash, a closed laptop).
 
@@ -345,7 +346,7 @@ class SessionSummarizer:
         closed = 0
         for session_id in ids:
             if await self.close_session(
-                session_id=session_id, companion_id=companion_id, chat_model_id=None, persona=persona, user_id=user_id
+                session_id=session_id, companion_id=companion_id, chat_model_id=chat_model_id, persona=persona, user_id=user_id
             ):
                 closed += 1
         return closed

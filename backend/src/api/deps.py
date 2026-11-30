@@ -61,6 +61,7 @@ from src.services.billing.entitlements import Entitlements
 from src.services.email.mailer import Mailer, shared_mailer
 from src.services.billing.providers import build_billing_provider
 from src.services.billing.service import BillingService
+from src.services.usage.free_tier import FreeTierPolicy
 from src.services.usage.fair_use import FairUseService
 from src.repositories.usage_repository import UsageRepository, usage_scope
 from src.services.usage.meter import DbUsageLog, UsageMeter
@@ -155,6 +156,14 @@ def get_fair_use_service(
 ) -> FairUseService:
     """Return the fair-use limiter, reading this request's usage in one query."""
     return FairUseService(usage, settings)
+
+
+def get_free_tier_policy(
+    usage: UsageRepository = Depends(get_usage_repository),
+    settings: Settings = Depends(get_settings),
+) -> FreeTierPolicy:
+    """Return what bounds free use: its model and its shared daily budget."""
+    return FreeTierPolicy(usage, settings)
 
 
 @lru_cache

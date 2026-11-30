@@ -5,12 +5,12 @@ from contextlib import AbstractAsyncContextManager, asynccontextmanager
 from datetime import datetime
 from uuid import UUID
 
-from sqlalchemy import case, func, select
+from sqlalchemy import case, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.db import get_session_factory
 from src.models.usage import UsageEvent, UsageRecord, UserCost, WindowUsage
-from src.repositories.orm import UsageEventRow
+from src.repositories.orm import UsageEventRow, UserRow
 
 
 class UsageRepository:
@@ -64,6 +64,24 @@ class UsageRepository:
             messages=int(row.messages), images=int(row.images), videos=int(row.videos),
             cost_micros=int(row.cost), oldest_at=row.oldest,
         )
+
+    async def free_cost_micros(self, since: datetime, paid_tiers: list[str]) -> int:
+        """What everyone without a paid plan cost together since `since`: **one query**.
+
+        Usage with no user counts as free: guests, and deleted accounts whose tier is no longer known.
+
+        Args:
+            since: Start of the window.
+            paid_tiers: Tiers whose usage does not count.
+        """
+        paid = select(UserRow.id).where(UserRow.tier.in_(paid_tiers))
+        total = await self._session.scalar(
+            select(func.coalesce(func.sum(UsageEventRow.cost_micros), 0)).where(
+                UsageEventRow.created_at >= since,
+                or_(UsageEventRow.user_id.is_(None), UsageEventRow.user_id.not_in(paid)),
+            )
+        )
+        return int(total or 0)
 
     async def cost_by_user(self, start: datetime, end: datetime, *, user_id: UUID | None = None) -> list[UserCost]:
         """Cost per user and kind for `[start, end)`: **one query** (the S4.2.1 acceptance criterion).

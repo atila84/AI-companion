@@ -13,6 +13,7 @@ from src.api.deps import (
     get_chat_persona,
     get_chat_service,
     get_entitlements,
+    get_free_tier_policy,
     get_conversation_service,
     get_optional_user,
 )
@@ -24,6 +25,7 @@ from src.services.age_verification.service import AgeVerificationService
 from src.api.rate_limit import RateLimiter
 from src.services.billing.entitlements import Entitlements, UpgradeRequiredError
 from src.services.chat_service import AGE_VERIFICATION_REQUIRED, ChatService
+from src.services.usage.free_tier import FreeCapacityReached, FreeTierPolicy
 from src.services.usage.fair_use import FairUseService, UsageLimitReached
 from src.services.chat_session_service import ChatSessionNotFoundError
 from src.services.conversation_service import ConversationService, InvalidTurnError
@@ -35,6 +37,8 @@ router = APIRouter(prefix="/api/chat", tags=["chat"])
 USAGE_LIMIT_REACHED = "usage_limit_reached"
 #: Stable code for "this needs a paid tier"; `X-Required-Tier` says which.
 UPGRADE_REQUIRED = "upgrade_required"
+#: Stable code for "free use has spent its shared budget for today"; paying users never see it.
+FREE_CAPACITY_REACHED = "free_capacity_reached"
 
 
 @router.post("/stream")
@@ -49,6 +53,7 @@ async def stream_chat(
     fair_use: FairUseService = Depends(get_fair_use_service),
     anonymous_limiter: RateLimiter = Depends(get_anonymous_chat_limiter),
     entitlements: Entitlements = Depends(get_entitlements),
+    free_tier: FreeTierPolicy = Depends(get_free_tier_policy),
 ) -> StreamingResponse:
     """Stream a companion reply as Server-Sent Events.
 
@@ -72,6 +77,7 @@ async def stream_chat(
         age: Answers whether the user is a verified adult.
         fair_use: Enforces the user's tier limits (S4.2.2).
         anonymous_limiter: Bounds what an anonymous visitor can cost, by client address.
+        free_tier: Decides which model free use runs on, and bounds what it costs in total (S7.9).
         entitlements: Refuses features the user's tier does not include (a no-op until billing is configured).
 
     Returns:
@@ -112,7 +118,15 @@ async def stream_chat(
 
     # Fair use (S4.2.2), decided before anything is saved or streamed. A crisis disclosure is never limited:
     # safety outranks quotas, exactly as it outranks the age gate.
+    tier = user.tier if user else None
     if not chat_service.is_crisis(request):
+        try:
+            await free_tier.check_capacity(tier)
+        except FreeCapacityReached as exc:
+            raise HTTPException(
+                status.HTTP_429_TOO_MANY_REQUESTS, FREE_CAPACITY_REACHED,
+                headers={"Retry-After": str(exc.retry_after_seconds)},
+            ) from None
         if user is None:
             retry = anonymous_limiter.check(http_request.client.host if http_request.client else "unknown")
             if retry is not None:
@@ -127,6 +141,9 @@ async def stream_chat(
                     status.HTTP_429_TOO_MANY_REQUESTS, USAGE_LIMIT_REACHED,
                     headers={"Retry-After": str(exc.retry_after_seconds), "X-Usage-Limit": exc.resource},
                 ) from None
+
+    # After every gate judged what was *asked for*. Fact extraction and summaries use the turn's model, so they follow.
+    request = request.model_copy(update={"model_id": free_tier.model_for(tier, request.model_id)})
 
     if request.session_id is None:
         return StreamingResponse(

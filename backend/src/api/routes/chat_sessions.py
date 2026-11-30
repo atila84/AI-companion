@@ -5,13 +5,14 @@ from uuid import UUID
 from fastapi import APIRouter, Depends, HTTPException, Query, Response, status
 
 from src.api.cookies import require_csrf
-from src.api.deps import get_session_persona, get_chat_session_service, get_conversation_service, get_current_user
+from src.api.deps import get_session_persona, get_chat_session_service, get_conversation_service, get_current_user, get_free_tier_policy
 from src.models.auth import UserPublic
 from src.personas.base import PersonaConfig
 from src.models.message import MessagePublic
 from src.models.chat_session import ChatSessionPublic, CreateChatSessionRequest, RenameChatSessionRequest
 from src.services.chat_session_service import ChatSessionNotFoundError, ChatSessionService
 from src.services.conversation_service import ConversationService
+from src.services.usage.free_tier import FreeTierPolicy
 
 router = APIRouter(prefix="/api/sessions", tags=["chat sessions"])
 
@@ -90,6 +91,7 @@ async def close_session(
     user: UserPublic = Depends(get_current_user),
     conversation: ConversationService = Depends(get_conversation_service),
     persona: PersonaConfig = Depends(get_session_persona),
+    free_tier: FreeTierPolicy = Depends(get_free_tier_policy),
 ) -> Response:
     """Tell the server the user has left this thread, so it is summarised for later recall.
 
@@ -97,7 +99,7 @@ async def close_session(
     call repeatedly or on an empty thread. 404 if it is not the user's.
     """
     try:
-        await conversation.close_session(user.id, session_id, persona)
+        await conversation.close_session(user.id, session_id, persona, free_tier.model_for(user.tier, None))
     except ChatSessionNotFoundError:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Session not found") from None
     return Response(status_code=status.HTTP_202_ACCEPTED)

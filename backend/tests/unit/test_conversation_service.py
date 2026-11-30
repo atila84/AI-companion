@@ -404,12 +404,15 @@ class FakeSummarizer:
     def __init__(self) -> None:
         self.closed: list[tuple[uuid.UUID, PersonaConfig]] = []
         self.swept: list[tuple[uuid.UUID | None, PersonaConfig]] = []
+        self.models: list[str | None] = []
 
     async def close_session(self, *, session_id, companion_id, chat_model_id, persona, user_id=None):  # noqa: ANN001, ANN201
         self.closed.append((session_id, persona))
+        self.models.append(chat_model_id)
 
-    async def close_idle_sessions(self, *, companion_id, exclude_session_id, persona, user_id=None):  # noqa: ANN001, ANN201
+    async def close_idle_sessions(self, *, companion_id, exclude_session_id, persona, user_id=None, chat_model_id=None):  # noqa: ANN001, ANN201
         self.swept.append((exclude_session_id, persona))
+        self.models.append(chat_model_id)
 
     async def summarize_if_due(self, **kw):  # noqa: ANN003, ANN201
         return False
@@ -780,3 +783,15 @@ def test_billing_off_means_no_window_and_billing_on_gives_free_users_one() -> No
     assert service("dev_stub").memory_window_days("free") == 14
     assert service("dev_stub").memory_window_days("companion") is None
     assert service("dev_stub").memory_window_days("mystery-tier") == 14, "an unknown tier gets the free limits"
+
+
+async def test_closing_and_sweeping_summarise_on_the_model_they_were_given() -> None:
+    """Otherwise a free user's summaries would run on the (expensive) default model."""
+    service, summarizer, pending = build_closing()
+
+    await service.close_session(ALICE, SESSION, PersonaConfig(), "free/model")
+    turn = await service.prepare_turn(ALICE, request("hello").model_copy(update={"model_id": "free/model"}))
+    _ = [c async for c in service.stream_turn(turn, PersonaConfig())]
+    await drain(pending)
+
+    assert summarizer.closed and summarizer.swept and summarizer.models == ["free/model", "free/model"]

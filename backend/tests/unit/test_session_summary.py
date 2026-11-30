@@ -394,3 +394,14 @@ async def test_a_summary_in_flight_when_memory_is_paused_is_discarded() -> None:
         Resolver(PauseDuringCall()), store.scope, history_limit=50, batch=20, model_id=None, timeout_seconds=5
     )
     assert await due_close(summarizer) is False and store.summary is None and store.commits == 0
+
+
+async def test_the_idle_sweep_runs_on_the_given_model(monkeypatch: pytest.MonkeyPatch) -> None:
+    summarizer, _, _, resolver = build(10)
+    monkeypatch.setattr(FakeUnit, "list_idle_unsummarized", lambda self, companion_id, **kw: _async([SESSION]), raising=False)
+
+    await summarizer.close_idle_sessions(
+        companion_id=COMPANION, exclude_session_id=None, persona=PersonaConfig(), chat_model_id="free/model"
+    )
+
+    assert resolver.asked == ["free/model"]

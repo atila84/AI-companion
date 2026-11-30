@@ -480,6 +480,9 @@ class Settings(BaseSettings):
         smtp_starttls: Upgrade the connection with STARTTLS.
         email_from: The From address on every email. Must be one the SMTP provider is allowed to send as.
         past_due_grace_days: How long a failed renewal keeps paid access before the subscription lapses.
+        free_model_id: The text model guests and free users run on, chat and background work alike, whatever the
+            client asks for. Must be in the catalog and not uncensored. `None` (development only) enforces nothing.
+        free_daily_budget_usd: What guests and free users may cost together in any 24 hours. **[VALIDATE]**
         fair_use_enabled: Enforce per-tier usage limits (S4.2.2). Turn off only for local development.
         tier_limits: Per-tier limits (`TierLimits`). A user whose tier is not listed gets the `free` limits.
         fair_use_window_hours: Length of the rolling window the limits apply to.
@@ -563,6 +566,8 @@ class Settings(BaseSettings):
     smtp_starttls: bool = True
     email_from: str = "AI Companion <receipts@localhost>"
     fair_use_enabled: bool = True
+    free_model_id: str | None = None
+    free_daily_budget_usd: float | None = Field(default=10.0, ge=0)
     tier_limits: dict[str, TierLimits] = Field(default_factory=_default_tier_limits)
     fair_use_window_hours: int = Field(default=24, gt=0, le=168)
     anonymous_chat_max_requests: int = Field(default=20, gt=0)
@@ -575,6 +580,17 @@ class Settings(BaseSettings):
     cors_allow_origins: list[str] = ["http://localhost:5173"]
 
     model_config = SettingsConfigDict(env_file=".env", env_file_encoding="utf-8")
+
+    @model_validator(mode="after")
+    def _free_model_is_usable(self) -> "Settings":
+        """Free chat must never be the way into an uncensored model, nor point at one that does not exist."""
+        if self.free_model_id is not None:
+            entry = next((e for e in self.model_catalog if e.id == self.free_model_id), None)
+            if entry is None:
+                raise ValueError(f"FREE_MODEL_ID {self.free_model_id!r} is not in the model catalog")
+            if entry.uncensored:
+                raise ValueError(f"FREE_MODEL_ID {self.free_model_id!r} is uncensored; free chat must not be")
+        return self
 
     @model_validator(mode="after")
     def _production_is_safe(self) -> "Settings":
@@ -592,6 +608,10 @@ class Settings(BaseSettings):
             problems.append("BILLING_WEBHOOK_SECRET is required once billing is on (webhooks must be signed)")
         if self.email_backend == "console":
             problems.append("EMAIL_BACKEND=console delivers nothing: receipts and password resets would silently vanish")
+        if self.free_model_id is None:
+            problems.append("FREE_MODEL_ID is required: without it every visitor runs on the default model")
+        if self.free_daily_budget_usd is None or not self.fair_use_enabled:
+            problems.append("FREE_DAILY_BUDGET_USD and FAIR_USE_ENABLED must be on: they bound what free use can cost")
         insecure = [o for o in [*self.cors_allow_origins, self.frontend_base_url] if not o.startswith("https://")]
         if insecure:
             problems.append(f"origins must be https:// in production (got {insecure})")

@@ -18,6 +18,7 @@ from src.api.deps import (
     get_age_verification_service,
     get_chat_persona,
     get_fair_use_service,
+    get_free_tier_policy,
     get_optional_user,
     get_provider_resolver,
 )
@@ -26,6 +27,16 @@ from src.models.chat import ChatMessage, ChatRole
 from src.personas.base import PersonaConfig
 from src.services.providers.base import CompanionModelProvider, ProviderConfig
 from src.services.providers.exceptions import ProviderAPIError
+
+
+class _NoFreeTier:
+    """No free-tier rules: those are tested in `test_free_tier.py`."""
+
+    def model_for(self, tier: str | None, requested: str | None) -> str | None:
+        return requested
+
+    async def check_capacity(self, tier: str | None) -> None:
+        return None
 
 
 class _FakeProvider(CompanionModelProvider):
@@ -75,6 +86,14 @@ def app_module():
 class _NoLimits:
     async def check(self, *args: object, **kwargs: object) -> None:
         return None
+
+
+@pytest.fixture(autouse=True)
+def no_free_tier_rules(app_module):  # noqa: ANN001, ANN201
+    """These tests have no database, and the shared budget reads it."""
+    app_module.dependency_overrides[get_free_tier_policy] = lambda: _NoFreeTier()
+    yield
+    app_module.dependency_overrides.pop(get_free_tier_policy, None)
 
 
 class _Age:

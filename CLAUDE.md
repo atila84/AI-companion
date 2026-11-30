@@ -358,6 +358,13 @@ cannot be attributed, are bounded per IP (`anonymous_chat_max_requests` per wind
 against unit economics (`VISION.md` §5); "free = no media" is an *entitlement* and belongs to S4.1.2, not here.
 CORS must **expose** `Retry-After` / `X-Usage-Limit` (`main.py`), or the browser cannot read them: found live.
 
+**Free use is bounded in total (S7.9).** `services/usage/free_tier.py`: guests, and free users once billing is configured, run on
+`FREE_MODEL_ID` whatever the client asks for (chat, extraction, summaries, and the summary written when a chat closes), applied after
+every gate judged what was *asked for*. Guests and free users together stop at `FREE_DAILY_BUDGET_USD` per rolling 24 h (429
+`free_capacity_reached`, nothing saved); paying users neither count nor wait, and a crisis disclosure is never limited. An unknown
+tier is free. Production refuses to start without both, and an uncensored free model is refused everywhere. Anything new that
+calls a model in the background must pass the turn's model on. Chosen by test: `openrouter/llama-3.1-8b-instruct` scored 24/25 on the real recall eval.
+
 ### Billing and tiers (S4.1.2)
 
 `services/billing/` is the payment seam: `BillingProvider` (`create_checkout`, `parse_webhook`, `cancel`), `BILLING_PROVIDER`

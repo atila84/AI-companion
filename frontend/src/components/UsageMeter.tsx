@@ -42,6 +42,7 @@ export function UsageMeter({ refreshKey }: UsageMeterProps): React.JSX.Element |
   return (
     <div className="usage-meter" aria-label="Your usage">
       <div className="usage-title">Your usage, last {usage.window_hours} hours</div>
+      {usage.tier === "free" && <div className="usage-note">Free, early access: limits may change.</div>}
       <ul className="usage-list">{rows}</ul>
       {showBudget && (
         <div className="usage-budget" role="progressbar" aria-valuenow={Math.min(100, usage.budget_used_percent ?? 0)} aria-valuemin={0} aria-valuemax={100} aria-label="Fair-use budget">

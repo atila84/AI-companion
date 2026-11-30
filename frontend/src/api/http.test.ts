@@ -143,7 +143,7 @@ describe("usage limits", () => {
     expect(error.code).toBe("usage_limit_reached");
     expect(error.message).toMatch(/usage limit/);
     expect(error.message).toMatch(/about 3 hours/);
-    expect(error.message).toMatch(/sidebar/);
+    expect(error.message).toMatch(/under You/);
   });
 
   it("still says something useful when there is no Retry-After", async () => {
@@ -174,7 +174,7 @@ describe("upgrade required", () => {
     const error = await ensureOk(refused, "Chat request failed").catch((e) => e);
 
     expect(error.code).toBe("upgrade_required");
-    expect(error.message).toBe('That needs the Intimate plan. Open "Plan & billing" in the sidebar to upgrade.');
+    expect(error.message).toBe('That needs the Intimate plan. Open "Plan & billing" to upgrade.');
   });
 
   it("still says something useful without the header", async () => {

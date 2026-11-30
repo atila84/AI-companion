@@ -11,7 +11,7 @@ from tests.conftest import TEST_ENCRYPTION_KEY
 
 SAFE = dict(
     anthropic_api_key="x", database_url="postgresql+asyncpg://localhost/x", message_encryption_keys=TEST_ENCRYPTION_KEY,
-    app_env="production", auth_cookie_secure=True, email_backend="smtp",
+    free_model_id="openrouter/llama-3.1-8b-instruct", app_env="production", auth_cookie_secure=True, email_backend="smtp",
     cors_allow_origins=["https://app.example.com"], frontend_base_url="https://app.example.com",
 )
 
@@ -32,6 +32,11 @@ def test_a_safe_production_config_starts() -> None:
         ({"billing_provider": "dev_stub", "billing_webhook_secret": SecretStr("s")}, "BILLING_PROVIDER"),
         ({"billing_provider": "dev_stub"}, "BILLING_WEBHOOK_SECRET"),
         ({"email_backend": "console"}, "EMAIL_BACKEND"),
+        ({"free_model_id": None}, "FREE_MODEL_ID"),
+        ({"free_model_id": "nope/nope"}, "not in the model catalog"),
+        ({"free_model_id": "ollama/dolphin-llama3"}, "uncensored"),
+        ({"free_daily_budget_usd": None}, "FREE_DAILY_BUDGET_USD"),
+        ({"fair_use_enabled": False}, "FAIR_USE_ENABLED"),
         ({"cors_allow_origins": ["http://localhost:5173"]}, "https://"),
         ({"frontend_base_url": "http://app.example.com"}, "https://"),
     ],

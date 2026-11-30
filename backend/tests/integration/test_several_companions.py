@@ -189,7 +189,7 @@ async def test_closing_a_chat_uses_that_chats_companion(app, ada, pair) -> None:
     seen: list[PersonaConfig] = []
 
     class Conversation:
-        async def close_session(self, user_id: object, session_id: object, persona: PersonaConfig) -> None:
+        async def close_session(self, user_id: object, session_id: object, persona: PersonaConfig, model_id: str | None) -> None:
             seen.append(persona)
 
     session = await chat_with(ada, pair[1])

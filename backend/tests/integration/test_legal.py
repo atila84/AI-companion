@@ -38,6 +38,7 @@ def production(app) -> None:  # noqa: ANN001
     app.dependency_overrides[get_settings] = lambda: Settings(  # type: ignore[call-arg]
         _env_file=None, anthropic_api_key="x", database_url=os.environ["DATABASE_URL"],
         message_encryption_keys=TEST_ENCRYPTION_KEY, app_env="production", auth_cookie_secure=True, email_backend="smtp",
+        free_model_id="openrouter/llama-3.1-8b-instruct",
         cors_allow_origins=["https://a.example.com"], frontend_base_url="https://a.example.com",
     )
 

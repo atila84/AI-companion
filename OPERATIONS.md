@@ -52,3 +52,8 @@ live database immediately; they remain in backups until those expire, so state a
 
 The web app has real URLs (`/meet/mara`, `/chat/<id>`). Serve `frontend/dist` and answer any path that is not a file or
 `/api/` with `index.html`, or a reload on those pages returns 404.
+
+## Free use
+
+`FREE_MODEL_ID` and `FREE_DAILY_BUDGET_USD` are required in production. When the budget is spent, guests and free users get a
+"come back later" message; paying users do not notice. Watch `scripts/usage_report.py` and raise it deliberately.
