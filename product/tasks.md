@@ -329,14 +329,14 @@ S7.10, S7.3, S7.4, S7.9, S7.5, S7.6, S7.7, S7.8.*
 
 | id | Story | Status |
 |---|---|---|
-| S7.1 | As the owner, I can click through the whole user journey before any product code changes | `WIP` |
+| S7.1 | As the owner, I can click through the whole user journey before any product code changes | `DONE` |
 | S7.2 | As a user, I can have several companions, each with its own chats, mode and memory | `DONE` |
 | S7.3 | As a visitor, I meet characters with faces, a story and an opening line | `DONE` |
 | S7.4 | As a user, the app has one coherent design and real, linkable pages that work on a phone | `DONE` |
 | S7.5 | As a visitor, I browse, meet and try a character, and it is still mine after I sign up | `DONE` |
-| S7.6 | As a user, I see what my companion just remembered and can edit or forget it there | `TODO` |
-| S7.7 | As a user, I create my own character in short guided steps | `TODO` |
-| S7.8 | As a user, I return to my companions, and upgrades and age checks appear only where they matter | `TODO` |
+| S7.6 | As a user, I see what my companion just remembered and can edit or forget it there | `DONE` |
+| S7.7 | As a user, I create my own character in short guided steps | `DONE` |
+| S7.8 | As a user, I return to my companions, and upgrades and age checks appear only where they matter | `DONE` |
 | S7.9 | As an operator, free chat is generous but runs on a capped model and a capped daily budget | `DONE` |
 | S7.10 | As an operator, generated media is never explicit without a result check, shows adults only, and stays on our machine unless the user chooses otherwise | `DONE` |
 
