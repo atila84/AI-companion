@@ -409,7 +409,7 @@ every finished image; defaults split by verification.*
 | S8.1 | As a user, asking for a picture in my own words gets a picture, never text pretending to be one | `DONE` |
 | S8.2 | As a verified adult, I can get explicit pictures, and every picture is checked before anyone sees it | `BLOCKED` |
 | S8.3 | As a user, I get free models by default and can see and change which model I am using | `DONE` |
-| S8.4 | As a user, my companion understands when I want a picture or video, and of what, the way a person would | `TODO` |
+| S8.4 | As a user, my companion understands when I want a picture or video, and of what, the way a person would | `DONE` |
 
 - **S8.1 AC**: "i want a sexy pic from you", "can I have a selfie", "could you take a photo of yourself" are image requests;
   "I get the picture" and "take a look at this picture" are not; no reply ever contains a bracketed fake image
