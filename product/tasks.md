@@ -406,7 +406,7 @@ every finished image; defaults split by verification.*
 
 | id | Story | Status |
 |---|---|---|
-| S8.1 | As a user, asking for a picture in my own words gets a picture, never text pretending to be one | `TODO` |
+| S8.1 | As a user, asking for a picture in my own words gets a picture, never text pretending to be one | `DONE` |
 | S8.2 | As a verified adult, I can get explicit pictures, and every picture is checked before anyone sees it | `TODO` |
 | S8.3 | As a user, I get free models by default and can see and change which model I am using | `TODO` |
 
