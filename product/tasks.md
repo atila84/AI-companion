@@ -407,7 +407,7 @@ every finished image; defaults split by verification.*
 | id | Story | Status |
 |---|---|---|
 | S8.1 | As a user, asking for a picture in my own words gets a picture, never text pretending to be one | `DONE` |
-| S8.2 | As a verified adult, I can get explicit pictures, and every picture is checked before anyone sees it | `TODO` |
+| S8.2 | As a verified adult, I can get explicit pictures, and every picture is checked before anyone sees it | `BLOCKED` |
 | S8.3 | As a user, I get free models by default and can see and change which model I am using | `DONE` |
 
 - **S8.1 AC**: "i want a sexy pic from you", "can I have a selfie", "could you take a photo of yourself" are image requests;
@@ -415,6 +415,14 @@ every finished image; defaults split by verification.*
 - **S8.2 AC**: youth-coded and non-consent requests are refused for everyone, as before; an image is shown only if the
   checker passed it (no face, an apparent age under 25, an error or a timeout all mean no); unrequested nudity is never
   shown; the age estimator rejected every under-18 face of its evaluation set before being enabled; sexual video stays refused
+- **S8.2 blocked (2026-12-14)**: no local age estimator is safe enough. Candidates checked: research-only or
+  non-commercial weights (yu4u, InsightFace, DeepFace), no stated licence (FairFace's, nateraw), unclear training data
+  (MiVOLO); the OpenVINO model excludes children by design. The best on paper (dima806/facial_age_image_detection,
+  Apache-2.0 declared) was measured on the FairFace validation set (10,954 faces, CC BY 4.0): flagging "possibly 25 or
+  younger" at p>0.5 missed 145 of 2,736 under-20 faces; the only threshold that missed none (p>0.05) also rejected
+  ~100% of adults aged 20-49. Real photos only; generated images would be harder. Unblocks with a commercial checker
+  (images then leave the machine: privacy policy and vendor terms) or a model trained and licensed for this.
+  Until then sexual media is refused for everyone, with a reply in the chat.
 - **S8.3 AC**: verified adults default to free local uncensored models, everyone else to a free censored one; the model in
   use is visible in the chat, and 18+ models are shown locked to people who are not verified
 
