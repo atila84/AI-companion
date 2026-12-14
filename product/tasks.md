@@ -258,10 +258,22 @@ S4.1.1 waits on an external approval, because it needs no money and builds on S7
 
 | id | Story | Status |
 |---|---|---|
-| S5.1 | SEO-oriented marketing site (also hosts the published crisis protocol) | `DEFERRED` |
+| S5.1 | As a visitor arriving from a search, I see real pages about the characters and how we keep people safe | `TODO` |
 | S5.2 | As a user, I can share a character I wrote, and whoever opens the link can make it theirs | `DONE` |
 | S5.3 | Community presence | `DEFERRED` |
 | S5.4 | As an operator, anyone can report a shared character, and I can see what share links bring in | `DONE` |
+
+**S5.1: the public pages are real HTML, not an empty app shell.** Search engines and link previews read the HTML
+the server sends, and an SPA sends `<div id="root"></div>`. `scripts/build_site.py` runs after `npm run build` and writes
+static pages into `frontend/dist`: home (`/`), one per starter (`/meet/<slug>`), `/safety` (disclosures + crisis protocol,
+so the SB 243 protocol is published as a crawlable page) and `/legal`, plus `sitemap.xml` and `robots.txt`. Each page has
+its own title, description, canonical URL and preview tags; the app takes over when it loads. Content comes from the same
+sources the API serves (starters from the database, the Markdown files), so the site cannot drift from the product.
+- Everything else falls back to `app.html`, a copy of the shell marked `noindex`: chats, accounts and shared links are
+  never indexed, whatever a crawler finds.
+- **AC**: every public page answers with its own content and tags before any JavaScript runs
+- **AC**: the crisis protocol page contains the resources the companion gives, from the same file
+- **AC**: no private route is in the sitemap, and every page not prerendered is `noindex`
 
 **S5.2: a share is a link to one of your own characters, never a public listing.**
 - The owner turns sharing on for one custom persona and gets an unguessable link (`/shared/<token>`); turning it off

@@ -241,6 +241,16 @@ one useful next step. **Fact extraction is measured, not assumed**: `scripts/ext
 (`ModelCatalogEntry.extraction_examples`) took llama-3.1-8b from 64% to 83% on unseen sentences and made dolphin-llama3 invent facts
 for 15 of 16, so they are per model. The recall eval's 96% overstates facts mentioned in passing.
 
+### Public pages for search (S5.1)
+
+`scripts/build_site.py` (after `npm run build`) prerenders `/`, `/meet/<slug>`, `/safety`, `/legal`, `sitemap.xml` and `robots.txt`
+into `frontend/dist` (`services/site/`: `pages.py` pure, `build.py` I/O, `markdown.py` mirrors `components/markdown.tsx`). Content
+comes from the same sources the app uses: starters from the database, texts from `services/site/sources.py` (which the API
+routes read too). Every route that is not prerendered is served `app.html`, the shell marked `noindex`, so chats, accounts and
+shared links are never indexed; `PRIVATE_PREFIXES` is also `robots.txt`. All text is escaped. A new public page means a
+`SitePage` in `build_pages`; a new private route means a prefix in `PRIVATE_PREFIXES`. The app keeps the arrival page's title
+and uses `BRAND` after navigating.
+
 ### Shared characters (S5.2)
 
 `POST/DELETE /api/personas/{id}/share`, public `GET /api/shared/{token}`, `POST /api/shared/{token}/copy`

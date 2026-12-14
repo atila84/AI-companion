@@ -1,18 +1,17 @@
 """Public safety information (S3.2.1): the crisis protocol SB 243 requires us to publish."""
 
 from functools import lru_cache
-from pathlib import Path
 
 from fastapi import APIRouter
 from pydantic import BaseModel, Field
 
 from src.services.safety.disclosures import AI_NOTICE, SUITABILITY_NOTICE
+from src.services.site.sources import CRISIS_PROTOCOL_FILE, DISCLOSURES_FILE
 
 router = APIRouter(prefix="/api/safety", tags=["safety"])
 
-_SAFETY_DIR = Path(__file__).resolve().parent.parent.parent / "services" / "safety"
-_PROTOCOL_FILE = _SAFETY_DIR / "CRISIS_PROTOCOL.md"
-_DISCLOSURES_FILE = _SAFETY_DIR / "DISCLOSURES.md"
+_PROTOCOL_FILE = CRISIS_PROTOCOL_FILE
+_DISCLOSURES_FILE = DISCLOSURES_FILE
 
 
 class CrisisProtocol(BaseModel):

@@ -51,8 +51,22 @@ live database immediately; they remain in backups until those expire, so state a
 
 ## Web app routing
 
-The web app has real URLs (`/meet/mara`, `/chat/<id>`). Serve `frontend/dist` and answer any path that is not a file or
-`/api/` with `index.html`, or a reload on those pages returns 404.
+The web app has real URLs (`/meet/mara`, `/chat/<id>`). Build it in two steps, every deploy, in this order:
+
+```bash
+cd frontend && npm run build
+cd ../backend && PYTHONPATH=. python ../scripts/build_site.py   # reads the starters from DATABASE_URL, uses FRONTEND_BASE_URL
+```
+
+The second step prerenders the public pages (S5.1) so search engines and link previews get real content: home, every
+`/meet/<slug>`, `/safety` (the published crisis protocol), `/legal`, plus `sitemap.xml` and `robots.txt`. Run it again
+after a starter or a published text changes; it refuses a `dist` it already filled in, so rebuild the frontend first.
+
+Serve `frontend/dist` with this rule: **the file, else `<path>/index.html`, else `app.html`** (never `index.html`, which is
+now the home page; `app.html` is the app marked `noindex`). `/api/` goes to the backend.
+
+- nginx: `location / { try_files $uri $uri/index.html /app.html; }`
+- Caddy: `try_files {path} {path}/index.html /app.html` then `file_server`
 
 ## Free use
 

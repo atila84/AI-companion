@@ -3,7 +3,6 @@
 from collections.abc import Awaitable, Callable
 from datetime import datetime
 from functools import lru_cache
-from pathlib import Path
 
 from fastapi import APIRouter, Depends, HTTPException, status
 from pydantic import BaseModel, ConfigDict, Field
@@ -12,12 +11,12 @@ from src.api.cookies import require_csrf
 from src.api.deps import get_commit, get_current_user, get_user_repository
 from src.models.auth import UserPublic
 from src.repositories.user_repository import UserRepository
+from src.services.site.sources import PRIVACY_FILE, TERMS_FILE
 
 router = APIRouter(prefix="/api/legal", tags=["legal"])
 
 #: Bump this whenever TERMS.md or PRIVACY.md change in a way that matters: every user is then asked to accept again.
 LEGAL_VERSION = "2026-11-30"
-_DIR = Path(__file__).resolve().parent.parent.parent / "legal"
 
 
 class LegalDocuments(BaseModel):
@@ -49,8 +48,8 @@ class AcceptRequest(BaseModel):
 def _documents() -> LegalDocuments:
     return LegalDocuments(
         version=LEGAL_VERSION,
-        terms_markdown=(_DIR / "TERMS.md").read_text(encoding="utf-8"),
-        privacy_markdown=(_DIR / "PRIVACY.md").read_text(encoding="utf-8"),
+        terms_markdown=TERMS_FILE.read_text(encoding="utf-8"),
+        privacy_markdown=PRIVACY_FILE.read_text(encoding="utf-8"),
     )
 
 

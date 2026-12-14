@@ -95,3 +95,9 @@
 .looks button { padding: 0; border: 2px solid transparent; background: none; }
 .looks button[aria-pressed="true"] { border-color: var(--text); }
 @media (min-width: 640px) { .create { grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); } .create-preview { max-width: none; } }
+
+/* Prerendered public pages (S5.1): shown until the app takes over, and to anything that reads HTML without running it. */
+.site-static img { max-width: 100%; height: auto; border-radius: 12px; }
+.site-characters { list-style: none; padding: 0; display: grid; gap: 1rem; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); }
+.site-characters a { display: grid; gap: 0.3rem; }
+.site-characters span { color: var(--soft); font-size: 0.85rem; }

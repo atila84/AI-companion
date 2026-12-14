@@ -159,6 +159,17 @@ describe("signing up or in", () => {
   });
 });
 
+describe("the page title (S5.1)", () => {
+  it("keeps the prerendered title on arrival and uses the product name after moving on", async () => {
+    document.title = "Mara: Night-shift radio host | Ember";
+    open("/meet/mara");
+    await screen.findByRole("heading", { name: "Mara" });
+    expect(document.title).toBe("Mara: Night-shift radio host | Ember");
+    await userEvent.click(screen.getByRole("link", { name: "All characters" }));
+    await waitFor(() => expect(document.title).toBe("Ember"));
+  });
+});
+
 describe("a shared character (S5.2)", () => {
   const TOKEN = "AbCdEf0123456789_-xyZ";
   const VEGA = { name: "Vega", backstory: "A retired starship captain.", personality: "Gruff.", tone: "Dry.", system_text: "", default_mode: "companionship" as const, avatar_key: "dusk" };

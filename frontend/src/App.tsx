@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Link, Navigate, NavLink, Outlet, Route, Routes, useLocation, useNavigate, useParams } from "react-router-dom";
 import { getCurrentUser, verifyEmail } from "./api/authClient";
 import { takeResetToken, takeVerifyToken } from "./api/resetLink";
@@ -25,6 +25,19 @@ import { SignInPage } from "./pages/SignInPage";
 import { TryPage } from "./pages/TryPage";
 import { YouPage } from "./pages/YouPage";
 import { AuthContext, useAuth, type Auth, type AuthState } from "./state/auth";
+import { BRAND } from "./config";
+
+/**
+ * Keep the tab title of the page the visitor arrived on (prerendered for search engines, S5.1), and use the product
+ * name once they move inside the app, so a character's title never sticks to another page.
+ */
+function useTitleAfterNavigation(): void {
+  const { pathname } = useLocation();
+  const first = useRef(pathname);
+  useEffect(() => {
+    if (pathname !== first.current) document.title = BRAND;
+  }, [pathname]);
+}
 
 /** Pages that need an account. Waits for the session check so a reload never bounces a signed-in person. */
 function Private(): React.JSX.Element {
@@ -113,6 +126,7 @@ export function App(): React.JSX.Element {
   const [verifyNotice, setVerifyNotice] = useState<string | null>(null);
   const breakReminder = useBreakReminder();
   const navigate = useNavigate();
+  useTitleAfterNavigation();
 
   // On load: confirm the address if the page was opened from a verification link, then find out whether the
   // browser still holds a valid session (after, so the user it returns already shows as verified).
