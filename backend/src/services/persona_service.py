@@ -14,6 +14,7 @@ That is checked when sharing and again on every read, so an edit cannot slip pas
 
 import secrets
 from collections.abc import Awaitable, Callable
+from datetime import datetime, timedelta, timezone
 from typing import cast
 from uuid import UUID
 
@@ -25,13 +26,19 @@ from src.models.companion import (
     SharedPersonaPublic,
     UpdatePersonaRequest,
 )
+from src.models.share import ReportReason
 from src.repositories.companion_repository import CompanionRepository, PersonaRepository
+from src.repositories.share_event_repository import ShareEventRepository
 from src.services.safety.media_policy import is_non_consent, is_sexual
 
 #: Bounds storage and the size of a persona list per user.
 MAX_CUSTOM_PERSONAS = 20
 #: How many a user may write without a plan that includes persona authoring.
 FREE_CUSTOM_PERSONAS = 1
+#: Reports (any reason) since the last review that suspend sharing (S5.4). A report of a minor suspends at once.
+SHARE_REPORT_THRESHOLD = 3
+#: A copy by an account younger than this counts as a sign-up the link brought in.
+NEW_ACCOUNT_AGE = timedelta(days=1)
 
 
 class PersonaNotFoundError(Exception):
@@ -61,6 +68,8 @@ def unshareable_reason(persona: PersonaRecord) -> str | None:
     """
     if persona.user_id is None:
         return "Only characters you wrote can be shared."
+    if persona.share_suspended_at is not None:
+        return "This character was reported and is waiting for review, so it cannot be shared for now."
     if persona.default_mode == "intimate":
         return "Romantic / intimate (18+) characters cannot be shared."
     text = "\n".join((persona.name, persona.backstory, persona.personality, persona.tone, persona.system_text))
@@ -73,7 +82,11 @@ class PersonaService:
     """Create, list, edit and delete a user's own personas."""
 
     def __init__(
-        self, personas: PersonaRepository, companions: CompanionRepository, commit: Callable[[], Awaitable[None]]
+        self,
+        personas: PersonaRepository,
+        companions: CompanionRepository,
+        commit: Callable[[], Awaitable[None]],
+        events: ShareEventRepository,
     ) -> None:
         """Initialize the service.
 
@@ -81,10 +94,12 @@ class PersonaService:
             personas: Persona persistence.
             companions: Used to refuse deleting a persona that is in use.
             commit: Commits the current transaction.
+            events: Where views, copies and reports of shared characters are counted (S5.4).
         """
         self._personas = personas
         self._companions = companions
         self._commit = commit
+        self._events = events
 
     async def list_mine(self, user_id: UUID) -> list[PersonaPublic]:
         """Return the user's own personas, oldest first."""
@@ -160,21 +175,39 @@ class PersonaService:
         return record
 
     async def get_shared(self, token: str) -> SharedPersonaPublic:
-        """The shared persona behind a link, as anyone may see it.
+        """The shared persona behind a link, as anyone may see it. Counts nothing; see `view_shared`.
 
         Raises:
             PersonaNotFoundError: No such link, no longer shared, or no longer fit to show (one error for all).
         """
         return SharedPersonaPublic.model_validate(await self._shared(token), from_attributes=True)
 
-    async def copy_shared(self, user_id: UUID, token: str) -> PersonaPublic:
+    async def view_shared(self, token: str, viewer_id: UUID | None) -> SharedPersonaPublic:
+        """`get_shared`, counted as a view of the link (S5.4).
+
+        Raises:
+            PersonaNotFoundError: As for `get_shared`.
+        """
+        record = await self._shared(token)
+        await self._events.add("view", record.id, viewer_id)
+        await self._commit()
+        return SharedPersonaPublic.model_validate(record, from_attributes=True)
+
+    async def copy_shared(self, user_id: UUID, token: str, account_created_at: datetime) -> PersonaPublic:
         """Make a shared persona the user's own: an independent copy that the author's later edits do not change.
+
+        Args:
+            user_id: Who is copying.
+            token: The link.
+            account_created_at: When their account was made; a young one means the link brought a sign-up.
 
         Raises:
             PersonaNotFoundError: As for `get_shared`.
             PersonaLimitError: The user is at the limit.
         """
         source = await self._shared(token)
+        new_account = datetime.now(timezone.utc) - account_created_at < NEW_ACCOUNT_AGE
+        await self._events.add("copy", source.id, user_id, new_account=new_account)  # committed by `create`
         look = cast(Look, source.avatar_key if source.avatar_key in APPEARANCE else "")
         return await self.create(
             user_id,
@@ -200,4 +233,36 @@ class PersonaService:
         if any(c.persona_id == persona_id for c in await self._companions.list_for_user(user_id)):
             raise PersonaInUseError(str(persona_id))
         await self._personas.delete(persona_id)
+        await self._commit()
+
+    async def report_shared(self, token: str, reason: ReportReason, reporter_id: UUID | None) -> None:
+        """Report a shared character; enough reports, or one of a minor, suspend its sharing (S5.4).
+
+        A person who already reported it changes nothing, so one account cannot reach the threshold alone.
+
+        Args:
+            token: The link.
+            reason: Why, from a fixed list.
+            reporter_id: The signed-in reporter, or `None` for a visitor (the route bounds those per IP).
+
+        Raises:
+            PersonaNotFoundError: As for `get_shared`.
+        """
+        record = await self._shared(token)
+        if reporter_id is not None and await self._events.has_reported(record.id, reporter_id):
+            return
+        await self._events.add("report", record.id, reporter_id, reason=reason)
+        if reason == "minor" or await self._events.reports_since(record.id, record.share_reviewed_at) >= SHARE_REPORT_THRESHOLD:
+            await self._personas.update(record.id, share_token=None, share_suspended_at=datetime.now(timezone.utc))
+        await self._commit()
+
+    async def restore_share(self, persona_id: UUID) -> None:
+        """Operator only: lift a suspension after review. Reports before now stop counting; the author shares again.
+
+        Raises:
+            PersonaNotFoundError: No such persona.
+        """
+        if await self._personas.get(persona_id) is None:
+            raise PersonaNotFoundError(str(persona_id))
+        await self._personas.update(persona_id, share_suspended_at=None, share_reviewed_at=datetime.now(timezone.utc))
         await self._commit()

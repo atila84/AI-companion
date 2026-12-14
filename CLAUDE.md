@@ -252,6 +252,11 @@ time, on every read and on every copy**; an edit that makes it unfit also clears
 public view (`SharedPersonaPublic`) is exactly what a copy contains, never the author, id or `appearance`. A copy is an independent
 persona of the copier's own: it counts like writing one (first free, `MAX_CUSTOM_PERSONAS`) and never enters `intimate` by itself.
 `/join?share=<token>` carries the link through sign-up (a token pattern only, never an address).
+**Reports and counts (S5.4).** Anyone who sees a shared character can report it (`POST /api/shared/{token}/report`,
+a reason from a fixed list, never text; visitors bounded per IP, a signed-in reporter needs CSRF and counts once). A report
+of a `minor` suspends sharing at once, `SHARE_REPORT_THRESHOLD` reports since the last review do too: the token is cleared
+and `share_suspended_at` makes `unshareable_reason` refuse it until `scripts/share_report.py --restore`. `share_events`
+(view, copy with `new_account`, report) holds no text and is `SET NULL` on both keys; the same script prints the counts.
 
 ### Memory: fact extraction (semantic tier)
 

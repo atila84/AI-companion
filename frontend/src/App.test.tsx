@@ -206,6 +206,25 @@ describe("a shared character (S5.2)", () => {
     expect(await screen.findByRole("link", { name: "See all characters" })).toBeInTheDocument();
   });
 
+  it("can be reported by anyone who sees it, with a reason only", async () => {
+    vi.mocked(companions.reportSharedPersona).mockResolvedValue();
+    open(`/shared/${TOKEN}`);
+    await userEvent.click(await screen.findByRole("button", { name: "Report this character" }));
+    await userEvent.selectOptions(screen.getByLabelText("What is wrong?"), "It is hateful");
+    await userEvent.click(screen.getByRole("button", { name: "Send report" }));
+    expect(await screen.findByText("Thank you. We will look at this character.")).toBeInTheDocument();
+    expect(companions.reportSharedPersona).toHaveBeenCalledWith(TOKEN, "hateful");
+  });
+
+  it("says when a report could not be sent, so it can be tried again", async () => {
+    vi.mocked(companions.reportSharedPersona).mockRejectedValue(new Error("offline"));
+    open(`/shared/${TOKEN}`);
+    await userEvent.click(await screen.findByRole("button", { name: "Report this character" }));
+    await userEvent.click(screen.getByRole("button", { name: "Send report" }));
+    expect(await screen.findByText("The report could not be sent. Please try again.")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Send report" })).toBeEnabled();
+  });
+
   it("explains the free allowance to someone signed in who has used it", async () => {
     vi.mocked(auth.getCurrentUser).mockResolvedValue(ada);
     vi.mocked(companions.copySharedPersona).mockRejectedValue(new ApiError(403, "That needs the Companion plan.", "upgrade_required"));

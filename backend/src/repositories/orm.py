@@ -84,6 +84,10 @@ class PersonaRow(Base):
     age: Mapped[int | None] = mapped_column(nullable=True)
     # S5.2: the link a custom persona is shared under; NULL = not shared. Random, so it cannot be guessed or listed.
     share_token: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    # S5.4: set when reports suspend sharing (link dead, re-sharing refused) until an operator reviews it.
+    share_suspended_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    # S5.4: the last review; only reports after it count towards the threshold.
+    share_reviewed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, server_default=func.now()
     )
@@ -456,4 +460,35 @@ class SessionSummaryRow(Base):
     message_count: Mapped[int] = mapped_column(nullable=False)
     updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, server_default=func.clock_timestamp()
+    )
+
+
+class ShareEventRow(Base):
+    """The `share_events` table (S5.4): a shared character was viewed, copied or reported. **Never** text.
+
+    Both foreign keys are `SET NULL`: deleting the person or the character must not erase what a link brought in,
+    or that someone reported it.
+    """
+
+    __tablename__ = "share_events"
+
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    kind: Mapped[str] = mapped_column(String(8), nullable=False)
+    persona_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("personas.id", ondelete="SET NULL"), nullable=True
+    )
+    user_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("users.id", ondelete="SET NULL"), nullable=True
+    )
+    new_account: Mapped[bool] = mapped_column(nullable=False, server_default="false")
+    reason: Mapped[str | None] = mapped_column(String(16), nullable=True)
+    occurred_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=func.clock_timestamp()
+    )
+
+    __table_args__ = (
+        CheckConstraint("kind IN ('view','copy','report')", name="kind_valid"),
+        CheckConstraint("(kind = 'report') = (reason IS NOT NULL)", name="reason_only_on_reports"),
+        Index("ix_share_events_occurred_at", "occurred_at"),
+        Index("ix_share_events_persona_kind", "persona_id", "kind"),
     )

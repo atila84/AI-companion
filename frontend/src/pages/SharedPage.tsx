@@ -1,12 +1,68 @@
 import { useEffect, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
-import { getSharedPersona } from "../api/companionClient";
+import { getSharedPersona, reportSharedPersona, type ReportReason } from "../api/companionClient";
 import { ApiError } from "../api/http";
 import { Portrait } from "../components/Portrait";
 import { useAuth } from "../state/auth";
 import { SHARE_TOKEN, startChatWithShared } from "../state/startChat";
 import type { SharedPersona } from "../types/chat";
 import { NotFoundPage } from "./NotFoundPage";
+
+const REASONS: Record<ReportReason, string> = {
+  minor: "It seems to involve someone under 18",
+  sexual: "It is sexual",
+  hateful: "It is hateful",
+  harassment: "It targets a real person",
+  other: "Something else",
+};
+
+/** A small, always-available way to flag a shared character (S5.4). */
+function ReportCharacter({ token }: { token: string }): React.JSX.Element {
+  const [open, setOpen] = useState(false);
+  const [reason, setReason] = useState<ReportReason>("minor");
+  const [state, setState] = useState<"idle" | "sending" | "sent" | "failed">("idle");
+
+  if (state === "sent") return <p className="small muted" role="status">Thank you. We will look at this character.</p>;
+  if (!open) {
+    return (
+      <button className="link-button small" onClick={() => setOpen(true)}>
+        Report this character
+      </button>
+    );
+  }
+  const send = async (): Promise<void> => {
+    setState("sending");
+    try {
+      await reportSharedPersona(token, reason);
+      setState("sent");
+    } catch {
+      setState("failed");
+    }
+  };
+  return (
+    <div className="stack small" role="group" aria-label="Report this character">
+      <label>
+        What is wrong?
+        <select value={reason} onChange={(e) => setReason(e.target.value as ReportReason)}>
+          {(Object.keys(REASONS) as ReportReason[]).map((r) => (
+            <option key={r} value={r}>
+              {REASONS[r]}
+            </option>
+          ))}
+        </select>
+      </label>
+      {state === "failed" && <p className="chat-error" role="alert">The report could not be sent. Please try again.</p>}
+      <div className="row">
+        <button className="button" disabled={state === "sending"} onClick={() => void send()}>
+          Send report
+        </button>
+        <button className="link-button" onClick={() => setOpen(false)}>
+          Cancel
+        </button>
+      </div>
+    </div>
+  );
+}
 
 /** Meet a character someone shared with a link, and make them yours (S5.2). The author is never shown. */
 export function SharedPage(): React.JSX.Element {
@@ -82,6 +138,7 @@ export function SharedPage(): React.JSX.Element {
           <p className="small muted">
             You get your own copy to talk to and change. {state.status === "anonymous" ? "It takes a free account." : ""}
           </p>
+          <ReportCharacter token={token} />
         </div>
       </div>
     </div>

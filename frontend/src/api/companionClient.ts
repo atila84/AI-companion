@@ -121,6 +121,21 @@ export async function copySharedPersona(token: string): Promise<Persona> {
   return (await response.json()) as Persona;
 }
 
+/** Why someone reports a shared character: a reason only, never free text. Mirrors backend `ReportReason`. */
+export type ReportReason = "minor" | "sexual" | "hateful" | "harassment" | "other";
+
+/** Report a shared character. Works without an account; the answer never says whether it changed anything. */
+export async function reportSharedPersona(token: string, reason: ReportReason): Promise<void> {
+  await ensureOk(
+    await apiFetch(`/api/shared/${encodeURIComponent(token)}/report`, {
+      method: "POST",
+      headers: JSON_HEADERS,
+      body: JSON.stringify({ reason }),
+    }),
+    "Could not send the report",
+  );
+}
+
 /** The address someone can open to meet a shared character. */
 export function shareUrl(token: string): string {
   return `${window.location.origin}/shared/${token}`;

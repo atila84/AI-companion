@@ -42,10 +42,12 @@ from src.repositories.session_deps import (
     get_message_repository,
     get_persona_repository,
     get_session_repository,
+    get_share_event_repository,
     get_summary_repository,
     get_user_repository,
 )
 from src.repositories.session_repository import SessionRepository
+from src.repositories.share_event_repository import ShareEventRepository
 from src.repositories.user_repository import UserRepository
 from src.repositories.age_verification_repository import AgeVerificationRepository
 from src.repositories.crisis_event_repository import crisis_scope
@@ -164,6 +166,17 @@ def get_free_tier_policy(
 ) -> FreeTierPolicy:
     """Return what bounds free use: its model and its shared daily budget."""
     return FreeTierPolicy(usage, settings)
+
+
+@lru_cache
+def _share_report_limiter() -> RateLimiter:
+    """Return the process-wide limiter for reports of shared characters: 10 an hour per address (S5.4)."""
+    return RateLimiter(10, 3600)
+
+
+async def limit_share_reports(request: Request) -> None:
+    """Bound how many reports one address can send, so a visitor cannot suspend a character alone."""
+    await _share_report_limiter()(request)
 
 
 @lru_cache
@@ -442,9 +455,10 @@ def get_persona_service(
     personas: PersonaRepository = Depends(get_persona_repository),
     companions: CompanionRepository = Depends(get_companion_repository),
     commit: Callable[[], Awaitable[None]] = Depends(get_commit),
+    events: ShareEventRepository = Depends(get_share_event_repository),
 ) -> PersonaService:
     """Return a `PersonaService` wired to this request's session."""
-    return PersonaService(personas, companions, commit)
+    return PersonaService(personas, companions, commit, events)
 
 
 def get_memory_service(

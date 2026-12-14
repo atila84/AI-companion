@@ -261,6 +261,7 @@ S4.1.1 waits on an external approval, because it needs no money and builds on S7
 | S5.1 | SEO-oriented marketing site (also hosts the published crisis protocol) | `DEFERRED` |
 | S5.2 | As a user, I can share a character I wrote, and whoever opens the link can make it theirs | `DONE` |
 | S5.3 | Community presence | `DEFERRED` |
+| S5.4 | As an operator, anyone can report a shared character, and I can see what share links bring in | `TODO` |
 
 **S5.2: a share is a link to one of your own characters, never a public listing.**
 - The owner turns sharing on for one custom persona and gets an unguessable link (`/shared/<token>`); turning it off
@@ -272,6 +273,18 @@ S4.1.1 waits on an external approval, because it needs no money and builds on S7
   writing a character: the first is free, `MAX_CUSTOM_PERSONAS` applies. A copy never enters `intimate`.
 - **AC**: a visitor opens the link, signs up, and lands in a chat with their copy
 - **AC**: an unshared, deleted, intimate or sexual character's link is a 404, identical to a token that never existed
+
+**S5.4: gaps found after S5.2.** A public page of user-written text needs a way to flag it, and a growth feature
+needs a number.
+- Anyone who can see a shared character can report it, with a reason only (no free text). A report of a **minor**
+  suspends sharing at once; `SHARE_REPORT_THRESHOLD` (3) reports of any kind since the last review do too. A suspended
+  character's link dies and it cannot be shared again until an operator clears it (`scripts/share_report.py --restore`).
+  One report per signed-in person per character; visitors are bounded per IP.
+- `share_events` (view, copy, report; never text, `SET NULL` on user and persona deletion) feeds one query:
+  `scripts/share_report.py <start> <end>` prints views, copies, copies by accounts under a day old (sign-ups the link
+  brought), reports by reason, and suspended characters waiting for review.
+- **AC**: a report of a minor kills the link at once, and re-sharing is refused until restored
+- **AC**: the report counts survive deleting the reporter, the copier and the character
 
 ---
 

@@ -35,6 +35,7 @@ cd backend && PYTHONPATH=. python ../scripts/billing_sweep.py   # expire lapsed 
 ## Reports
 
 - Per-user cost: `PYTHONPATH=. python ../scripts/usage_report.py 2026-11-01 2026-12-01`
+- Shared characters, and reports waiting for review (check daily once sharing is live): `PYTHONPATH=. python ../scripts/share_report.py 2026-12-01 2027-01-01`; lift a suspension after reading the persona: `... share_report.py --restore <persona-id>`
 - California SB 243 annual crisis report (first due 1 Jul 2027): `PYTHONPATH=. python ../scripts/crisis_report.py 2026-07-01 2027-07-01`
 
 ## Backups and restore

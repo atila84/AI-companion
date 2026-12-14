@@ -2,6 +2,7 @@
 
 import os
 import uuid
+from datetime import datetime, timezone
 from collections.abc import AsyncIterator
 
 import httpx
@@ -10,7 +11,7 @@ from httpx import ASGITransport
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from src.api.deps import _auth_rate_limiter, get_chat_service
+from src.api.deps import _auth_rate_limiter, _share_report_limiter, get_chat_service
 from src.db import get_session
 from src.personas.base import BASE_SYSTEM_INSTRUCTIONS, PersonaConfig, compose_system_prompt
 from src.services.persona_service import MAX_CUSTOM_PERSONAS
@@ -55,6 +56,7 @@ async def app(db_session: AsyncSession):
 
     app.dependency_overrides[get_session] = override_session
     _auth_rate_limiter.cache_clear()
+    _share_report_limiter.cache_clear()
     yield app
     app.dependency_overrides.pop(get_session, None)
     app.dependency_overrides.pop(get_chat_service, None)
@@ -376,3 +378,115 @@ async def test_copying_needs_an_account_csrf_and_the_allowance(app, ada, anon) -
             app.dependency_overrides.pop(get_entitlements, None)
     finally:
         await bea.aclose()
+
+
+# --- reports and what links bring in (S5.4) -----------------------------------------------
+
+
+def _all_time() -> tuple[datetime, datetime]:
+    return datetime(2000, 1, 1, tzinfo=timezone.utc), datetime(2100, 1, 1, tzinfo=timezone.utc)
+
+
+async def shared_token(client: httpx.AsyncClient, **fields: object) -> tuple[str, str]:
+    persona = (await create(client, **fields)).json()
+    return persona["id"], (await share(client, persona["id"])).json()["share_token"]
+
+
+async def report(client: httpx.AsyncClient, token: str, reason: str, *, with_csrf: bool = True) -> httpx.Response:
+    return await client.post(f"/api/shared/{token}/report", json={"reason": reason}, headers=csrf(client) if with_csrf else {})
+
+
+async def test_a_report_of_a_minor_kills_the_link_at_once_until_restored(app, ada, anon, db_session: AsyncSession) -> None:
+    """AC (S5.4): one report of a minor suspends sharing; re-sharing is refused until an operator restores it."""
+    from src.repositories.companion_repository import CompanionRepository, PersonaRepository
+    from src.repositories.share_event_repository import ShareEventRepository
+    from src.services.persona_service import PersonaService
+
+    persona_id, token = await shared_token(ada)
+    assert (await report(anon, token, "minor", with_csrf=False)).status_code == 202, "a visitor can report"
+
+    assert (await anon.get(f"/api/shared/{token}")).status_code == 404
+    refused = await share(ada, persona_id)
+    assert refused.status_code == 409 and "waiting for review" in refused.json()["detail"]
+    mine = (await ada.get("/api/personas/mine")).json()[0]
+    assert mine["share_token"] is None, "the owner sees it is no longer shared"
+
+    events = ShareEventRepository(db_session)
+    assert [s.persona_id for s in await events.suspended()] == [uuid.UUID(persona_id)]
+    service = PersonaService(PersonaRepository(db_session), CompanionRepository(db_session), db_session.flush, events)
+    await service.restore_share(uuid.UUID(persona_id))
+    assert await events.suspended() == []
+
+    again = await share(ada, persona_id)
+    assert again.status_code == 200 and again.json()["share_token"] not in (None, token)
+
+
+async def test_three_people_reporting_suspend_it_but_one_person_reporting_three_times_does_not(app, ada, anon) -> None:
+    _, token = await shared_token(ada)
+    reporters = [await signed_in(app, f"r{i}@example.com") for i in range(3)]
+    try:
+        for _ in range(3):
+            assert (await report(reporters[0], token, "hateful")).status_code == 202
+        assert (await anon.get(f"/api/shared/{token}")).status_code == 200, "one account counts once"
+
+        await report(reporters[1], token, "other")
+        assert (await anon.get(f"/api/shared/{token}")).status_code == 200
+        await report(reporters[2], token, "sexual")
+        assert (await anon.get(f"/api/shared/{token}")).status_code == 404, "the third person suspends it"
+    finally:
+        for client in reporters:
+            await client.aclose()
+
+
+async def test_only_reports_since_the_last_review_count(app, ada, anon, db_session: AsyncSession) -> None:
+    from src.repositories.companion_repository import CompanionRepository, PersonaRepository
+    from src.repositories.share_event_repository import ShareEventRepository
+    from src.services.persona_service import PersonaService
+
+    persona_id, token = await shared_token(ada)
+    for reason in ("other", "other", "hateful"):
+        await report(anon, token, reason, with_csrf=False)
+    assert (await anon.get(f"/api/shared/{token}")).status_code == 404
+
+    service = PersonaService(PersonaRepository(db_session), CompanionRepository(db_session), db_session.flush, ShareEventRepository(db_session))
+    await service.restore_share(uuid.UUID(persona_id))
+    token = (await share(ada, persona_id)).json()["share_token"]
+    await report(anon, token, "other", with_csrf=False)
+    assert (await anon.get(f"/api/shared/{token}")).status_code == 200, "the reports already reviewed do not count again"
+
+
+async def test_reporting_is_bounded_validated_and_csrf_protected(app, ada, anon) -> None:
+    _, token = await shared_token(ada)
+    assert (await report(ada, token, "other", with_csrf=False)).status_code == 403, "signed in: their cookies need CSRF"
+    assert (await report(anon, token, "because I said so", with_csrf=False)).status_code == 422
+    bad = await anon.post(f"/api/shared/{token}/report", json={"reason": "other", "text": "free text"})
+    assert bad.status_code == 422, "a reason only, never free text"
+    assert (await report(anon, "no-such-link-anywhere", "other", with_csrf=False)).status_code == 404
+
+    statuses = [(await report(anon, "no-such-link-anywhere", "other", with_csrf=False)).status_code for _ in range(12)]
+    assert 429 in statuses, "one address cannot send reports without limit"
+
+
+async def test_what_links_bring_in_is_counted_and_survives_deletion(app, ada, anon, db_session: AsyncSession) -> None:
+    """AC (S5.4): views, copies (and those by new accounts) and reports, still counted after everyone is gone."""
+    from src.repositories.share_event_repository import ShareEventRepository
+
+    persona_id, token = await shared_token(ada)
+    await anon.get(f"/api/shared/{token}")
+    await anon.get(f"/api/shared/{token}")
+    bea = await signed_in(app, "bea@example.com")
+    try:
+        assert (await bea.post(f"/api/shared/{token}/copy", headers=csrf(bea))).status_code == 201
+        await report(bea, token, "harassment")
+    finally:
+        await bea.aclose()
+
+    events = ShareEventRepository(db_session)
+    expected = {"views": 2, "copies": 1, "copies_by_new_accounts": 1, "reports": {"harassment": 1}}
+    assert (await events.report(*_all_time())).model_dump() == expected
+
+    await db_session.execute(text("DELETE FROM users WHERE email IN ('ada@example.com', 'bea@example.com')"))
+    assert (await db_session.execute(text("SELECT count(*) FROM personas WHERE id = :id"), {"id": persona_id})).scalar() == 0
+    assert (await events.report(*_all_time())).model_dump() == expected
+    rows = (await db_session.execute(text("SELECT count(*) FROM share_events WHERE user_id IS NOT NULL OR persona_id IS NOT NULL"))).scalar()
+    assert rows == 0, "nobody is linked any more"

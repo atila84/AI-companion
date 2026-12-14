@@ -14,6 +14,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.config import Settings, get_settings, split_keys
 from src.db import get_session
+from src.repositories.share_event_repository import ShareEventRepository
 from src.repositories.encryption import ContentCipher, FernetCipher
 from src.repositories.memory_repository import MemoryRepository, memory_scope
 from src.repositories.message_repository import MessageRepository
@@ -54,6 +55,11 @@ async def get_companion_repository(session: AsyncSession = Depends(get_session))
 async def get_persona_repository(session: AsyncSession = Depends(get_session)) -> PersonaRepository:
     """Return a `PersonaRepository` bound to this request's session."""
     return PersonaRepository(session)
+
+
+async def get_share_event_repository(session: AsyncSession = Depends(get_session)) -> ShareEventRepository:
+    """Return a `ShareEventRepository` bound to this request's session (S5.4)."""
+    return ShareEventRepository(session)
 
 
 async def get_chat_session_repository(session: AsyncSession = Depends(get_session)) -> ChatSessionRepository:

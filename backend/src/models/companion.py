@@ -41,6 +41,8 @@ class PersonaRecord(BaseModel):
     age: int | None = Field(default=None, ge=21, description="The fictional character's age; always an adult.")
     appearance: str = Field(default="", description="What she looks like, for pictures of her. Not public.")
     share_token: str | None = Field(default=None, description="The link it is shared under (S5.2); `None` = not shared.")
+    share_suspended_at: datetime | None = Field(default=None, description="Reports suspended sharing (S5.4) until review.")
+    share_reviewed_at: datetime | None = Field(default=None, description="Last operator review; older reports no longer count.")
     created_at: datetime = Field(description="Creation time (UTC).")
 
 

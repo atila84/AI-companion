@@ -2,11 +2,12 @@
 
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, HTTPException, Response, status
+from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
 
 from src.api.cookies import require_csrf
-from src.api.deps import get_current_user, get_entitlements, get_persona_service
+from src.api.deps import get_current_user, get_entitlements, get_optional_user, get_persona_service, limit_share_reports
 from src.models.auth import UserPublic
+from src.models.share import ReportSharedRequest
 from src.models.companion import CreatePersonaRequest, PersonaPublic, SharedPersonaPublic, UpdatePersonaRequest
 from src.services.billing.entitlements import Entitlements, UpgradeRequiredError
 from src.services.persona_service import (
@@ -118,10 +119,14 @@ async def unshare_persona(
 
 
 @shared_router.get("/{token}")
-async def get_shared_persona(token: str, service: PersonaService = Depends(get_persona_service)) -> SharedPersonaPublic:
-    """A shared character, for anyone with the link. 404 for unknown, malformed, unshared and no-longer-fit alike."""
+async def get_shared_persona(
+    token: str,
+    viewer: UserPublic | None = Depends(get_optional_user),
+    service: PersonaService = Depends(get_persona_service),
+) -> SharedPersonaPublic:
+    """A shared character, for anyone with the link (counted as a view). 404 for every kind of dead link alike."""
     try:
-        return await service.get_shared(token)
+        return await service.view_shared(token, viewer.id if viewer else None)
     except PersonaNotFoundError:
         raise HTTPException(status.HTTP_404_NOT_FOUND, _NOT_FOUND) from None
 
@@ -137,8 +142,29 @@ async def copy_shared_persona(
     try:
         await service.get_shared(token)  # a dead link is a 404 before any talk of plans
         await _require_authoring_allowance(user, service, entitlements)
-        return await service.copy_shared(user.id, token)
+        return await service.copy_shared(user.id, token, user.created_at)
     except PersonaNotFoundError:
         raise HTTPException(status.HTTP_404_NOT_FOUND, _NOT_FOUND) from None
     except PersonaLimitError:
         raise HTTPException(status.HTTP_409_CONFLICT, f"You can have at most {MAX_CUSTOM_PERSONAS} custom personas") from None
+
+
+@shared_router.post("/{token}/report", status_code=status.HTTP_202_ACCEPTED, dependencies=[Depends(limit_share_reports)])
+async def report_shared_persona(
+    token: str,
+    body: ReportSharedRequest,
+    request: Request,
+    reporter: UserPublic | None = Depends(get_optional_user),
+    service: PersonaService = Depends(get_persona_service),
+) -> Response:
+    """Report a shared character (S5.4). Visitors may too; a signed-in reporter needs the CSRF header.
+
+    The answer is the same whether or not this report changed anything, so it reveals no counts.
+    """
+    if reporter is not None:
+        await require_csrf(request)  # their cookies are sent, so a forged request could report in their name
+    try:
+        await service.report_shared(token, body.reason, reporter.id if reporter else None)
+    except PersonaNotFoundError:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, _NOT_FOUND) from None
+    return Response(status_code=status.HTTP_202_ACCEPTED)

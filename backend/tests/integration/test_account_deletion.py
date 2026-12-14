@@ -38,7 +38,7 @@ CIPHER = FernetCipher([TEST_ENCRYPTION_KEY])
 #: that references users **fails the guard below until it is classified here**, so deletion cannot silently
 #: leave personal data behind.
 CASCADES = {"auth_sessions", "personas", "companions", "age_verifications", "password_resets", "email_verifications"}  # (messages, memory_facts, session_summaries via companions)
-RETAINED = {"usage_events", "crisis_events", "subscriptions", "invoices"}  # financial and safety records, person unlinked
+RETAINED = {"usage_events", "crisis_events", "subscriptions", "invoices", "share_events"}  # financial, safety and share records, person unlinked
 
 
 @pytest.fixture
