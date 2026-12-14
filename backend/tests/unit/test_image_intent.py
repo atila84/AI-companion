@@ -212,3 +212,54 @@ def test_wanting_or_taking_a_picture_is_an_image_request(text: str, prompt: str)
 def test_wanting_something_else_near_a_picture_is_not_a_request(text: str) -> None:
     """AC (S8.1): talk about pictures is left to the companion."""
     assert detect_image_prompt(text) is None
+
+
+
+# --- changing the picture just made (S8.2, found live) ------------------------------------------
+
+
+def _after_image(*turns: str) -> list[ChatMessage]:
+    messages: list[ChatMessage] = []
+    for turn in turns:
+        messages += [ChatMessage(role=ChatRole.USER, content=turn), ChatMessage(role=ChatRole.ASSISTANT, content=IMAGE_PLACEHOLDER)]
+    return messages[:-1]
+
+
+@pytest.mark.parametrize(
+    ("change", "added"),
+    [
+        ("make it porno", "make it porno"),
+        ("ok make her sexier", "make her sexier"),
+        ("same but without clothes", "same but without clothes"),
+        ("now in red lingerie", "in red lingerie"),
+        ("take it off", "take it off"),
+        ("more revealing please", "more revealing please"),
+        ("another one, wearing a bikini", "another one, wearing a bikini"),
+        ("change the background to a beach", "change the background to a beach"),
+    ],
+)
+def test_a_change_to_the_picture_just_made_is_a_new_picture_of_both(change: str, added: str) -> None:
+    followup = detect_image_followup(_after_image("send me a picture of you", change))
+
+    assert followup is not None
+    assert followup.prompt == f"you, {added}"
+    assert "send me a picture of you" in followup.guard_text and change in followup.guard_text
+
+
+def test_changes_chain_and_the_guard_sees_every_step() -> None:
+    followup = detect_image_followup(_after_image("send me a picture of you", "make it red", "now without the hat"))
+
+    assert followup is not None and followup.prompt == "you, make it red, without the hat"
+    assert all(step in followup.guard_text for step in ("picture of you", "make it red", "without the hat"))
+
+
+@pytest.mark.parametrize("text", ["make it quick, I have to go", "with you everything is fun"])
+def test_the_same_words_without_a_picture_just_before_are_conversation(text: str) -> None:
+    messages = [ChatMessage(role=ChatRole.USER, content="hi"), ChatMessage(role=ChatRole.ASSISTANT, content="hello!"),
+                ChatMessage(role=ChatRole.USER, content=text)]
+    assert detect_image_followup(messages) is None
+
+
+def test_a_long_message_after_a_picture_is_conversation() -> None:
+    long = "with that dress you remind me of the summer we spent by the lake when I was working at the old bookshop"
+    assert detect_image_followup(_after_image("send me a picture of you", long)) is None

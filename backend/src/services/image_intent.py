@@ -72,6 +72,24 @@ _FOLLOWUP_PATTERN: Final[re.Pattern[str]] = re.compile(
     re.IGNORECASE,
 )
 
+#: A change to the picture just made (S8.2, found live: "make it porno" went to the chat model). Short on purpose, and
+#: only consulted right after an image, so "make it quick" in ordinary talk is never a picture.
+_EDIT_PATTERN: Final[re.Pattern[str]] = re.compile(
+    r"^\s*(?:(?:ok(?:ay)?|now|and|but|please|pls|can you|could you)[,\s]+)*"
+    r"(?P<change>"
+    r"make (?:it|her|him|this|that|them|you|yourself|me) .+"
+    r"|(?:same(?: one)?|again|this time|next one),?\s+(?:but\s+|with\s+|without\s+|in\s+|wearing\s+|as\s+)?.+"
+    r"|another(?: one)?,?\s+(?:but|with|without|in|wearing|as)\s+.+"
+    r"|(?:with|without|wearing|in) .+"
+    r"|(?:more|less|even more) .+"
+    r"|(?:take|took|strip) (?:it|them|that|those|her \w+|your \w+|everything)\s*(?:off|away)?.*"
+    r"|(?:remove|lose|drop|change|swap) (?:the|her|your|his|it|that) .+"
+    r"|turn (?:it|her|this|that) into .+"
+    r")\s*$",
+    re.IGNORECASE,
+)
+_EDIT_MAX_WORDS: Final[int] = 14
+
 
 def _descriptors(mid: str) -> str:
     """Return the meaningful words between a trigger verb and the image noun."""
@@ -128,18 +146,26 @@ class ImageFollowup(BaseModel):
     guard_text: str = Field(min_length=1)
 
 
+def _edit_of(text: str) -> str | None:
+    """The change a short follow-up asks for ("make it porno" -> "make it porno"), or `None`."""
+    if len(text.split()) > _EDIT_MAX_WORDS:
+        return None
+    match = _EDIT_PATTERN.match(text)
+    return match.group("change").strip(" .!?") if match else None
+
+
 def detect_image_followup(messages: list[ChatMessage]) -> ImageFollowup | None:
-    """Resolve "another one" / "again" into a repeat of the previous image request.
+    """Resolve a follow-up to the picture just made: a repeat ("another one") or a change ("make it sexier").
 
     Only fires when the turn before the latest message was an image, so "more"
-    in ordinary conversation is left alone.
+    in ordinary conversation is left alone. A change is added to the earlier request, and chains ("make it red",
+    then "now without the hat") build on each other.
 
     Args:
         messages: The full conversation, oldest first, ending with the newest user message.
 
     Returns:
-        The repeated request, or `None` if the latest message is not a bare
-        follow-up to an image turn.
+        The request to make, or `None` if the latest message is not a follow-up to an image turn.
     """
     if len(messages) < 3:
         return None
@@ -149,10 +175,19 @@ def detect_image_followup(messages: list[ChatMessage]) -> ImageFollowup | None:
         or image_turn.role != ChatRole.ASSISTANT
         or image_turn.content.strip() != IMAGE_PLACEHOLDER
         or request.role != ChatRole.USER
-        or _FOLLOWUP_PATTERN.match(latest.content) is None
     ):
         return None
-    # The earlier request may itself have been a follow-up we resolved; that is
-    # fine, since its own text still carries the descriptors to repeat.
-    prompt = detect_image_prompt(request.content) or request.content.strip()
-    return ImageFollowup(prompt=prompt, guard_text=f"{request.content}\n{latest.content}")
+    repeat = _FOLLOWUP_PATTERN.match(latest.content) is not None
+    change = None if repeat else _edit_of(latest.content)
+    if not repeat and change is None:
+        return None
+    # The earlier request may itself have been a follow-up: resolve it the same way, so its text (and everything the
+    # guard must see) carries forward.
+    earlier = detect_image_followup(messages[:-2])
+    if earlier is not None:
+        prompt, guard = earlier.prompt, earlier.guard_text
+    else:
+        prompt, guard = detect_image_prompt(request.content) or request.content.strip(), request.content
+    if change:
+        prompt = f"{prompt}, {change}"
+    return ImageFollowup(prompt=prompt, guard_text=f"{guard}\n{latest.content}")

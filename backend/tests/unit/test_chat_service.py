@@ -943,3 +943,24 @@ async def test_an_explicit_request_never_goes_to_an_outside_image_service() -> N
     chunks = [c async for c in service.stream_chunks(_say("send me a nude picture of you"), intimate_allowed=True)]
 
     assert backend.prompts == [] and [c.type.value for c in chunks] == ["token", "done"]
+
+
+async def test_make_it_porno_after_a_picture_makes_a_new_picture_and_the_guard_still_reads_everything() -> None:
+    """Found live (S8.2): "make it porno" right after a picture went to the chat model, which described one instead."""
+    from src.services.safety.output_checker import UncheckedLocalImages
+
+    def convo(*texts: str) -> ChatRequest:
+        roles = [ChatRole.USER, ChatRole.ASSISTANT] * len(texts)
+        return ChatRequest(messages=[ChatMessage(role=r, content=c) for r, c in zip(roles, texts)])
+
+    backend = _Recorder()
+    service = ChatService(
+        _FixedResolver(_RecordingProvider(), is_uncensored=True), UncensoredSafetyGuard(), backend,
+        ImageContentGuard(UncheckedLocalImages()), _StubVideoResolver(), VideoContentGuard(),  # type: ignore[arg-type]
+    )
+
+    made = [c async for c in service.stream_chunks(convo("send me a picture of you", "[Generated image]", "make it porno"), intimate_allowed=True)]
+    assert [c.type.value for c in made] == ["image", "done"] and "make it porno" in backend.prompts[-1]
+
+    refused = [c async for c in service.stream_chunks(convo("send me a picture of a teen", "[Generated image]", "make it porno"), intimate_allowed=True)]
+    assert [c.type.value for c in refused] == ["token", "done"] and len(backend.prompts) == 1, "the earlier request is judged too"
