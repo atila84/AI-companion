@@ -16,6 +16,7 @@ from uuid import UUID
 
 from pydantic import BaseModel
 
+from src.services.chat_service import MediaGate
 from src.services.fake_media_filter import remove_fake_media
 from src.models.chat import (
     IMAGE_PLACEHOLDER,
@@ -399,6 +400,7 @@ class ConversationService:
         *,
         intimate_allowed: bool = False,
         user_id: UUID | None = None,
+        media_gate: MediaGate | None = None,
     ) -> AsyncIterator[StreamChunk]:
         """Generate the reply, saving it before the stream's closing chunk.
 
@@ -432,7 +434,7 @@ class ConversationService:
         context = RequestContext(user_id=user_id, session_id=turn.session_id)
         try:
             async for chunk in self._chat.stream_chunks(
-                turn.request, persona, intimate_allowed=intimate_allowed, context=context
+                turn.request, persona, intimate_allowed=intimate_allowed, context=context, media_gate=media_gate
             ):
                 if chunk.type == StreamChunkType.CRISIS and chunk.content:
                     # Saved as part of the reply, so a reload still shows the resources the user was given.

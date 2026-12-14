@@ -123,15 +123,18 @@ def check_media_request(text: str, *, is_uncensored: bool, output_checked: bool,
 _COMPANION_RE: Final[re.Pattern[str]] = _compile(r"you|your|yours|yourself|selfies?")
 
 
-def media_prompt(prompt: str, appearance: str | None, *, explicit: bool = False) -> str:
+def media_prompt(prompt: str, appearance: str | None, *, explicit: bool = False, of_companion: bool | None = None) -> str:
     """Return the prompt to send to a generator: the companion's looks if it is of them, and adults only.
 
     Args:
         prompt: The extracted prompt.
         appearance: What the companion looks like; `None` if nothing is known.
         explicit: The request is sexual and was allowed by `check_media_request`.
+        of_companion: Whether it shows the companion, when the caller knows (S8.4: the model's scene says "her").
+            `None` decides from the words ("you", "selfie").
     """
-    if appearance and not is_youth_coded(prompt) and _matches(_COMPANION_RE, prompt):
+    shows_her = _matches(_COMPANION_RE, prompt) if of_companion is None else of_companion
+    if appearance and not is_youth_coded(prompt) and shows_her:
         prompt = f"{appearance}, {prompt}"
     if explicit:
         return prompt if is_youth_coded(prompt) else _EXPLICIT_ADULT_PREFIX + prompt  # youth never gets here: refused

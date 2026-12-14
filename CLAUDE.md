@@ -126,9 +126,17 @@ generation is single-shot while chat is streamed:
   (`enabled_image_catalog()` / `enabled_video_catalog()`).
 - Each has a resolver — `services/image_router.py`, `services/video_router.py` — taking an
   optional `model_id` from the request, falling back to the configured default.
-- There is deliberately **no "generate image" button**: intent is inferred from the message
-  text by `services/image_intent.py` / `services/video_intent.py`, and `ChatService` branches
-  to the media path before calling any LLM.
+- There is deliberately **no "generate image" button**. **The turn's own model decides** whether the last message asks
+  for a picture or video and writes what it shows (`services/media_intent.py::MediaIntentReader`, S8.4: owner's direction
+  "not a taxonomy of keywords"): one word (picture/video/none) at temperature 0, then one line of scene, both as a task
+  persona (no memory, no persona text, `TASK_NOTE` after the base prompt). The word patterns (`image_intent.py`,
+  `video_intent.py`) are **only the fallback** when the model fails, times out or answers something unusable. The safety
+  rules stay deterministic and read `MediaIntent.guard_text` (the user's recent words **and** the scene), so a model's
+  wording cannot launder a request. A picture only the model understood is checked against plan and daily allowance
+  by the route's `MediaGate` (answered in the chat, never an error). Each call is metered (`media_intent`).
+  `MEDIA_INTENT_ENABLED=false` turns it off (tests do). **Measure before changing the prompt or model:**
+  `scripts/media_intent_eval.py <model>`; dolphin-llama3 on 2026-12-14: 26/28, no request missed, 2 false alarms
+  ("wow you look amazing in that", "I get the picture"). Do not add the eval's own sentences as examples.
 - Adding a backend means one new provider subclass plus one registry entry — no other call
   site changes. `ComfyUIVideoProvider` is the exception worth reading first: it speaks
   ComfyUI's real three-step API (submit graph, poll, fetch) and runs a user-exported workflow

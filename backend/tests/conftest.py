@@ -26,6 +26,8 @@ for _local_backend in ("AUTOMATIC1111_BASE_URL", "COMFYUI_BASE_URL"):
 #: Likewise email: a developer's real SMTP settings in `.env` must never make the suite send mail (it signs up
 #: hundreds of throwaway users). Tests that need a mailer build their own.
 os.environ["EMAIL_BACKEND"] = "console"
+#: And the media-intent reader (S8.4) would call the chat model on every message; tests that want it build their own.
+os.environ["MEDIA_INTENT_ENABLED"] = "false"
 
 
 def pytest_sessionstart(session: object) -> None:

@@ -7,7 +7,7 @@ safety net for a model that does it anyway: a short bracketed span that talks ab
 Ordinary brackets ("[laughs]", "[1]") are left alone.
 
 It works on a token stream, so it holds back text from an unclosed `[` until it closes, a line ends, or
-`MAX_HOLD` characters pass; the reply is never delayed beyond that.
+`MAX_HOLD` characters pass (700: a live fake "[Generated image description: ...]" ran to 330); the reply is never delayed beyond that.
 """
 
 import re
@@ -15,10 +15,10 @@ from collections.abc import AsyncIterator
 from typing import Final
 
 #: Longest bracketed span that is held back to see whether it is a fake picture.
-MAX_HOLD: Final[int] = 240
+MAX_HOLD: Final[int] = 700
 _FAKE: Final[re.Pattern[str]] = re.compile(
     r"\[[^\[\]\n]{0,200}?\b(?:generated|image|images|picture|pictures|photo|photos|pic|pics|selfie|selfies|video|"
-    r"videos|attach\w*|sends? (?:a|an|you))\b[^\[\]\n]{0,200}?\]",
+    r"videos|attach\w*|sends? (?:a|an|you))\b[^\[\]\n]{0,600}?\]",
     re.IGNORECASE,
 )
 _BLANK_RUN: Final[re.Pattern[str]] = re.compile(r"\n{3,}")

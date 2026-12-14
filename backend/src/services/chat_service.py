@@ -2,7 +2,7 @@
 
 import logging
 from typing import Literal
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Awaitable, Callable
 
 from src.models.chat import ChatRequest, StreamChunk, StreamChunkType
 from src.models.usage import UsageKind
@@ -17,10 +17,11 @@ from src.services.safety.crisis_log import CrisisEventLog, event_for, reply_even
 #: Stable code for "this needs a verified adult"; the HTTP layer and the UI both recognise it.
 AGE_VERIFICATION_REQUIRED = "age_verification_required"
 from src.services.fake_media_filter import strip_fake_media
+from src.services.media_intent import MediaIntent, MediaIntentReader, from_patterns
 from src.services.image_intent import detect_image_followup, detect_image_prompt
 from src.services.image_router import ImageProviderResolver
 from src.services.provider_router import ProviderResolver
-from src.services.providers.base import TokenReport
+from src.services.providers.base import CompanionModelProvider, ProviderConfig, TokenReport
 from src.services.providers.exceptions import ProviderConfigError, ProviderError
 from src.services.safety.exceptions import SafetyInterventionError
 from src.services.safety.image_content_guard import ImageContentGuard
@@ -32,6 +33,10 @@ from src.services.video_router import VideoProviderResolver
 from src.utils.sse import format_sse
 
 logger = logging.getLogger(__name__)
+
+#: Asked before a picture or video the model understood is made (S8.4): the plan and the daily allowance. Returns the
+#: sentence to answer with instead, or `None` to go ahead. Routes build it; `None` means no such limits apply here.
+MediaGate = Callable[[Literal["image", "video"]], Awaitable[str | None]]
 
 #: What the user is told when a media backend fails (S8.3: the raw backend error reached the chat, found live).
 IMAGE_UNAVAILABLE = "I couldn't make that picture right now: the picture service isn't responding. Try again in a little while."
@@ -51,6 +56,7 @@ class ChatService:
         video_content_guard: VideoContentGuard,
         crisis_log: CrisisEventLog | None = None,
         usage: UsageMeter | None = None,
+        media_intent: MediaIntentReader | None = None,
     ) -> None:
         """Initialize the service.
 
@@ -72,6 +78,8 @@ class ChatService:
                 and generation config. Mirrors `image_resolver`.
             crisis_log: Records every crisis intervention (S3.2.2). `get_chat_service` always wires it;
                 `None` (tests only) records nothing.
+            media_intent: Understands picture and video requests with the turn's model (S8.4). `None` uses the
+                word patterns only.
             usage: Records what each generation costs (S4.2.1). `get_chat_service` always wires it; `None`
                 (tests only) records nothing.
             video_content_guard: Checks every video prompt the same way
@@ -85,6 +93,7 @@ class ChatService:
         self._video_content_guard = video_content_guard
         self._crisis_log = crisis_log
         self._usage = usage
+        self._media_intent = media_intent
 
     async def _record_crisis(self, event: CrisisEvent) -> None:
         """Record an intervention; whatever happens, the user still gets their resources.
@@ -102,7 +111,8 @@ class ChatService:
     def generation_kind(self, request: ChatRequest) -> Literal["chat", "image", "video"]:
         """What this request will generate, by the same rules `stream_chunks` branches on.
 
-        Routes use it to check the right fair-use allowance before anything is saved or streamed.
+        Routes use it to check the right fair-use allowance before anything is saved or streamed. It is the cheap
+        word-pattern reading; a picture only the model understands (S8.4) is checked by the `MediaGate` instead.
         """
         latest = request.messages[-1].content if request.messages else None
         if latest and detect_video_prompt(latest) is not None:
@@ -143,6 +153,7 @@ class ChatService:
         *,
         intimate_allowed: bool = False,
         context: RequestContext | None = None,
+        media_gate: MediaGate | None = None,
     ) -> AsyncIterator[str]:
         """Stream the reply as SSE-framed events.
 
@@ -156,7 +167,7 @@ class ChatService:
             SSE `data:` lines, one per chunk.
         """
         async for chunk in self.stream_chunks(
-            request, persona, intimate_allowed=intimate_allowed, context=context
+            request, persona, intimate_allowed=intimate_allowed, context=context, media_gate=media_gate
         ):
             yield format_sse(chunk)
 
@@ -167,6 +178,7 @@ class ChatService:
         *,
         intimate_allowed: bool = False,
         context: RequestContext | None = None,
+        media_gate: MediaGate | None = None,
     ) -> AsyncIterator[StreamChunk]:
         """Stream an SSE-framed companion reply for the given request.
 
@@ -218,27 +230,18 @@ class ChatService:
         # Resolved before branching so image/video generation respects the
         # same companionship/intimate content boundary as text, instead of
         # always falling back to the uncensored backend regardless of mode.
-        latest_message = request.messages[-1].content if request.messages else None
-
-        video_prompt = detect_video_prompt(latest_message) if latest_message else None
-        if video_prompt is not None:
-            async for event in self._stream_video_response(
-                latest_message, video_prompt, is_uncensored, request.video_model_id, context, persona.appearance
-            ):
-                yield event
-            return
-
-        image_prompt = detect_image_prompt(latest_message) if latest_message else None
-        guard_text = latest_message
-        if image_prompt is None:
-            # "another one" right after an image: repeat that request. Without
-            # this the text model gets it and improvises "[Image not available]".
-            followup = detect_image_followup(request.messages)
-            if followup is not None:
-                image_prompt, guard_text = followup.prompt, followup.guard_text
-        if image_prompt is not None:
-            async for event in self._stream_image_response(
-                guard_text, image_prompt, is_uncensored, request.image_model_id, context, persona.appearance
+        intent = await self._read_intent(request, provider, provider_config, persona, context)
+        if intent.kind != "none" and intent.scene:
+            refusal = await media_gate(intent.kind) if media_gate is not None else None
+            if refusal is not None:
+                yield StreamChunk(type=StreamChunkType.TOKEN, content=refusal)
+                yield StreamChunk(type=StreamChunkType.DONE)
+                return
+            stream = self._stream_video_response if intent.kind == "video" else self._stream_image_response
+            async for event in stream(
+                intent.guard_text, intent.scene, is_uncensored,
+                request.video_model_id if intent.kind == "video" else request.image_model_id,
+                context, persona.appearance, intent.of_companion,
             ):
                 yield event
             return
@@ -294,9 +297,22 @@ class ChatService:
         if self._usage is not None:
             await self._usage.record(kind, context, catalog_id, **amounts)
 
+    async def _read_intent(
+        self,
+        request: ChatRequest,
+        provider: CompanionModelProvider,
+        config: ProviderConfig,
+        persona: PersonaConfig,
+        context: RequestContext,
+    ) -> MediaIntent:
+        """What the latest message asks for: the model's reading (S8.4), or the word patterns without a reader."""
+        if self._media_intent is None:
+            return from_patterns(request.messages)
+        return await self._media_intent.read(request.messages, provider, config, persona, context)
+
     async def _stream_image_response(
         self, raw_message: str, prompt: str, is_uncensored: bool, model_id: str | None, context: RequestContext,
-        appearance: str | None = None,
+        appearance: str | None = None, of_companion: bool | None = None,
     ) -> AsyncIterator[StreamChunk]:
         """Generate an image for `prompt` and stream it as SSE chunks.
 
@@ -325,7 +341,9 @@ class ChatService:
             explicit = is_sexual(raw_message)  # only reaches here if allowed (18+ tier and a checker)
             self._image_content_guard.check_backend(raw_message, config.external)
             config = config.model_copy(update={"explicit_allowed": explicit})
-            image_url = await provider.generate_image(media_prompt(prompt, appearance, explicit=explicit), config)
+            image_url = await provider.generate_image(
+                media_prompt(prompt, appearance, explicit=explicit, of_companion=of_companion), config
+            )
             await self._meter("image", context, config.catalog_id, units=1)
             await self._image_content_guard.check_output(raw_message, image_url)
             yield StreamChunk(type=StreamChunkType.IMAGE, content=image_url)
@@ -344,7 +362,7 @@ class ChatService:
 
     async def _stream_video_response(
         self, raw_message: str, prompt: str, is_uncensored: bool, model_id: str | None, context: RequestContext,
-        appearance: str | None = None,
+        appearance: str | None = None, of_companion: bool | None = None,
     ) -> AsyncIterator[StreamChunk]:
         """Generate a video for `prompt` and stream it as SSE chunks.
 
@@ -360,7 +378,7 @@ class ChatService:
         try:
             self._video_content_guard.check_prompt(raw_message, is_uncensored)
             provider, config = self._video_resolver.resolve(model_id)
-            video_url = await provider.generate_video(media_prompt(prompt, appearance), config)
+            video_url = await provider.generate_video(media_prompt(prompt, appearance, of_companion=of_companion), config)
             await self._meter("video", context, config.catalog_id, units=1)
             await self._video_content_guard.check_output(raw_message, video_url)
             yield StreamChunk(type=StreamChunkType.VIDEO, content=video_url)

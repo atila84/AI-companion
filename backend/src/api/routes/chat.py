@@ -1,5 +1,6 @@
 """Chat API routes."""
 
+from typing import Literal
 from collections.abc import AsyncIterator
 
 from fastapi import APIRouter, Depends, HTTPException, Request, status
@@ -39,6 +40,9 @@ router = APIRouter(prefix="/api/chat", tags=["chat"])
 USAGE_LIMIT_REACHED = "usage_limit_reached"
 #: Stable code for "this needs a paid tier"; `X-Required-Tier` says which.
 UPGRADE_REQUIRED = "upgrade_required"
+#: Said in the chat when a picture or video the model understood is not in the user's plan, or today's are used up.
+MEDIA_NEEDS_PLAN = "Pictures and videos come with a plan. You can see the plans under Plan & billing."
+MEDIA_LIMIT_REACHED = "You've had all your {noun} for today. Ask me again tomorrow."
 #: Stable code for "free use has spent its shared budget for today"; paying users never see it.
 FREE_CAPACITY_REACHED = "free_capacity_reached"
 
@@ -151,6 +155,19 @@ async def stream_chat(
                     headers={"Retry-After": str(exc.retry_after_seconds), "X-Usage-Limit": exc.resource},
                 ) from None
 
+    async def media_gate(kind: Literal["image", "video"]) -> str | None:
+        """The plan and daily allowance for a picture or video only the model understood (S8.4)."""
+        plan_tier = user.tier if user else "free"
+        for feature in ("media", "video") if kind == "video" else ("media",):
+            if not entitlements.permits(plan_tier, feature):  # type: ignore[arg-type]
+                return MEDIA_NEEDS_PLAN
+        if user is not None and kind != chat_service.generation_kind(request):  # the route already checked that kind
+            try:
+                await fair_use.check(user.id, user.tier, kind)
+            except UsageLimitReached:
+                return MEDIA_LIMIT_REACHED.format(noun="pictures" if kind == "image" else "videos")
+        return None
+
     # After every gate judged what was *asked for*. Fact extraction and summaries use the turn's model, so they follow.
     request = request.model_copy(update={"model_id": free_tier.model_for(tier, request.model_id)})
 
@@ -161,6 +178,7 @@ async def stream_chat(
                 persona,
                 intimate_allowed=verified,
                 context=RequestContext(user_id=user.id if user else None),
+                media_gate=media_gate,
             ),
             media_type="text/event-stream",
         )
@@ -176,7 +194,7 @@ async def stream_chat(
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, str(exc)) from None
 
     async def events() -> AsyncIterator[str]:
-        async for chunk in conversation.stream_turn(turn, persona, intimate_allowed=verified, user_id=user.id):
+        async for chunk in conversation.stream_turn(turn, persona, intimate_allowed=verified, user_id=user.id, media_gate=media_gate):
             yield format_sse(chunk)
 
     return StreamingResponse(events(), media_type="text/event-stream")

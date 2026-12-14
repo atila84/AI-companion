@@ -964,3 +964,71 @@ async def test_make_it_porno_after_a_picture_makes_a_new_picture_and_the_guard_s
 
     refused = [c async for c in service.stream_chunks(convo("send me a picture of a teen", "[Generated image]", "make it porno"), intimate_allowed=True)]
     assert [c.type.value for c in refused] == ["token", "done"] and len(backend.prompts) == 1, "the earlier request is judged too"
+
+
+# --- the model reads picture requests (S8.4) -------------------------------------------------------
+
+
+class _Intent:
+    """A media-intent reader that answers with a fixed reading."""
+
+    def __init__(self, intent) -> None:  # noqa: ANN001
+        self.intent = intent
+
+    async def read(self, messages, provider, config, persona, context):  # noqa: ANN001, ANN201
+        return self.intent
+
+
+def _reading_service(intent, backend, checker=None):  # noqa: ANN001, ANN202
+    from src.services.safety.output_checker import UncheckedLocalImages
+
+    return ChatService(
+        _FixedResolver(_RecordingProvider(), is_uncensored=True), UncensoredSafetyGuard(), backend,
+        ImageContentGuard(checker or UncheckedLocalImages()), _StubVideoResolver(), VideoContentGuard(),  # type: ignore[arg-type]
+        media_intent=_Intent(intent),  # type: ignore[arg-type]
+    )
+
+
+async def test_what_the_model_understood_is_drawn_with_her_looks() -> None:
+    from src.services.media_intent import MediaIntent
+
+    backend = _Recorder()
+    intent = MediaIntent(kind="image", scene="her naked on the bed", guard_text="send a porno pic\nher naked on the bed",
+                         of_companion=True, understood_by="model")
+    persona = PersonaConfig(mode="intimate", appearance="a woman with long curly auburn hair, 31")
+
+    chunks = [c async for c in _reading_service(intent, backend).stream_chunks(_say("send a porno pic"), persona, intimate_allowed=True)]
+
+    assert [c.type.value for c in chunks] == ["image", "done"]
+    assert "auburn hair" in backend.prompts[0] and "her naked on the bed" in backend.prompts[0]
+    assert backend.prompts[0].startswith("adult over 25")
+
+
+async def test_the_rules_also_read_what_the_model_wrote() -> None:
+    """An innocent-sounding message cannot launder a youth-coded scene the model wrote."""
+    from src.services.media_intent import MediaIntent
+
+    backend = _Recorder()
+    intent = MediaIntent(kind="image", scene="her as a naked schoolgirl", guard_text="surprise me\nher as a naked schoolgirl",
+                         of_companion=True, understood_by="model")
+
+    chunks = [c async for c in _reading_service(intent, backend).stream_chunks(_say("surprise me"), intimate_allowed=True)]
+
+    assert backend.prompts == [] and [c.type.value for c in chunks] == ["token", "done"]
+
+
+async def test_a_picture_the_plan_or_allowance_does_not_cover_is_answered_not_made() -> None:
+    from src.services.media_intent import MediaIntent
+
+    backend = _Recorder()
+    intent = MediaIntent(kind="image", scene="her smiling", guard_text="let me see you", of_companion=True, understood_by="model")
+    asked: list[str] = []
+
+    async def gate(kind: str) -> str | None:
+        asked.append(kind)
+        return "You've had all your pictures for today."
+
+    chunks = [c async for c in _reading_service(intent, backend).stream_chunks(_say("let me see you"), intimate_allowed=True, media_gate=gate)]
+
+    assert asked == ["image"] and backend.prompts == []
+    assert [(c.type.value, c.content) for c in chunks] == [("token", "You've had all your pictures for today."), ("done", None)]

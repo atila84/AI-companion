@@ -34,10 +34,13 @@ class ProviderConfig(BaseModel):
     Attributes:
         model: Backend-specific model identifier.
         max_tokens: Maximum tokens to generate for the reply.
+        temperature: Sampling randomness; `None` leaves the backend's default (chat does). A decision task sets 0, so
+            the same question gets the same answer (S8.4).
     """
 
     model: str
     max_tokens: int = Field(default=1024, gt=0)
+    temperature: float | None = Field(default=None, ge=0, le=1)
     #: The catalog entry this resolved from, so usage can be priced (S4.2.1). `None` when unknown.
     catalog_id: str | None = None
     extraction_examples: bool = False

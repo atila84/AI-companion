@@ -409,6 +409,7 @@ every finished image; defaults split by verification.*
 | S8.1 | As a user, asking for a picture in my own words gets a picture, never text pretending to be one | `DONE` |
 | S8.2 | As a verified adult, I can get explicit pictures, and every picture is checked before anyone sees it | `BLOCKED` |
 | S8.3 | As a user, I get free models by default and can see and change which model I am using | `DONE` |
+| S8.4 | As a user, my companion understands when I want a picture or video, and of what, the way a person would | `TODO` |
 
 - **S8.1 AC**: "i want a sexy pic from you", "can I have a selfie", "could you take a photo of yourself" are image requests;
   "I get the picture" and "take a look at this picture" are not; no reply ever contains a bracketed fake image
@@ -423,6 +424,11 @@ every finished image; defaults split by verification.*
   ~100% of adults aged 20-49. Real photos only; generated images would be harder. Unblocks with a commercial checker
   (images then leave the machine: privacy policy and vendor terms) or a model trained and licensed for this.
   Until then sexual media is refused for everyone, with a reply in the chat.
+- **S8.4 AC** (owner, 2026-12-14: "it should not work based on a taxonomy of keywords"): the chat model decides whether
+  the last message asks for a picture or video and writes what it shows from the conversation; "send a porno pic" is a
+  picture of her; "full nude picture, showing your ass" and "make it hotter" after a picture are understood; talk about
+  pictures is not a request; measured on a labelled set, never assumed; the safety rules stay deterministic and read the
+  user's words and the written scene; word patterns remain only as the fallback when the model cannot answer
 - **S8.3 AC**: verified adults default to free local uncensored models, everyone else to a free censored one; the model in
   use is visible in the chat, and 18+ models are shown locked to people who are not verified
 

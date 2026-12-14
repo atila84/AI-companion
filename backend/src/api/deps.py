@@ -86,6 +86,7 @@ from src.services.session_service import InvalidSessionError, SessionService
 from src.services.chat_service import ChatService
 from src.services.image_router import ImageProviderResolver
 from src.services.provider_router import ProviderResolver
+from src.services.media_intent import MediaIntentReader
 from src.services.safety.image_content_guard import ImageContentGuard
 from src.services.safety.output_checker import UncheckedLocalImages
 from src.services.safety.uncensored_guard import UncensoredSafetyGuard
@@ -208,8 +209,10 @@ def get_chat_service(
     video_content_guard: VideoContentGuard = Depends(get_video_content_guard),
     crisis_log: CrisisEventLog = Depends(get_crisis_event_log),
     usage: UsageMeter = Depends(get_usage_meter),
+    settings: Settings = Depends(get_settings),
 ) -> ChatService:
-    """Return a `ChatService` wired to provider resolution, the safety guards, the crisis-event log and the meter."""
+    """Return a `ChatService` wired to provider resolution, the safety guards, the crisis-event log, the meter and,
+    unless `MEDIA_INTENT_ENABLED=false`, the model that reads picture and video requests (S8.4)."""
     return ChatService(
         resolver,
         safety_guard,
@@ -219,6 +222,7 @@ def get_chat_service(
         video_content_guard,
         crisis_log=crisis_log,
         usage=usage,
+        media_intent=MediaIntentReader(usage) if settings.media_intent_enabled else None,
     )
 
 

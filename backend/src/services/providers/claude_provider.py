@@ -45,12 +45,14 @@ class ClaudeProvider(CompanionModelProvider):
         """
         anthropic_messages = [{"role": m.role.value, "content": m.content} for m in messages]
         system_prompt = compose_system_prompt(persona)
+        sampling = {} if config.temperature is None else {"temperature": config.temperature}
         try:
             async with self._client.messages.stream(
                 model=config.model,
                 max_tokens=config.max_tokens,
                 system=system_prompt,
                 messages=anthropic_messages,
+                **sampling,
             ) as stream:
                 async for text in stream.text_stream:
                     yield text

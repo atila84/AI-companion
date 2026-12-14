@@ -534,6 +534,9 @@ class Settings(BaseSettings):
     adult_default_model_id: str | None = None
     #: **Development only** (S8.2): explicit images for verified adults without a checker of the finished picture.
     allow_unchecked_explicit_images: bool = False
+    #: S8.4: the turn's model decides whether a message asks for a picture or video, and writes what it shows.
+    #: `False` uses the word patterns only (tests do, so the suite never calls a model for it).
+    media_intent_enabled: bool = True
     model_catalog: list[ModelCatalogEntry] = Field(default_factory=_default_catalog)
 
     automatic1111_base_url: str | None = None

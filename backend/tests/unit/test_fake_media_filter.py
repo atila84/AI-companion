@@ -55,3 +55,14 @@ async def test_an_unclosed_bracket_is_never_held_back_for_long() -> None:
 
 def test_finished_text_is_cleaned_the_same_way() -> None:
     assert remove_fake_media(SCREENSHOT) == "How about an image of Cammy adjusting her lacy bra?\n\nI'm here for your desires."
+
+
+async def test_a_long_fake_description_from_the_live_chat_is_removed() -> None:
+    """Found live (S8.4): a 330-character "[Generated image description: ...]" outran the old 200-character limit."""
+    fake = (
+        "[Generated image description: From behind, Cammy has a round, firm rear - the kind that would make anyone's "
+        "heartbeat quicken. She's standing with her feet slightly apart and looking over one shoulder, giving a coy "
+        "smile while leaving everything else to the imagination.]"
+    )
+    assert len(fake) > 240
+    assert await collect("Mmm. ", *fake, " Like it?") == "Mmm.  Like it?"

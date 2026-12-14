@@ -51,6 +51,7 @@ class OpenAICompatibleProvider(CompanionModelProvider):
         """
         chat_messages = [{"role": "system", "content": compose_system_prompt(persona)}]
         chat_messages.extend({"role": m.role.value, "content": m.content} for m in messages)
+        sampling = {} if config.temperature is None else {"temperature": config.temperature}
         try:
             stream = await self._client.chat.completions.create(
                 model=config.model,
@@ -58,6 +59,7 @@ class OpenAICompatibleProvider(CompanionModelProvider):
                 messages=chat_messages,
                 stream=True,
                 stream_options={"include_usage": True},
+                **sampling,
             )
             async for chunk in stream:
                 if chunk.usage is not None:  # the closing chunk: it has usage and no choices
