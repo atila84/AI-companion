@@ -795,3 +795,23 @@ async def test_closing_and_sweeping_summarise_on_the_model_they_were_given() -> 
     await drain(pending)
 
     assert summarizer.closed and summarizer.swept and summarizer.models == ["free/model", "free/model"]
+
+
+def test_a_reply_saved_before_the_fix_loses_its_fake_picture_for_the_model_and_the_user() -> None:
+    """S8.1/S8.3: old replies with "[Generated image: ...]" are shown and resent without it, real media untouched."""
+    import uuid
+    from datetime import datetime, timezone
+
+    from src.models.message import MessagePublic, MessageRecord
+    from src.services.conversation_service import _for_model, _shown
+
+    fields = dict(id=uuid.uuid4(), session_id=uuid.uuid4(), created_at=datetime.now(timezone.utc), token_count=None)
+    old = "Hi!\n\n[Generated image: A picture of Cammy blushing]\n\nWhat now?"
+    record = MessageRecord(role="assistant", content=old, media_url=None, media_type=None, **fields)
+    assert _for_model(record).content == "Hi!\n\nWhat now?"
+    assert _shown(MessagePublic.model_validate(record, from_attributes=True)).content == "Hi!\n\nWhat now?"
+
+    real = MessageRecord(role="assistant", content="", media_url="data:image/png;base64,QQ==", media_type="image", **fields)
+    assert _for_model(real).content == "[Generated image]"
+    mine = MessageRecord(role="user", content="[Generated image: me]", media_url=None, media_type=None, **fields)
+    assert _for_model(mine).content == "[Generated image: me]", "only the companion's replies are cleaned"

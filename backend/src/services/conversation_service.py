@@ -16,6 +16,7 @@ from uuid import UUID
 
 from pydantic import BaseModel
 
+from src.services.fake_media_filter import remove_fake_media
 from src.models.chat import (
     IMAGE_PLACEHOLDER,
     VIDEO_PLACEHOLDER,
@@ -95,6 +96,13 @@ class PreparedTurn(BaseModel):
     memory_enabled: bool = True
 
 
+def _shown(message: MessagePublic) -> MessagePublic:
+    """A stored message as the user sees it: a reply saved before S8.1 loses its fake pictures."""
+    if message.role != "assistant" or message.media_type is not None:
+        return message
+    return message.model_copy(update={"content": remove_fake_media(message.content)})
+
+
 def _for_model(message: MessageRecord) -> ChatMessage | None:
     """Convert a stored message to what a model or intent detector should see.
 
@@ -102,6 +110,8 @@ def _for_model(message: MessageRecord) -> ChatMessage | None:
     frontend uses, which is also what `detect_image_followup` looks for.
     """
     content = message.content
+    if message.role == "assistant" and message.media_type is None:
+        content = remove_fake_media(content)  # replies saved before S8.1 would teach the model to fake pictures
     if message.media_type == "image":
         content = content or IMAGE_PLACEHOLDER
     elif message.media_type == "video":
@@ -168,7 +178,7 @@ class ConversationService:
         """
         await self._require_owned(user_id, session_id)
         records = await self._messages.list_recent(session_id, limit=limit)
-        return [MessagePublic.model_validate(r, from_attributes=True) for r in records]
+        return [_shown(MessagePublic.model_validate(r, from_attributes=True)) for r in records]
 
     async def _require_owned(self, user_id: UUID, session_id: UUID) -> ChatSessionRecord:
         session = await self._sessions.get_for_user(session_id, user_id)

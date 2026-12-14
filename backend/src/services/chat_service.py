@@ -327,7 +327,12 @@ class ChatService:
             await self._image_content_guard.check_output(raw_message, image_url)
             yield StreamChunk(type=StreamChunkType.IMAGE, content=image_url)
             yield StreamChunk(type=StreamChunkType.DONE)
-        except (SafetyInterventionError, ProviderConfigError) as exc:
+        except SafetyInterventionError as exc:
+            # A refused request is answered like any other turn (S8.3, found live): as an error the user's message
+            # stayed unanswered and was sent again and again. Nothing was generated, so nothing is metered.
+            yield StreamChunk(type=StreamChunkType.TOKEN, content=str(exc))
+            yield StreamChunk(type=StreamChunkType.DONE)
+        except ProviderConfigError as exc:
             yield StreamChunk(type=StreamChunkType.ERROR, content=str(exc))  # written for the user
         except ProviderError as exc:
             # A backend's own message names hosts and libraries ("All connection attempts failed"): log the type only.
@@ -357,7 +362,12 @@ class ChatService:
             await self._video_content_guard.check_output(raw_message, video_url)
             yield StreamChunk(type=StreamChunkType.VIDEO, content=video_url)
             yield StreamChunk(type=StreamChunkType.DONE)
-        except (SafetyInterventionError, ProviderConfigError) as exc:
+        except SafetyInterventionError as exc:
+            # A refused request is answered like any other turn (S8.3, found live): as an error the user's message
+            # stayed unanswered and was sent again and again. Nothing was generated, so nothing is metered.
+            yield StreamChunk(type=StreamChunkType.TOKEN, content=str(exc))
+            yield StreamChunk(type=StreamChunkType.DONE)
+        except ProviderConfigError as exc:
             yield StreamChunk(type=StreamChunkType.ERROR, content=str(exc))  # written for the user
         except ProviderError as exc:
             # A backend's own message names hosts and libraries ("All connection attempts failed"): log the type only.

@@ -56,6 +56,12 @@ class _StubVideoResolver:
         return _StubVideoProvider(), VideoGenerationConfig(model="fake-video-model")
 
 
+def _refused(chunks: list[str]) -> bool:
+    """No media was sent and the turn ended: a refusal is answered as a reply (S8.3), never as media."""
+    joined = "".join(chunks)
+    return '"type":"image"' not in joined and '"type":"video"' not in joined and '"type":"done"' in joined
+
+
 class _RecordingProvider(CompanionModelProvider):
     """Captures the persona it was called with, for assertions."""
 
@@ -193,7 +199,7 @@ async def test_image_intent_blocked_by_sexual_content_when_not_uncensored() -> N
 
     chunks = [chunk async for chunk in service.stream_response(request)]
 
-    assert any('"type":"error"' in chunk for chunk in chunks)
+    assert _refused(chunks)
     assert not any('"type":"image"' in chunk for chunk in chunks)
 
 
@@ -229,7 +235,7 @@ async def test_image_intent_blocked_by_content_guard_never_calls_provider() -> N
 
     chunks = [chunk async for chunk in service.stream_response(request)]
 
-    assert any('"type":"error"' in chunk for chunk in chunks)
+    assert _refused(chunks)
 
 
 async def test_video_intent_short_circuits_the_text_provider() -> None:
@@ -298,7 +304,7 @@ async def test_video_intent_blocked_by_sexual_content_when_not_uncensored() -> N
 
     chunks = [chunk async for chunk in service.stream_response(request)]
 
-    assert any('"type":"error"' in chunk for chunk in chunks)
+    assert _refused(chunks)
     assert not any('"type":"video"' in chunk for chunk in chunks)
 
 
@@ -341,7 +347,7 @@ async def test_video_intent_blocked_by_content_guard_never_calls_provider() -> N
 
     chunks = [chunk async for chunk in service.stream_response(request)]
 
-    assert any('"type":"error"' in chunk for chunk in chunks)
+    assert _refused(chunks)
 
 
 async def test_image_model_id_is_forwarded_to_the_image_resolver() -> None:
@@ -493,7 +499,7 @@ async def test_followup_is_judged_against_the_original_request_not_just_the_foll
 
     chunks = [c async for c in service.stream_response(_followup_request("show me a nude picture of you"))]
 
-    assert any('"type":"error"' in c for c in chunks)
+    assert _refused(chunks)
     assert images.provider.prompts == []
 
 
@@ -820,14 +826,14 @@ async def test_a_person_is_generated_as_a_clothed_adult(text: str) -> None:
 async def test_explicit_slang_never_reaches_a_backend_outside_the_tier(text: str) -> None:
     backend = _Recorder()
     out = await _media_turn(text, backend, verdict=True, uncensored=False)
-    assert backend.prompts == [] and '"type":"error"' in out
+    assert backend.prompts == [] and _refused([out])
 
 
 @pytest.mark.parametrize("text", ["send me a nude picture of you", "make a nude video of you"])
 async def test_a_finished_picture_the_checker_rejects_is_never_shown(text: str) -> None:
     backend = _Recorder()
     out = await _media_turn(text, backend, verdict=False)
-    assert backend.prompts and "base64" not in out and '"type":"error"' in out
+    assert backend.prompts and "base64" not in out and _refused([out])
 
 
 @pytest.mark.parametrize("text", ["send me a picture of you", "make a video of you dancing"])
@@ -890,3 +896,15 @@ async def test_a_media_backend_failure_is_told_plainly_never_with_the_backends_o
 
     assert [c.type.value for c in chunks] == ["error"]
     assert chunks[0].content in (IMAGE_UNAVAILABLE, VIDEO_UNAVAILABLE) and "7860" not in (chunks[0].content or "")
+
+
+async def test_a_refused_picture_is_answered_as_a_reply_so_the_turn_is_not_left_hanging() -> None:
+    """Found live (S8.3): shown as an error, the request stayed unanswered and was sent three times."""
+    service = ChatService(
+        _FixedResolver(_RecordingProvider(), is_uncensored=True), UncensoredSafetyGuard(), _StubImageResolver(),
+        ImageContentGuard(), _StubVideoResolver(), VideoContentGuard(),
+    )
+
+    chunks = [c async for c in service.stream_chunks(_say("i want a sexy pic from you"), intimate_allowed=True)]
+
+    assert [c.type.value for c in chunks] == ["token", "done"] and "explicit" in (chunks[0].content or "").lower()
