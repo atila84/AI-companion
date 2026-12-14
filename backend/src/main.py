@@ -30,6 +30,7 @@ from src.api.routes.legal import router as legal_router
 from src.api.routes.safety import router as safety_router
 from src.api.routes.personas import router as personas_router
 from src.api.routes.personas import shared_router
+from src.api.routes.site import router as site_router
 from src.config import get_settings
 from src.db import dispose_engine
 
@@ -136,6 +137,7 @@ def create_app() -> FastAPI:
     app.include_router(memory_router)
     app.include_router(personas_router)
     app.include_router(shared_router)
+    app.include_router(site_router)
     app.include_router(models_router)
     return app
 

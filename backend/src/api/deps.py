@@ -352,7 +352,11 @@ class ChatPersonaResolver:
         self._age = age
 
     async def resolve(
-        self, user: UserPublic | None, session_id: UUID | None, persona_slug: str | None = None
+        self,
+        user: UserPublic | None,
+        session_id: UUID | None,
+        persona_slug: str | None = None,
+        share_token: str | None = None,
     ) -> PersonaConfig:
         """Return the persona for this turn.
 
@@ -364,6 +368,7 @@ class ChatPersonaResolver:
             user: The signed-in user, if any.
             session_id: The saved chat, or `None` for a stateless one (played by the oldest companion).
             persona_slug: A starter being tried in a stateless chat.
+            share_token: A shared character being tried in a stateless chat (S5.5).
 
         Raises:
             ChatSessionNotFoundError: The chat does not exist or is not the user's.
@@ -371,6 +376,8 @@ class ChatPersonaResolver:
         """
         if session_id is None and persona_slug is not None:
             return await self._companions.starter_persona(persona_slug)
+        if session_id is None and share_token is not None:
+            return await self._companions.shared_persona(share_token)
         if user is None:
             return PersonaConfig()
         companion_id: UUID | None = None
@@ -401,7 +408,7 @@ async def get_chat_persona(
 ) -> PersonaConfig:
     """Return the persona for a chat request, from the chat named in its body. 404 if it is not the user's."""
     try:
-        return await resolver.resolve(user, request.session_id, request.persona_slug)
+        return await resolver.resolve(user, request.session_id, request.persona_slug, request.share_token)
     except PersonaNotFoundError:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Character not found") from None
     except ChatSessionNotFoundError:

@@ -490,3 +490,62 @@ async def test_what_links_bring_in_is_counted_and_survives_deletion(app, ada, an
     assert (await events.report(*_all_time())).model_dump() == expected
     rows = (await db_session.execute(text("SELECT count(*) FROM share_events WHERE user_id IS NOT NULL OR persona_id IS NOT NULL"))).scalar()
     assert rows == 0, "nobody is linked any more"
+
+
+# --- link previews for shared characters (S5.6) ----------------------------------------------
+
+SHELL = (
+    '<!doctype html><html><head><title>Ember</title><meta name="robots" content="noindex">'
+    '<script type="module" src="/assets/app.js"></script></head><body><div id="root"></div></body></html>'
+)
+
+
+@pytest.fixture
+def site(app, tmp_path):
+    from src.config import Settings, get_settings
+
+    (tmp_path / "app.html").write_text(SHELL, encoding="utf-8")
+    settings = Settings(site_dist_dir=str(tmp_path), frontend_base_url="https://example.com")
+    app.dependency_overrides[get_settings] = lambda: settings
+    yield tmp_path
+    app.dependency_overrides.pop(get_settings, None)
+
+
+async def test_a_shared_link_unfurls_with_its_character(site, ada, anon) -> None:
+    _, token = await shared_token(ada, backstory='A retired "starship" captain <b>.', avatar_key="dusk")
+    for path in (f"/shared/{token}", f"/shared/{token}/try"):
+        response = await anon.get(path)
+        assert response.status_code == 200 and response.headers["cache-control"] == "no-cache"
+        html = response.text
+        assert "<title>Captain Vega | Ember</title>" in html
+        assert '<meta property="og:description" content="A retired &quot;starship&quot; captain &lt;b&gt;.">' in html
+        assert '<meta property="og:image" content="https://example.com/portraits/dusk.jpg">' in html
+        assert 'content="noindex"' in html, "previews, yes; search, no"
+        assert '<script type="module" src="/assets/app.js"></script>' in html and '<div id="root"></div>' in html
+
+
+async def test_a_dead_link_unfurls_as_nothing(site, ada, anon) -> None:
+    persona_id, token = await shared_token(ada)
+    await ada.delete(f"/api/personas/{persona_id}/share", headers=csrf(ada))
+    for path in (f"/shared/{token}", "/shared/never-existed-token-abc"):
+        response = await anon.get(path)
+        assert response.status_code == 404 and response.text == SHELL, "the plain app, which says not found"
+    assert (await anon.get("/api/shared/never-existed-token-abc")).status_code == 404, "the API is untouched"
+
+
+async def test_previews_are_off_unless_configured(app, ada, anon) -> None:
+    from src.config import Settings, get_settings
+
+    app.dependency_overrides[get_settings] = lambda: Settings(site_dist_dir=None)
+    try:
+        _, token = await shared_token(ada)
+        assert (await anon.get(f"/shared/{token}")).status_code == 404
+    finally:
+        app.dependency_overrides.pop(get_settings, None)
+
+
+async def test_a_preview_counts_no_view(site, ada, anon, db_session: AsyncSession) -> None:
+    _, token = await shared_token(ada)
+    await anon.get(f"/shared/{token}")
+    views = (await db_session.execute(text("SELECT count(*) FROM share_events WHERE kind = 'view'"))).scalar()
+    assert views == 0, "link-preview bots are not visitors"

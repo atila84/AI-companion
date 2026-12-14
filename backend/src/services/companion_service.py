@@ -15,6 +15,7 @@ from src.personas.base import PersonaConfig, persona_config_for
 from src.repositories.companion_repository import CompanionRepository, PersonaRepository
 from src.services.age_verification.base import AgeVerificationRequiredError
 from src.services.memory_extraction import companion_lock
+from src.services.persona_service import unshareable_reason
 
 #: The starter every new user begins with. It is empty on purpose, so it
 #: behaves exactly like the hardcoded persona it replaced.
@@ -243,6 +244,23 @@ class CompanionService:
         persona = await self._personas.get_starter_by_slug(slug)
         if persona is None:
             raise PersonaNotFoundError(slug)
+        return self._trial(persona)
+
+    async def shared_persona(self, token: str) -> PersonaConfig:
+        """Return the config for trying a shared character without an account (S5.5), always in `companionship`.
+
+        Judged exactly like its public page, so a link that would show nothing cannot be talked to either.
+
+        Raises:
+            PersonaNotFoundError: No such link, no longer shared, or no longer fit to show (one error for all).
+        """
+        persona = await self._personas.get_by_share_token(token)
+        if persona is None or unshareable_reason(persona) is not None:
+            raise PersonaNotFoundError("shared persona")
+        return self._trial(persona)
+
+    @staticmethod
+    def _trial(persona: PersonaRecord) -> PersonaConfig:
         trial = CompanionRecord(
             id=persona.id, user_id=persona.id, persona_id=persona.id, name=persona.name, mode="companionship",
             created_at=persona.created_at,

@@ -185,27 +185,54 @@ def render_page(template: str, page: SitePage, base_url: str) -> str:
     Raises:
         SiteBuildError: The template is not the untouched shell.
     """
+    out = _with_tags(template, page.title, page.description, page.image, base_url.rstrip("/") + page.path, base_url)
+    return out.replace(_ROOT, f'<div id="root">{page.body_html}</div>', 1)
+
+
+def _with_tags(template: str, title: str, description: str, image: str | None, url: str, base_url: str) -> str:
+    """The shell with a page's title, description, canonical URL and preview tags."""
     brand = brand_of(template)
-    url = base_url.rstrip("/") + page.path
     tags = [
-        f'<meta name="description" content="{_e(page.description)}">',
+        f'<meta name="description" content="{_e(description)}">',
         f'<link rel="canonical" href="{_e(url)}">',
         f'<meta property="og:site_name" content="{_e(brand)}">',
         f'<meta property="og:type" content="website">',
-        f'<meta property="og:title" content="{_e(page.title)}">',
-        f'<meta property="og:description" content="{_e(page.description)}">',
+        f'<meta property="og:title" content="{_e(title)}">',
+        f'<meta property="og:description" content="{_e(description)}">',
         f'<meta property="og:url" content="{_e(url)}">',
     ]
-    if page.image:
+    if image:
         tags += [
-            f'<meta property="og:image" content="{_e(base_url.rstrip("/") + page.image)}">',
+            f'<meta property="og:image" content="{_e(base_url.rstrip("/") + image)}">',
             '<meta name="twitter:card" content="summary_large_image">',
         ]
     else:
         tags.append('<meta name="twitter:card" content="summary">')
-    out = _TITLE.sub(lambda _: f"<title>{_e(page.title)}</title>", template, count=1)
-    out = out.replace("</head>", "    " + "\n    ".join(tags) + "\n  </head>", 1)
-    return out.replace(_ROOT, f'<div id="root">{page.body_html}</div>', 1)
+    out = _TITLE.sub(lambda _: f"<title>{_e(title)}</title>", template, count=1)
+    return out.replace("</head>", "    " + "\n    ".join(tags) + "\n  </head>", 1)
+
+
+def shared_preview(shell: str, name: str, about: str, avatar_key: str, url: str, base_url: str) -> str:
+    """The app shell (`app.html`, still `noindex`) with one shared character's preview tags (S5.6).
+
+    A link pasted into a chat app is unfurled from these tags; the page itself stays out of search. The content is
+    left to the app, which shows the character (or "not found") as usual.
+
+    Args:
+        shell: `app.html`.
+        name: The character's name.
+        about: What to say about them.
+        avatar_key: Their face, or "" for none.
+        url: The link itself.
+        base_url: Where the site is served.
+
+    Raises:
+        SiteBuildError: `shell` is not the app shell.
+    """
+    brand = brand_of(shell)
+    image = f"/portraits/{avatar_key}.jpg" if re.fullmatch(r"[a-z]+", avatar_key) else None
+    description = _short(about) or f"A character someone wrote on {brand}. Meet them and make them yours."
+    return _with_tags(shell, f"{name} | {brand}", description, image, url, base_url)
 
 
 def app_shell(template: str) -> str:

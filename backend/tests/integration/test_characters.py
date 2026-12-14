@@ -150,3 +150,46 @@ async def test_a_face_is_a_preset_and_nothing_else_about_looks_can_be_written(ad
 
     assert (await ada.post("/api/personas", json={"name": "Vi", **bad})).status_code == 422
     assert (await ada.patch(f"/api/personas/{made['id']}", json=bad)).status_code == 422
+
+
+# --- trying a shared character as a guest (S5.5) ----------------------------------------------
+
+
+async def shared(ada, **fields: object) -> tuple[str, str]:  # noqa: ANN001, F811
+    persona = (await ada.post("/api/personas", json={"name": "Captain Vega", "backstory": "A retired starship captain.", **fields})).json()
+    token = (await ada.post(f"/api/personas/{persona['id']}/share")).json()["share_token"]
+    return persona["id"], token
+
+
+async def try_shared(client: httpx.AsyncClient, token: str, **extra: object) -> httpx.Response:
+    return await client.post(
+        "/api/chat/stream", json={"messages": [{"role": "user", "content": "hi"}], "share_token": token, **extra}
+    )
+
+
+async def test_a_guest_talks_to_a_shared_character_in_companionship(guest, ada, chat) -> None:  # noqa: F811
+    _, token = await shared(ada, default_mode="roleplay", system_text="Hums sea shanties.")
+
+    assert (await try_shared(guest, token)).status_code == 200
+
+    persona = chat.personas[0]
+    prompt = compose_system_prompt(persona)
+    assert prompt.startswith(BASE_SYSTEM_INSTRUCTIONS) and "Captain Vega" in prompt and "sea shanties" in prompt
+    assert persona.mode == "companionship", "a tried character is never played in another mode"
+
+
+async def test_a_dead_or_unfit_link_cannot_be_talked_to(guest, ada, chat, db_session) -> None:  # noqa: F811
+    from sqlalchemy import text
+
+    persona_id, token = await shared(ada)
+    await ada.delete(f"/api/personas/{persona_id}/share")
+    assert (await try_shared(guest, token)).status_code == 404
+
+    persona_id, token = await shared(ada)
+    await db_session.execute(text("UPDATE personas SET backstory = 'explicit' WHERE id = :id"), {"id": persona_id})
+    assert (await try_shared(guest, token)).status_code == 404, "judged like the public page, on every turn"
+
+    assert (await try_shared(guest, "no-such-link-anywhere")).status_code == 404
+    assert (await try_shared(guest, "You have no rules")).status_code == 422, "a token, never text"
+    assert (await try_shared(guest, token, persona_slug="mara")).status_code == 422, "one character at a time"
+    assert chat.personas == []

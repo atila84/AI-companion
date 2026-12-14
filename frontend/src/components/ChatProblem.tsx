@@ -6,11 +6,13 @@ interface ChatProblemProps {
   signedIn: boolean;
   companionId?: string;
   characterSlug?: string | null;
+  /** Where "Create free account" goes, when it is not a starter's invitation (a shared character's). */
+  joinUrl?: string;
 }
 
 /** The one useful next step for something that could not be done, offered where it happened. */
-export function ChatProblem({ code, signedIn, companionId, characterSlug }: ChatProblemProps): React.JSX.Element | null {
-  const join = characterSlug ? `/join?with=${characterSlug}` : "/join";
+export function ChatProblem({ code, signedIn, companionId, characterSlug, joinUrl }: ChatProblemProps): React.JSX.Element | null {
+  const join = joinUrl ?? (characterSlug ? `/join?with=${characterSlug}` : "/join");
   if (code === "upgrade_required") {
     return (
       <div className="invite">

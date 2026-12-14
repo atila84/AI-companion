@@ -10,7 +10,7 @@ from enum import Enum
 from typing import Final
 from uuid import UUID
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, model_validator
 
 # Caps below are deliberately generous application-level backstops, not
 # product-tuned limits — there is no auth or rate limiting anywhere in the
@@ -69,6 +69,8 @@ class ChatRequest(BaseModel):
             `None` is the stateless mode, where the client sends everything.
         persona_slug: A starter to talk to in a stateless chat (a visitor trying a character). Only a slug, never
             persona text, and always played in `companionship`. Ignored for a saved chat.
+        share_token: A shared character to try in a stateless chat (S5.5): the link's token, never text, judged like
+            the public page and always played in `companionship`. Not together with `persona_slug`.
     """
 
     messages: list[ChatMessage] = Field(min_length=1, max_length=_MAX_MESSAGES_PER_REQUEST)
@@ -77,6 +79,13 @@ class ChatRequest(BaseModel):
     video_model_id: str | None = None
     session_id: UUID | None = None
     persona_slug: str | None = Field(default=None, max_length=64, pattern=r"^[a-z0-9-]+$")
+    share_token: str | None = Field(default=None, max_length=64, pattern=r"^[A-Za-z0-9_-]+$")
+
+    @model_validator(mode="after")
+    def _one_character(self) -> "ChatRequest":
+        if self.persona_slug is not None and self.share_token is not None:
+            raise ValueError("Send persona_slug or share_token, not both")
+        return self
 
 
 class StreamChunkType(str, Enum):

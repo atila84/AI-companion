@@ -13,7 +13,7 @@ Running the app for real users. Local development is in `USAGE.md`.
 4. Real **payment processor** and a high-risk merchant account (`S4.1.1`), `BILLING_WEBHOOK_SECRET`, `BILLING_DESCRIPTOR`.
 5. Real **email** (`EMAIL_BACKEND=smtp`, `SMTP_*`, `EMAIL_FROM`): receipts and password resets depend on it.
 6. **Legal review** of the disclosures (`services/safety/DISCLOSURES.md`), the crisis protocol, prices and limits (all placeholders).
-7. A Terms/Privacy page with recorded acceptance (`S6.5.1`, not built yet).
+7. Legal review of the Terms and Privacy drafts (`backend/src/legal/`; acceptance is recorded, S6.5.1).
 
 ## Deploy
 
@@ -67,6 +67,10 @@ now the home page; `app.html` is the app marked `noindex`). `/api/` goes to the 
 
 - nginx: `location / { try_files $uri $uri/index.html /app.html; }`
 - Caddy: `try_files {path} {path}/index.html /app.html` then `file_server`
+
+**Shared-link previews (S5.6):** set `SITE_DIST_DIR` to the built `frontend/dist` and send `/shared/` to the backend as
+well as `/api/` (nginx: `location /shared/ { proxy_pass http://backend; }`). Without it, shared links still work but
+unfurl without the character's name and face.
 
 ## Free use
 

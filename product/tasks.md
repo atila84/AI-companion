@@ -262,6 +262,8 @@ S4.1.1 waits on an external approval, because it needs no money and builds on S7
 | S5.2 | As a user, I can share a character I wrote, and whoever opens the link can make it theirs | `DONE` |
 | S5.3 | Community presence | `DEFERRED` |
 | S5.4 | As an operator, anyone can report a shared character, and I can see what share links bring in | `DONE` |
+| S5.5 | As a visitor, I can talk to a shared character before signing up | `TODO` |
+| S5.6 | As someone sharing a link, it shows the character's face and name where I paste it | `TODO` |
 
 **S5.1: the public pages are real HTML, not an empty app shell.** Search engines and link previews read the HTML
 the server sends, and an SPA sends `<div id="root"></div>`. `scripts/build_site.py` runs after `npm run build` and writes
@@ -297,6 +299,14 @@ needs a number.
   brought), reports by reason, and suspended characters waiting for review.
 - **AC**: a report of a minor kills the link at once, and re-sharing is refused until restored
 - **AC**: the report counts survive deleting the reporter, the copier and the character
+
+**S5.5 / S5.6: closing the loop for shared links** (gaps found after S5.4).
+- S5.5: a guest chat takes `share_token` like `persona_slug` (a token, never text; not both), judged like the public
+  page on every turn and always played in `companionship`; the invitation to sign up keeps the link.
+- S5.6: with `SITE_DIST_DIR` set and `/shared/` routed to the backend, `/shared/<token>` is `app.html` with that
+  character's preview tags, still `noindex`, `no-cache` so unsharing applies at once; a dead link is the plain shell
+  with a 404. Previews count no view.
+- **AC**: an unfit or unshared character can be neither talked to nor previewed
 
 ---
 

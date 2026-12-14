@@ -20,7 +20,7 @@ import { CreatePage } from "./pages/CreatePage";
 import { DiscoverPage } from "./pages/DiscoverPage";
 import { NotFoundPage } from "./pages/NotFoundPage";
 import { ProfilePage } from "./pages/ProfilePage";
-import { SharedPage } from "./pages/SharedPage";
+import { SharedPage, SharedTryPage } from "./pages/SharedPage";
 import { SignInPage } from "./pages/SignInPage";
 import { TryPage } from "./pages/TryPage";
 import { YouPage } from "./pages/YouPage";
@@ -182,6 +182,7 @@ export function App(): React.JSX.Element {
           />
           <Route path="meet/:slug" element={<ProfilePage />} />
           <Route path="shared/:token" element={<SharedPage />} />
+          <Route path="shared/:token/try" element={<SharedTryPage onActivity={breakReminder.noteActivity} />} />
           <Route path="try/:slug" element={<TryPage onActivity={breakReminder.noteActivity} />} />
           <Route
             path="sign-in"

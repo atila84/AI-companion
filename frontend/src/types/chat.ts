@@ -28,6 +28,8 @@ export interface ChatRequest {
   session_id?: string;
   /** A character being tried without an account; unsaved chats only. */
   persona_slug?: string;
+  /** A shared character being tried without an account (S5.5); never with `persona_slug`. */
+  share_token?: string;
 }
 
 export enum StreamChunkType {

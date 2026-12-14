@@ -26,6 +26,8 @@ interface ChatWindowProps {
   sessionId: string | null;
   /** Who this chat is with, for the opening line and (unsaved) which character to try. */
   character?: Persona;
+  /** A shared character tried without an account (S5.5); unsaved chats only. */
+  shareToken?: string;
   /** Shown under the conversation, e.g. an invitation to sign up. */
   footnote?: (userMessages: number) => React.ReactNode;
   /** What to offer when a message was refused, given the server's code for why. */
@@ -48,7 +50,7 @@ function toChatMessage(stored: StoredMessage): ChatMessage {
   };
 }
 
-export function ChatWindow({ sessionId, character, footnote, problem, onTurnComplete, onOpenProtocol, onActivity }: ChatWindowProps): React.JSX.Element {
+export function ChatWindow({ sessionId, character, shareToken, footnote, problem, onTurnComplete, onOpenProtocol, onActivity }: ChatWindowProps): React.JSX.Element {
   const disclosures = useDisclosures();
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [isStreaming, setIsStreaming] = useState(false);
@@ -118,7 +120,7 @@ export function ChatWindow({ sessionId, character, footnote, problem, onTurnComp
       // A saved chat sends only the new message (the server keeps the history);
       // an unsaved one resends everything, as before.
       const outgoing = sessionId === null ? wireConversation : wireConversation.slice(-1);
-      for await (const chunk of streamChatReply(outgoing, selection, undefined, sessionId ?? undefined, sessionId === null ? character?.slug ?? undefined : undefined)) {
+      for await (const chunk of streamChatReply(outgoing, selection, undefined, sessionId ?? undefined, sessionId === null ? character?.slug ?? undefined : undefined, sessionId === null ? shareToken : undefined)) {
         if (chunk.type === StreamChunkType.Token && chunk.content) {
           setMessages((prev) => {
             const next = [...prev];

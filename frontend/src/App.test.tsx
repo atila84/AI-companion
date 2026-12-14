@@ -201,6 +201,24 @@ describe("a shared character (S5.2)", () => {
     expect(companions.createCompanion).toHaveBeenCalledWith("p-copy");
   });
 
+  it("can be tried by a visitor without an account, and the invitation keeps the link", async () => {
+    vi.mocked(chat.streamChatReply).mockImplementation(async function* () {
+      yield { type: StreamChunkType.Token, content: "Ahoy" };
+      yield { type: StreamChunkType.Done, content: null };
+    });
+    open(`/shared/${TOKEN}`);
+    await userEvent.click(await screen.findByRole("link", { name: "Try talking first" }));
+    expect(await screen.findByText("Guest chat: nothing is saved.")).toBeInTheDocument();
+
+    for (let i = 0; i < INVITE_AFTER; i++) {
+      await userEvent.type(screen.getByPlaceholderText("Message your companion..."), `m${i}`);
+      await userEvent.click(screen.getByRole("button", { name: "Send" }));
+    }
+    const call = vi.mocked(chat.streamChatReply).mock.calls[0];
+    expect([call[3], call[4], call[5]]).toEqual([undefined, undefined, TOKEN]);
+    expect(await screen.findByRole("link", { name: "Create free account" })).toHaveAttribute("href", `/join?share=${TOKEN}`);
+  });
+
   it.each(["?share=short", "?share=../../evil", "?share=https://evil.example/aaaaaaaaaaaa"])("is ignored when the token is not one (%s)", async (query) => {
     vi.mocked(auth.login).mockResolvedValue(ada);
     open(`/sign-in${query}`);

@@ -250,6 +250,10 @@ routes read too). Every route that is not prerendered is served `app.html`, the 
 shared links are never indexed; `PRIVATE_PREFIXES` is also `robots.txt`. All text is escaped. A new public page means a
 `SitePage` in `build_pages`; a new private route means a prefix in `PRIVATE_PREFIXES`. The app keeps the arrival page's title
 and uses `BRAND` after navigating.
+**Shared links outside search (S5.5, S5.6):** a guest may try a shared character with `share_token` on a stateless chat
+(`CompanionService.shared_persona`: judged like the page, always `companionship`), and `routes/site.py` answers
+`/shared/<token>` with `app.html` plus that character's preview tags when `SITE_DIST_DIR` is set (still `noindex`,
+`no-cache`; a dead link is the plain shell with a 404; nothing counted).
 
 ### Shared characters (S5.2)
 

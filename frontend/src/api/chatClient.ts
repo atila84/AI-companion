@@ -76,6 +76,7 @@ export async function* streamChatReply(
   signal?: AbortSignal,
   sessionId?: string,
   personaSlug?: string,
+  shareToken?: string,
 ): AsyncGenerator<StreamChunk> {
   const response = await apiFetch("/api/chat/stream", {
     method: "POST",
@@ -87,6 +88,7 @@ export async function* streamChatReply(
       video_model_id: selection.videoModelId,
       session_id: sessionId,
       persona_slug: personaSlug,
+      share_token: shareToken,
     } satisfies ChatRequest),
     signal,
   });

@@ -10,6 +10,39 @@ import { useCharacter } from "./useCharacter";
 /** How many messages a visitor sends before being invited to keep the conversation. */
 export const INVITE_AFTER = 3;
 
+interface GuestFootnoteProps {
+  name: string;
+  joinUrl: string;
+  sent: number;
+  dismissed: boolean;
+  onDismiss: () => void;
+}
+
+/** Under a guest chat: nothing is saved, and after a few messages an invitation to keep the conversation. */
+export function GuestFootnote({ name, joinUrl, sent, dismissed, onDismiss }: GuestFootnoteProps): React.JSX.Element {
+  if (sent >= INVITE_AFTER && !dismissed) {
+    return (
+      <div className="invite" role="status">
+        <p>
+          Would you like {name} to remember you? A free account saves your chats from here on. This guest chat is not
+          carried over.
+        </p>
+        <div className="row">
+          <Link className="button button--primary" to={joinUrl}>
+            Create free account
+          </Link>
+          <button onClick={onDismiss}>Not now</button>
+        </div>
+      </div>
+    );
+  }
+  return (
+    <p className="small muted" style={{ margin: "0 16px" }}>
+      Guest chat: nothing is saved.
+    </p>
+  );
+}
+
 /** Talk to a character without an account. Nothing is saved. */
 export function TryPage({ onActivity }: { onActivity?: () => void }): React.JSX.Element {
   const { slug } = useParams();
@@ -40,26 +73,9 @@ export function TryPage({ onActivity }: { onActivity?: () => void }): React.JSX.
           onActivity={onActivity}
           problem={(code) => <ChatProblem code={code} signedIn={false} characterSlug={character.slug} />}
           onOpenProtocol={() => navigate("/safety")}
-          footnote={(sent) =>
-            sent >= INVITE_AFTER && !dismissed ? (
-              <div className="invite" role="status">
-                <p>
-                  Would you like {character.name} to remember you? A free account saves your chats from here on. This guest
-                  chat is not carried over.
-                </p>
-                <div className="row">
-                  <Link className="button button--primary" to={joinUrl}>
-                    Create free account
-                  </Link>
-                  <button onClick={() => setDismissed(true)}>Not now</button>
-                </div>
-              </div>
-            ) : (
-              <p className="small muted" style={{ margin: "0 16px" }}>
-                Guest chat: nothing is saved.
-              </p>
-            )
-          }
+          footnote={(sent) => (
+            <GuestFootnote name={character.name} joinUrl={joinUrl} sent={sent} dismissed={dismissed} onDismiss={() => setDismissed(true)} />
+          )}
         />
       </div>
     </div>
