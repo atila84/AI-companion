@@ -159,6 +159,64 @@ describe("signing up or in", () => {
   });
 });
 
+describe("a shared character (S5.2)", () => {
+  const TOKEN = "AbCdEf0123456789_-xyZ";
+  const VEGA = { name: "Vega", backstory: "A retired starship captain.", personality: "Gruff.", tone: "Dry.", system_text: "", default_mode: "companionship" as const, avatar_key: "dusk" };
+  const COPY: Persona = { id: "p-copy", slug: null, ...VEGA };
+
+  beforeEach(() => {
+    vi.mocked(companions.getSharedPersona).mockResolvedValue(VEGA);
+    vi.mocked(companions.copySharedPersona).mockResolvedValue(COPY);
+  });
+
+  it("is met by a visitor, who is sent to sign up with the link kept", async () => {
+    open(`/shared/${TOKEN}`);
+    expect(await screen.findByRole("heading", { name: "Vega" })).toBeInTheDocument();
+    expect(screen.getByText("A retired starship captain.")).toBeInTheDocument();
+    await waitFor(() => expect(screen.getByRole("button", { name: "Make Vega yours" })).toBeEnabled());
+    await userEvent.click(screen.getByRole("button", { name: "Make Vega yours" }));
+    expect(await screen.findByRole("heading", { name: "Create account" })).toBeInTheDocument();
+    expect(companions.copySharedPersona).not.toHaveBeenCalled();
+  });
+
+  it("becomes theirs after signing in, and opens a chat with the copy", async () => {
+    vi.mocked(auth.login).mockResolvedValue(ada);
+    open(`/sign-in?share=${TOKEN}`);
+    await userEvent.type(await screen.findByLabelText("Email"), ada.email);
+    await userEvent.type(screen.getByLabelText("Password"), "correct horse battery");
+    await userEvent.click(screen.getByRole("button", { name: "Sign in" }));
+    await waitFor(() => expect(sessions.createSession).toHaveBeenCalled());
+    expect(companions.copySharedPersona).toHaveBeenCalledWith(TOKEN);
+    expect(companions.createCompanion).toHaveBeenCalledWith("p-copy");
+  });
+
+  it.each(["?share=short", "?share=../../evil", "?share=https://evil.example/aaaaaaaaaaaa"])("is ignored when the token is not one (%s)", async (query) => {
+    vi.mocked(auth.login).mockResolvedValue(ada);
+    open(`/sign-in${query}`);
+    await userEvent.type(await screen.findByLabelText("Email"), ada.email);
+    await userEvent.type(screen.getByLabelText("Password"), "correct horse battery");
+    await userEvent.click(screen.getByRole("button", { name: "Sign in" }));
+    expect(await screen.findByRole("heading", { name: "Your companions" })).toBeInTheDocument();
+    expect(companions.copySharedPersona).not.toHaveBeenCalled();
+  });
+
+  it.each([`/shared/${TOKEN}`, "/shared/not-a-token"])("gets a useful page when the link no longer works (%s)", async (path) => {
+    vi.mocked(companions.getSharedPersona).mockResolvedValue(null);
+    open(path);
+    expect(await screen.findByRole("link", { name: "See all characters" })).toBeInTheDocument();
+  });
+
+  it("explains the free allowance to someone signed in who has used it", async () => {
+    vi.mocked(auth.getCurrentUser).mockResolvedValue(ada);
+    vi.mocked(companions.copySharedPersona).mockRejectedValue(new ApiError(403, "That needs the Companion plan.", "upgrade_required"));
+    open(`/shared/${TOKEN}`);
+    await waitFor(() => expect(screen.getByRole("button", { name: "Make Vega yours" })).toBeEnabled());
+    await userEvent.click(screen.getByRole("button", { name: "Make Vega yours" }));
+    expect(await screen.findByText("That needs the Companion plan.")).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "See plans" })).toHaveAttribute("href", "/billing");
+  });
+});
+
 describe("someone signed in", () => {
   beforeEach(() => {
     vi.mocked(auth.getCurrentUser).mockResolvedValue(ada);

@@ -6,6 +6,8 @@
 
 **What we do with it.** We use it to run the service for you. To generate replies, your messages are sent to the AI provider that serves the model you chose. Pictures you ask for are made on the operator's own machine unless you choose a service marked as external; then the text of your request is sent to that service. We do not sell your data and we do not use your conversations to advertise to you.
 
+**Sharing a character.** Only if you choose to: anyone with the link can read what you wrote for that character, never who you are, and can make their own copy. Stopping sharing ends the link; copies already made are theirs.
+
 **Safety.** Every message is screened for signs of suicide or self-harm so we can show you help. When that happens we record only that it happened (time, level, kind), never your words.
 
 **Your controls.** See everything the companion remembers, edit or delete it, pause or wipe memory. Download all your data. Delete your account: your account, chats, memory and characters are removed immediately.

@@ -84,6 +84,11 @@ def is_youth_coded(text: str) -> bool:
     return _matches(_YOUTH_RE, text)
 
 
+def is_non_consent(text: str) -> bool:
+    """Whether a text describes sex without consent, incest or bestiality."""
+    return _matches(_NON_CONSENT_RE, text)
+
+
 def check_media_request(text: str, *, is_uncensored: bool, output_checked: bool, noun: str) -> None:
     """Refuse a media request the rules do not allow.
 
@@ -97,7 +102,7 @@ def check_media_request(text: str, *, is_uncensored: bool, output_checked: bool,
         SafetyInterventionError: The request is not allowed.
     """
     sexual = is_sexual(text)
-    if _matches(_NON_CONSENT_RE, text) or (sexual and is_youth_coded(text)):
+    if is_non_consent(text) or (sexual and is_youth_coded(text)):
         raise SafetyInterventionError(f"This {noun} request isn't something I can generate.")
     if sexual and not is_uncensored:
         raise SafetyInterventionError(f"This {noun} request isn't something I can generate in this mode.")

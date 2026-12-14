@@ -253,13 +253,25 @@ above 3× median (open decision #1).
 
 ## Epic 5 — Findable
 
-*Goal: users arrive without paid acquisition. `DEFERRED` until Epics 1–4 land.*
+*Goal: users arrive without paid acquisition. Was `DEFERRED` until Epics 1–4 land; S5.2 started 2026-12-14 while
+S4.1.1 waits on an external approval, because it needs no money and builds on S7.7.*
 
 | id | Story | Status |
 |---|---|---|
 | S5.1 | SEO-oriented marketing site (also hosts the published crisis protocol) | `DEFERRED` |
-| S5.2 | Shareable persona templates | `DEFERRED` |
+| S5.2 | As a user, I can share a character I wrote, and whoever opens the link can make it theirs | `TODO` |
 | S5.3 | Community presence | `DEFERRED` |
+
+**S5.2: a share is a link to one of your own characters, never a public listing.**
+- The owner turns sharing on for one custom persona and gets an unguessable link (`/shared/<token>`); turning it off
+  kills the link, and sharing again makes a new one. Starters and other people's characters cannot be shared.
+- The preview page is public and has no age gate, so only `companionship` / `roleplay` characters whose text is not
+  sexual or non-consensual may be shared. Checked when sharing **and on every read and copy**, so a later edit cannot
+  slip past it. The author is never shown.
+- Making it yours **copies** it (your own persona, editable; the author's later edits do not follow). A copy counts as
+  writing a character: the first is free, `MAX_CUSTOM_PERSONAS` applies. A copy never enters `intimate`.
+- **AC**: a visitor opens the link, signs up, and lands in a chat with their copy
+- **AC**: an unshared, deleted, intimate or sexual character's link is a 404, identical to a token that never existed
 
 ---
 

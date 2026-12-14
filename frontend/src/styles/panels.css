@@ -744,3 +744,18 @@
   text-align: left;
   cursor: pointer;
 }
+
+/* A shared character's link (S5.2). */
+.share-link {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.25rem 0.5rem;
+  margin-top: 0.25rem;
+}
+
+.share-link input {
+  flex: 1 1 14rem;
+  min-width: 0;
+  font-size: 0.85rem;
+}

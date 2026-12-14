@@ -1,4 +1,4 @@
-import type { Companion, CompanionMode, Persona } from "../types/chat";
+import type { Companion, CompanionMode, Persona, SharedPersona } from "../types/chat";
 import { apiFetch, ensureOk } from "./http";
 
 const JSON_HEADERS = { "Content-Type": "application/json" };
@@ -91,4 +91,37 @@ export async function updatePersona(id: string, draft: PersonaDraft): Promise<Pe
 /** Delete one of your personas (refused while your companion is playing it). */
 export async function deletePersona(id: string): Promise<void> {
   await ensureOk(await apiFetch(`/api/personas/${id}`, { method: "DELETE" }), "Could not delete the character");
+}
+
+/** Share one of your characters; the server answers with its `share_token`. Refused (409, with the reason) if it may not be public. */
+export async function sharePersona(id: string): Promise<Persona> {
+  const response = await ensureOk(await apiFetch(`/api/personas/${id}/share`, { method: "POST" }), "Could not share the character");
+  return (await response.json()) as Persona;
+}
+
+/** Stop sharing one of your characters: its link stops working at once. */
+export async function unsharePersona(id: string): Promise<Persona> {
+  const response = await ensureOk(await apiFetch(`/api/personas/${id}/share`, { method: "DELETE" }), "Could not stop sharing");
+  return (await response.json()) as Persona;
+}
+
+/** A shared character behind a link, or `null` if the link no longer works. Needs no account. */
+export async function getSharedPersona(token: string): Promise<SharedPersona | null> {
+  const response = await apiFetch(`/api/shared/${encodeURIComponent(token)}`);
+  if (response.status === 404) return null;
+  return (await (await ensureOk(response, "Could not load this character")).json()) as SharedPersona;
+}
+
+/** Make a shared character your own: an independent copy, counted like writing one. */
+export async function copySharedPersona(token: string): Promise<Persona> {
+  const response = await ensureOk(
+    await apiFetch(`/api/shared/${encodeURIComponent(token)}/copy`, { method: "POST" }),
+    "Could not add this character",
+  );
+  return (await response.json()) as Persona;
+}
+
+/** The address someone can open to meet a shared character. */
+export function shareUrl(token: string): string {
+  return `${window.location.origin}/shared/${token}`;
 }

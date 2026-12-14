@@ -141,6 +141,19 @@ export interface Persona {
   greeting?: string;
   avatar_key?: string;
   age?: number | null;
+  /** The link it is shared under (`/shared/<token>`); set only on your own character while it is shared. */
+  share_token?: string | null;
+}
+
+/** A shared character as anyone with the link sees it: exactly what a copy contains. Mirrors `SharedPersonaPublic`. */
+export interface SharedPersona {
+  name: string;
+  backstory: string;
+  personality: string;
+  tone: string;
+  system_text: string;
+  default_mode: CompanionMode;
+  avatar_key: string;
 }
 
 /** The user's relationship with a persona. Mirrors backend `CompanionPublic`. */

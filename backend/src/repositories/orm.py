@@ -82,11 +82,14 @@ class PersonaRow(Base):
     avatar_key: Mapped[str] = mapped_column(Text, nullable=False, server_default="")
     appearance: Mapped[str] = mapped_column(Text, nullable=False, server_default="")
     age: Mapped[int | None] = mapped_column(nullable=True)
+    # S5.2: the link a custom persona is shared under; NULL = not shared. Random, so it cannot be guessed or listed.
+    share_token: Mapped[str | None] = mapped_column(String(64), nullable=True)
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, server_default=func.now()
     )
 
     __table_args__ = (
+        UniqueConstraint("share_token", name="uq_personas_share_token"),
         CheckConstraint("default_mode IN ('companionship','roleplay','intimate')", name="default_mode_valid"),
         CheckConstraint("age IS NULL OR age >= 21", name="age_adult"),
     )

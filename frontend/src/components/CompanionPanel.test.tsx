@@ -243,4 +243,27 @@ describe("CompanionPanel", () => {
     expect(await screen.findByText(/18\+ features are switched off/)).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Verify my age" })).not.toBeInTheDocument();
   });
+
+  it("shares one of your characters, shows its link, and stops sharing", async () => {
+    const mine = persona({ name: "Vega" });
+    vi.mocked(client.shareUrl).mockImplementation((token) => `https://app.example/shared/${token}`);
+    vi.mocked(client.sharePersona).mockResolvedValue({ ...mine, share_token: "tok123tok123tok123" });
+    vi.mocked(client.unsharePersona).mockResolvedValue({ ...mine, share_token: null });
+    setup([mine]);
+
+    await userEvent.click(await screen.findByRole("button", { name: "Share" }));
+    expect(client.sharePersona).toHaveBeenCalledWith(mine.id);
+    expect(await screen.findByLabelText("Link to Vega")).toHaveValue("https://app.example/shared/tok123tok123tok123");
+
+    await userEvent.click(screen.getByRole("button", { name: "Stop sharing" }));
+    expect(client.unsharePersona).toHaveBeenCalledWith(mine.id);
+    await waitFor(() => expect(screen.queryByLabelText("Link to Vega")).not.toBeInTheDocument());
+  });
+
+  it("says why a character cannot be shared", async () => {
+    vi.mocked(client.sharePersona).mockRejectedValue(new ApiError(409, "Romantic / intimate (18+) characters cannot be shared."));
+    setup([persona({ name: "Vega" })]);
+    await userEvent.click(await screen.findByRole("button", { name: "Share" }));
+    expect(await screen.findByText("Romantic / intimate (18+) characters cannot be shared.")).toBeInTheDocument();
+  });
 });

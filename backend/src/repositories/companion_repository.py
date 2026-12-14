@@ -44,6 +44,12 @@ class PersonaRepository(SQLAlchemyRepository[PersonaRow, PersonaRecord]):
         await self._session.refresh(row)
         return self._to_schema(row)
 
+    async def get_by_share_token(self, token: str) -> PersonaRecord | None:
+        """Find the persona shared under a link token (S5.2), or `None`."""
+        result = await self._session.execute(select(PersonaRow).where(PersonaRow.share_token == token))
+        row = result.scalar_one_or_none()
+        return self._to_schema(row) if row is not None else None
+
     async def get_starter_by_slug(self, slug: str) -> PersonaRecord | None:
         """Find a starter persona by its stable slug."""
         result = await self._session.execute(

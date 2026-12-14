@@ -5,6 +5,9 @@ import {
   getCompanion,
   listMyPersonas,
   listStarters,
+  sharePersona,
+  shareUrl,
+  unsharePersona,
   updateCompanion,
   updatePersona,
   type CompanionChanges,
@@ -108,6 +111,13 @@ export function CompanionPanel({ companionId, onClose }: CompanionPanelProps): R
         setMine((list) => [...list, saved]);
       }
       setEditing(null);
+    });
+
+  /** Turn sharing on or off; the server says why when a character may not be public. */
+  const toggleShare = (persona: Persona): Promise<void> =>
+    attempt(async () => {
+      const saved = persona.share_token ? await unsharePersona(persona.id) : await sharePersona(persona.id);
+      setMine((list) => list.map((p) => (p.id === saved.id ? saved : p)));
     });
 
   const removePersona = (persona: Persona): Promise<void> =>
@@ -261,9 +271,22 @@ export function CompanionPanel({ companionId, onClose }: CompanionPanelProps): R
                       </span>
                       <span className="persona-blurb">{persona.backstory || persona.personality || persona.tone || "No description yet."}</span>
                     </button>
+                    {persona.share_token && (
+                      <div className="share-link">
+                        <input readOnly aria-label={`Link to ${persona.name}`} value={shareUrl(persona.share_token)}
+                          onFocus={(e) => e.currentTarget.select()} />
+                        <button className="link-button" onClick={() => void navigator.clipboard?.writeText(shareUrl(persona.share_token ?? ""))}>
+                          Copy link
+                        </button>
+                        <span className="small muted">Anyone with the link sees everything you wrote for them, but not who you are.</span>
+                      </div>
+                    )}
                     <div className="memory-actions">
                       <button className="link-button" onClick={() => setEditing(persona)}>
                         Edit
+                      </button>
+                      <button className="link-button" onClick={() => void toggleShare(persona)}>
+                        {persona.share_token ? "Stop sharing" : "Share"}
                       </button>
                       <button
                         className="link-button memory-delete"

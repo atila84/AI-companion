@@ -241,6 +241,18 @@ one useful next step. **Fact extraction is measured, not assumed**: `scripts/ext
 (`ModelCatalogEntry.extraction_examples`) took llama-3.1-8b from 64% to 83% on unseen sentences and made dolphin-llama3 invent facts
 for 15 of 16, so they are per model. The recall eval's 96% overstates facts mentioned in passing.
 
+### Shared characters (S5.2)
+
+`POST/DELETE /api/personas/{id}/share`, public `GET /api/shared/{token}`, `POST /api/shared/{token}/copy`
+(`PersonaService.share/unshare/get_shared/copy_shared`, `SharedPage.tsx`, the share controls in `CompanionPanel`). A share is
+`personas.share_token` (random, unique; NULL = not shared; unsharing kills the link, sharing again makes a new one), never a
+public listing. **The public page has no age gate**, so `unshareable_reason` refuses starters, `intimate` personas and sexual or
+non-consensual text (the `media_policy` word lists). This is the one place persona text is screened, and it is judged **at share
+time, on every read and on every copy**; an edit that makes it unfit also clears the token. Every dead link is the same 404. The
+public view (`SharedPersonaPublic`) is exactly what a copy contains, never the author, id or `appearance`. A copy is an independent
+persona of the copier's own: it counts like writing one (first free, `MAX_CUSTOM_PERSONAS`) and never enters `intimate` by itself.
+`/join?share=<token>` carries the link through sign-up (a token pattern only, never an address).
+
 ### Memory: fact extraction (semantic tier)
 
 After a saved turn's reply is stored, `ConversationService._learn_from` starts

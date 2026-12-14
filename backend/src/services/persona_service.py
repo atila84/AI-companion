@@ -6,14 +6,27 @@ A custom persona is the user's own character. Nothing here screens its text
 `persona_config_for` (mode comes from the companion, never from persona text).
 What this service does enforce is ownership: starters are read-only, and one
 user can never see, edit or delete another's.
+
+**Sharing (S5.2)** is the one exception to "nothing is screened": a shared persona is
+shown on a public page with no age gate, so it must not be `intimate` or describe sex.
+That is checked when sharing and again on every read, so an edit cannot slip past it.
 """
 
+import secrets
 from collections.abc import Awaitable, Callable
+from typing import cast
 from uuid import UUID
 
-from src.personas.looks import APPEARANCE
-from src.models.companion import CreatePersonaRequest, PersonaPublic, UpdatePersonaRequest
+from src.personas.looks import APPEARANCE, Look
+from src.models.companion import (
+    CreatePersonaRequest,
+    PersonaPublic,
+    PersonaRecord,
+    SharedPersonaPublic,
+    UpdatePersonaRequest,
+)
 from src.repositories.companion_repository import CompanionRepository, PersonaRepository
+from src.services.safety.media_policy import is_non_consent, is_sexual
 
 #: Bounds storage and the size of a persona list per user.
 MAX_CUSTOM_PERSONAS = 20
@@ -31,6 +44,29 @@ class PersonaLimitError(Exception):
 
 class PersonaInUseError(Exception):
     """Raised when deleting a persona a companion is still playing."""
+
+
+class PersonaNotShareableError(Exception):
+    """Raised when sharing a persona that may not be shown publicly; the message says why, without quoting it."""
+
+
+def unshareable_reason(persona: PersonaRecord) -> str | None:
+    """Why a persona may not be shown on a public page, or `None` if it may.
+
+    Args:
+        persona: The persona to judge.
+
+    Returns:
+        A sentence for its author, or `None` when it can be shared.
+    """
+    if persona.user_id is None:
+        return "Only characters you wrote can be shared."
+    if persona.default_mode == "intimate":
+        return "Romantic / intimate (18+) characters cannot be shared."
+    text = "\n".join((persona.name, persona.backstory, persona.personality, persona.tone, persona.system_text))
+    if is_sexual(text) or is_non_consent(text):
+        return "Shared characters are public, so they cannot describe sex. Edit the text and try again."
+    return None
 
 
 class PersonaService:
@@ -66,10 +102,11 @@ class PersonaService:
         await self._commit()
         return PersonaPublic.model_validate(record, from_attributes=True)
 
-    async def _owned(self, user_id: UUID, persona_id: UUID) -> None:
+    async def _owned(self, user_id: UUID, persona_id: UUID) -> PersonaRecord:
         persona = await self._personas.get(persona_id)
         if persona is None or persona.user_id != user_id:  # starters have no user_id, so they are never "owned"
             raise PersonaNotFoundError(str(persona_id))
+        return persona
 
     async def update(self, user_id: UUID, persona_id: UUID, request: UpdatePersonaRequest) -> PersonaPublic:
         """Edit one of the user's own personas. A companion playing it changes at once.
@@ -82,8 +119,75 @@ class PersonaService:
         if request.avatar_key is not None:
             changes["appearance"] = APPEARANCE.get(request.avatar_key, "")  # pictures follow the face
         record = await self._personas.update(persona_id, **changes)
+        if record.share_token is not None and unshareable_reason(record) is not None:
+            # An edit that makes it unfit for a public page ends the share, so the owner sees it is no longer shared.
+            record = await self._personas.update(persona_id, share_token=None)
         await self._commit()
         return PersonaPublic.model_validate(record, from_attributes=True)
+
+    async def share(self, user_id: UUID, persona_id: UUID) -> PersonaPublic:
+        """Share one of the user's own personas under a link; the same link if it is already shared.
+
+        Raises:
+            PersonaNotFoundError: Not found, a starter, or someone else's.
+            PersonaNotShareableError: It may not be shown publicly (the message says why).
+        """
+        record = await self._owned(user_id, persona_id)
+        reason = unshareable_reason(record)
+        if reason is not None:
+            raise PersonaNotShareableError(reason)
+        if record.share_token is None:
+            record = await self._personas.update(persona_id, share_token=secrets.token_urlsafe(16))
+            await self._commit()
+        return PersonaPublic.model_validate(record, from_attributes=True)
+
+    async def unshare(self, user_id: UUID, persona_id: UUID) -> PersonaPublic:
+        """Stop sharing: the link stops working at once, and sharing again makes a new one.
+
+        Raises:
+            PersonaNotFoundError: Not found, a starter, or someone else's.
+        """
+        await self._owned(user_id, persona_id)
+        record = await self._personas.update(persona_id, share_token=None)
+        await self._commit()
+        return PersonaPublic.model_validate(record, from_attributes=True)
+
+    async def _shared(self, token: str) -> PersonaRecord:
+        record = await self._personas.get_by_share_token(token)
+        # Judged on every read: the word list or the persona may have changed since it was shared.
+        if record is None or unshareable_reason(record) is not None:
+            raise PersonaNotFoundError("shared persona")
+        return record
+
+    async def get_shared(self, token: str) -> SharedPersonaPublic:
+        """The shared persona behind a link, as anyone may see it.
+
+        Raises:
+            PersonaNotFoundError: No such link, no longer shared, or no longer fit to show (one error for all).
+        """
+        return SharedPersonaPublic.model_validate(await self._shared(token), from_attributes=True)
+
+    async def copy_shared(self, user_id: UUID, token: str) -> PersonaPublic:
+        """Make a shared persona the user's own: an independent copy that the author's later edits do not change.
+
+        Raises:
+            PersonaNotFoundError: As for `get_shared`.
+            PersonaLimitError: The user is at the limit.
+        """
+        source = await self._shared(token)
+        look = cast(Look, source.avatar_key if source.avatar_key in APPEARANCE else "")
+        return await self.create(
+            user_id,
+            CreatePersonaRequest(
+                name=source.name,
+                backstory=source.backstory,
+                personality=source.personality,
+                tone=source.tone,
+                system_text=source.system_text,
+                default_mode=source.default_mode,
+                avatar_key=look,
+            ),
+        )
 
     async def delete(self, user_id: UUID, persona_id: UUID) -> None:
         """Delete one of the user's own personas.

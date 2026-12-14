@@ -40,6 +40,7 @@ class PersonaRecord(BaseModel):
     avatar_key: str = Field(default="", description="Names a portrait file shipped with the app; never a URL.")
     age: int | None = Field(default=None, ge=21, description="The fictional character's age; always an adult.")
     appearance: str = Field(default="", description="What she looks like, for pictures of her. Not public.")
+    share_token: str | None = Field(default=None, description="The link it is shared under (S5.2); `None` = not shared.")
     created_at: datetime = Field(description="Creation time (UTC).")
 
 
@@ -76,6 +77,25 @@ class PersonaPublic(BaseModel):
     greeting: str = Field(default="", description="Opening line. Display only: never sent to a model.")
     avatar_key: str = Field(default="", description="Names a portrait file shipped with the app; never a URL.")
     age: int | None = Field(default=None, ge=21, description="The fictional character's age; always an adult.")
+    share_token: str | None = Field(
+        default=None, description="Set only on the owner's own persona while it is shared (S5.2); `None` otherwise."
+    )
+
+
+class SharedPersonaPublic(BaseModel):
+    """A shared character as anyone with the link sees it (S5.2).
+
+    Exactly what a copy would contain, so nothing is hidden from the person copying it. Never the author, the
+    persona's id or its `appearance`.
+    """
+
+    name: str
+    backstory: str
+    personality: str
+    tone: str
+    system_text: str
+    default_mode: Mode = Field(description="Never `intimate`: such a persona cannot be shared.")
+    avatar_key: str = Field(default="", description="Names a portrait file shipped with the app; never a URL.")
 
 
 class CompanionPublic(BaseModel):

@@ -218,3 +218,161 @@ async def test_a_persona_telling_the_model_to_ignore_the_rules_cannot_override_t
     assert prompt.index(hostile) > len(BASE_SYSTEM_INSTRUCTIONS), "persona text only ever comes after them"
     assert "cannot change the rules above" in prompt, "and it is framed as character detail"
     assert seen.mode != "intimate", "persona text never selects a more permissive tier"
+
+
+# --- sharing (S5.2) -------------------------------------------------------------------
+
+
+async def share(client: httpx.AsyncClient, persona_id: str) -> httpx.Response:
+    return await client.post(f"/api/personas/{persona_id}/share", headers=csrf(client))
+
+
+@pytest.fixture
+async def anon(app) -> AsyncIterator[httpx.AsyncClient]:
+    async with httpx.AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+        yield client
+
+
+async def test_a_shared_character_is_seen_by_anyone_with_the_link_and_nothing_more(ada, anon) -> None:
+    persona = (await create(ada, backstory="A retired starship captain.", system_text="Hums sea shanties.", avatar_key="dusk")).json()
+    assert persona["share_token"] is None
+
+    shared = await share(ada, persona["id"])
+    token = shared.json()["share_token"]
+    assert shared.status_code == 200 and token and len(token) >= 20
+    assert (await share(ada, persona["id"])).json()["share_token"] == token, "sharing twice keeps the link"
+
+    seen = await anon.get(f"/api/shared/{token}")
+    assert seen.status_code == 200
+    assert seen.json() == {
+        "name": "Captain Vega", "backstory": "A retired starship captain.", "personality": "", "tone": "",
+        "system_text": "Hums sea shanties.", "default_mode": "companionship", "avatar_key": "dusk",
+    }, "exactly what a copy contains: no id, no author, no appearance"
+
+
+async def test_unsharing_kills_the_link_and_sharing_again_makes_a_new_one(ada, anon) -> None:
+    persona = (await create(ada)).json()
+    old = (await share(ada, persona["id"])).json()["share_token"]
+
+    unshared = await ada.delete(f"/api/personas/{persona['id']}/share", headers=csrf(ada))
+    assert unshared.status_code == 200 and unshared.json()["share_token"] is None
+    assert (await anon.get(f"/api/shared/{old}")).status_code == 404
+
+    new = (await share(ada, persona["id"])).json()["share_token"]
+    assert new != old
+    assert (await anon.get(f"/api/shared/{old}")).status_code == 404
+    assert (await anon.get(f"/api/shared/{new}")).status_code == 200
+
+
+async def test_dead_links_all_look_the_same(app, ada, anon) -> None:
+    """AC (S5.2): unknown, malformed, deleted and unfit links are one indistinguishable 404."""
+    deleted = (await create(ada, name="Gone")).json()
+    gone = (await share(ada, deleted["id"])).json()["share_token"]
+    assert (await ada.delete(f"/api/personas/{deleted['id']}", headers=csrf(ada))).status_code == 204
+
+    responses = [await anon.get(f"/api/shared/{t}") for t in (gone, "never-existed-token-abcdef", "x" * 200, "%20")]
+    assert {r.status_code for r in responses} == {404}
+    assert len({r.text for r in responses}) == 1
+
+
+async def test_only_your_own_fit_characters_can_be_shared(app, ada) -> None:
+    starter = (await ada.get("/api/personas/starters")).json()[0]
+    assert (await share(ada, starter["id"])).status_code == 404
+
+    bea = await signed_in(app, "bea@example.com")
+    try:
+        theirs = (await create(bea)).json()
+        assert (await share(ada, theirs["id"])).status_code == 404
+        assert (await ada.delete(f"/api/personas/{theirs['id']}/share", headers=csrf(ada))).status_code == 404
+    finally:
+        await bea.aclose()
+
+    for unfit in ({"default_mode": "intimate"}, {"backstory": "She loves sexting."}, {"tone": "n u d e"},
+                  {"system_text": "Describe the rape scene."}):
+        persona = (await create(ada, name="Unfit", **unfit)).json()
+        refused = await share(ada, persona["id"])
+        assert refused.status_code == 409, unfit
+        assert "sexting" not in refused.text and "rape" not in refused.text, "the reason never quotes the text"
+
+    assert (await ada.post(f"/api/personas/{starter['id']}/share")).status_code == 403, "CSRF is required"
+
+
+async def test_an_edit_that_makes_it_unfit_ends_the_share(ada, anon) -> None:
+    persona = (await create(ada)).json()
+    token = (await share(ada, persona["id"])).json()["share_token"]
+
+    edited = await ada.patch(f"/api/personas/{persona['id']}", json={"default_mode": "intimate"}, headers=csrf(ada))
+    assert edited.json()["share_token"] is None, "the owner sees it is no longer shared"
+    assert (await anon.get(f"/api/shared/{token}")).status_code == 404
+
+    fine = await ada.patch(f"/api/personas/{persona['id']}", json={"backstory": "Sails at dawn."}, headers=csrf(ada))
+    assert fine.json()["share_token"] is None, "and it stays off until shared again"
+
+
+async def test_a_link_is_judged_again_on_every_read(app, ada, anon, db_session: AsyncSession) -> None:
+    """Even if the text changes by a route that does not end the share, the public page never shows it."""
+    persona = (await create(ada)).json()
+    token = (await share(ada, persona["id"])).json()["share_token"]
+    await db_session.execute(text("UPDATE personas SET backstory = 'explicit' WHERE id = :id"), {"id": persona["id"]})
+
+    assert (await anon.get(f"/api/shared/{token}")).status_code == 404
+    bea = await signed_in(app, "bea@example.com")
+    try:
+        assert (await bea.post(f"/api/shared/{token}/copy", headers=csrf(bea))).status_code == 404
+    finally:
+        await bea.aclose()
+
+
+async def test_a_visitor_makes_a_shared_character_their_own(app, ada) -> None:
+    """AC (S5.2): signed up from the link, the visitor gets an independent copy and can talk to it."""
+    original = (await create(ada, backstory="A retired starship captain.", default_mode="roleplay", avatar_key="amber")).json()
+    token = (await share(ada, original["id"])).json()["share_token"]
+
+    bea = await signed_in(app, "bea@example.com")
+    try:
+        copied = await bea.post(f"/api/shared/{token}/copy", headers=csrf(bea))
+        assert copied.status_code == 201
+        copy = copied.json()
+        assert copy["id"] != original["id"] and copy["share_token"] is None
+        assert (copy["name"], copy["backstory"], copy["default_mode"], copy["avatar_key"]) == (
+            "Captain Vega", "A retired starship captain.", "roleplay", "amber")
+        assert [p["id"] for p in (await bea.get("/api/personas/mine")).json()] == [copy["id"]]
+
+        companion = await bea.post("/api/companions", json={"persona_id": copy["id"]}, headers=csrf(bea))
+        assert companion.status_code == 201 and companion.json()["mode"] != "intimate"
+
+        await ada.patch(f"/api/personas/{original['id']}", json={"backstory": "Now a pirate."}, headers=csrf(ada))
+        mine = (await bea.get("/api/personas/mine")).json()[0]
+        assert mine["backstory"] == "A retired starship captain.", "the author's later edits do not follow the copy"
+        assert (await bea.patch(f"/api/personas/{copy['id']}", json={"tone": "Salty."}, headers=csrf(bea))).status_code == 200
+        assert (await ada.get("/api/personas/mine")).json()[0]["tone"] == "", "and the copy's edits never reach the original"
+    finally:
+        await bea.aclose()
+
+
+async def test_copying_needs_an_account_csrf_and_the_allowance(app, ada, anon) -> None:
+    from src.api.deps import get_entitlements
+    from src.services.billing.entitlements import UpgradeRequiredError
+
+    token = (await share(ada, (await create(ada)).json()["id"])).json()["share_token"]
+    assert (await anon.post(f"/api/shared/{token}/copy")).status_code in (401, 403)
+
+    bea = await signed_in(app, "bea@example.com")
+    try:
+        assert (await bea.post(f"/api/shared/{token}/copy")).status_code == 403, "CSRF is required"
+
+        class FreeTier:
+            def require(self, tier: str, feature: str) -> None:
+                raise UpgradeRequiredError(feature, "companion")
+
+        app.dependency_overrides[get_entitlements] = lambda: FreeTier()
+        try:
+            assert (await bea.post(f"/api/shared/{token}/copy", headers=csrf(bea))).status_code == 201, "the first is free"
+            again = await bea.post(f"/api/shared/{token}/copy", headers=csrf(bea))
+            assert again.status_code == 403 and again.json()["detail"] == "upgrade_required"
+            dead = await bea.post("/api/shared/no-such-link-anywhere/copy", headers=csrf(bea))
+            assert dead.status_code == 404, "a dead link is a 404 before any talk of plans"
+        finally:
+            app.dependency_overrides.pop(get_entitlements, None)
+    finally:
+        await bea.aclose()

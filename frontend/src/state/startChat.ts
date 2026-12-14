@@ -1,4 +1,4 @@
-import { createCompanion, listCompanions, listStarters } from "../api/companionClient";
+import { copySharedPersona, createCompanion, listCompanions, listStarters } from "../api/companionClient";
 import { createSession, listSessions } from "../api/sessionClient";
 
 /**
@@ -17,4 +17,17 @@ export async function startChatWith(slug: string): Promise<string> {
 export async function openChatWith(companionId: string): Promise<string> {
   const existing = (await listSessions()).find((s) => s.companion_id === companionId);
   return (existing ?? (await createSession(undefined, companionId))).id;
+}
+
+/** Only ever a share token, so an address cannot smuggle anything else through sign-up (S5.2). */
+export const SHARE_TOKEN = /^[A-Za-z0-9_-]{16,64}$/;
+
+/**
+ * Make a shared character yours and open a chat with them.
+ *
+ * @returns The new chat's id.
+ */
+export async function startChatWithShared(token: string): Promise<string> {
+  const persona = await copySharedPersona(token);
+  return openChatWith((await createCompanion(persona.id)).id);
 }
