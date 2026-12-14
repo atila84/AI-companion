@@ -261,7 +261,7 @@ S4.1.1 waits on an external approval, because it needs no money and builds on S7
 | S5.1 | SEO-oriented marketing site (also hosts the published crisis protocol) | `DEFERRED` |
 | S5.2 | As a user, I can share a character I wrote, and whoever opens the link can make it theirs | `DONE` |
 | S5.3 | Community presence | `DEFERRED` |
-| S5.4 | As an operator, anyone can report a shared character, and I can see what share links bring in | `TODO` |
+| S5.4 | As an operator, anyone can report a shared character, and I can see what share links bring in | `DONE` |
 
 **S5.2: a share is a link to one of your own characters, never a public listing.**
 - The owner turns sharing on for one custom persona and gets an unguessable link (`/shared/<token>`); turning it off
