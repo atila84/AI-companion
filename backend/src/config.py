@@ -129,6 +129,15 @@ def _default_catalog() -> list[ModelCatalogEntry]:
             display_name="GPT-4.1 (direct)",
             cost_tier="paid",
         ),
+        # A free default for everyone who is not a verified adult (S8.3): local, so it is never busy or withdrawn.
+        ModelCatalogEntry(
+            id="ollama/llama3.1-8b",
+            provider_id=ProviderId.OLLAMA,
+            model="llama3.1:8b",
+            display_name="Llama 3.1 8B (local)",
+            extraction_examples=True,  # measured 2026-12-14: recall 34/48 without, 41/48 with; invented 1/32 both
+            cost_tier="free",
+        ),
         ModelCatalogEntry(
             id="ollama/dolphin-mixtral",
             provider_id=ProviderId.OLLAMA,
