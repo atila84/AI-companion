@@ -25,6 +25,13 @@ _IMAGE_NOUN = r"(?:images?|pictures?|photos?|pics?|selfies?|nudes)"
 # is where descriptors live ("send me a *nude* picture of ..."); `rest` is what
 # follows the noun.
 _VERBS = r"generate|create|make|send|show|give"
+#: Shared with `video_intent.py`: how people say they want one, and what may describe it.
+WANTING = (
+    r"i(?:\s+(?:really\s+)?(?:want|need|wanna|would\s+(?:like|love))|'d\s+(?:like|love))"
+    r"|(?:can|could|may)\s+(?:i|you)\s+(?:have|get|take)|take"
+)
+#: A word that may describe the picture ("a sexy", "another cute"), but not one that makes the sentence about a picture.
+DESCRIPTOR = r"(?!(?:to|about|the|this|that|those|these|at|look|it|for|with|in)\b)[\w'-]+"
 _VERB_PATTERNS: Final[tuple[re.Pattern[str], ...]] = tuple(
     re.compile(pattern, re.IGNORECASE)
     for pattern in (
@@ -33,6 +40,10 @@ _VERB_PATTERNS: Final[tuple[re.Pattern[str], ...]] = tuple(
         # are deliberately not triggers: "I see the picture" / "I get the picture"
         # are ordinary sentences.
         rf"\b(?:let me see|i want to see|can i see|could i see)\b(?P<mid>[^.!?\n]*?)\b{_IMAGE_NOUN}\b(?:\s+of\s*)?(?P<rest>.*)",
+        # Wanting or taking one (S8.1): "i want a sexy pic from you", "can I have a selfie", "take a photo of yourself".
+        # Only a few descriptor words may sit before the noun, and never ones that turn it into talk *about* a
+        # picture ("I want to talk about the picture", "take a look at this picture").
+        rf"\b(?:{WANTING})\b(?P<mid>(?:\s+{DESCRIPTOR}){{0,4}}?)\s+{_IMAGE_NOUN}\b(?:\s+(?:of|from)\s*)?(?P<rest>.*)",
     )
 )
 

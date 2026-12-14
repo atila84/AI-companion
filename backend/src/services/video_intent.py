@@ -15,6 +15,8 @@ of the same generate/create/make/send/show verbs.
 import re
 from typing import Final
 
+from src.services.image_intent import DESCRIPTOR, WANTING
+
 _VIDEO_NOUN = r"(?:videos?|clips?|animations?)"
 
 _TRIGGER_PATTERNS: Final[tuple[re.Pattern[str], ...]] = tuple(
@@ -26,6 +28,8 @@ _TRIGGER_PATTERNS: Final[tuple[re.Pattern[str], ...]] = tuple(
         rf"\bmake(?:\s+me)?\b[^.!?\n]*?\b{_VIDEO_NOUN}\b(?:\s+of\s*)?(.*)",
         rf"\bsend(?:\s+me)?\b[^.!?\n]*?\b{_VIDEO_NOUN}\b(?:\s+of\s*)?(.*)",
         rf"\bshow(?:\s+me)?\b[^.!?\n]*?\b{_VIDEO_NOUN}\b(?:\s+of\s*)?(.*)",
+        # "i want a video of you dancing", "can I have a clip" (S8.1), with the same limits as image requests.
+        rf"\b(?:{WANTING})\b(?:\s+{DESCRIPTOR}){{0,4}}?\s+{_VIDEO_NOUN}\b(?:\s+(?:of|from)\s*)?(.*)",
     )
 )
 

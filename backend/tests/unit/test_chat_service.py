@@ -840,3 +840,28 @@ async def test_media_of_the_companion_uses_its_appearance(text: str) -> None:
     request = ChatRequest(messages=[ChatMessage(role=ChatRole.USER, content=text)])
     _ = [c async for c in service.stream_response(request, PersonaConfig(appearance="woman, auburn hair"))]
     assert "auburn hair" in backend.prompts[0]
+
+
+
+async def test_a_reply_never_pretends_to_send_a_picture_but_is_metered_in_full() -> None:
+    """S8.1: the text a model invents in place of a picture is dropped before it is streamed (and so saved)."""
+    words = ["Here you go!\n\n", "[Generated ", "image: me at ", "the beach]", "\n\nLike it?"]
+
+    class Meter:
+        def __init__(self) -> None:
+            self.output_tokens: list[int] = []
+
+        async def record(self, kind, context, catalog_id, *, output_tokens: int = 0, **_: int) -> None:  # noqa: ANN001
+            self.output_tokens.append(output_tokens)
+
+    meter = Meter()
+    service = ChatService(
+        _FixedResolver(_RecordingProvider(words), is_uncensored=False), UncensoredSafetyGuard(), _StubImageResolver(),
+        ImageContentGuard(), _StubVideoResolver(), VideoContentGuard(), usage=meter,  # type: ignore[arg-type]
+    )
+
+    chunks = [c async for c in service.stream_chunks(_say("hello"))]
+
+    text = "".join(c.content or "" for c in chunks if c.type.value == "token")
+    assert text == "Here you go!\n\nLike it?"
+    assert meter.output_tokens and meter.output_tokens[0] >= len("".join(words)) // 3, "what was generated is still paid for"

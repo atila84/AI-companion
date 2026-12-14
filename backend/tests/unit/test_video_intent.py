@@ -1,5 +1,7 @@
 """Unit tests for `detect_video_prompt`'s keyword/regex trigger detection."""
 
+import pytest
+
 from src.services.video_intent import detect_video_prompt
 
 
@@ -36,3 +38,18 @@ def test_image_request_is_not_mistaken_for_video_intent() -> None:
     # a plain image request must not also fire video intent.
     assert detect_video_prompt("draw me a sunset") is None
     assert detect_video_prompt("generate an image of a red fox") is None
+
+
+
+@pytest.mark.parametrize(
+    ("text", "prompt"),
+    [("i want a video of you dancing", "you dancing"), ("can I have a short clip of the sea", "the sea")],
+)
+def test_wanting_a_video_is_a_video_request(text: str, prompt: str) -> None:
+    """S8.1: the same words as for pictures."""
+    assert detect_video_prompt(text) == prompt
+
+
+@pytest.mark.parametrize("text", ["I want to talk about the video", "take a look at this clip"])
+def test_talk_about_a_video_is_not_a_request(text: str) -> None:
+    assert detect_video_prompt(text) is None

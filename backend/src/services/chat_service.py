@@ -16,6 +16,7 @@ from src.services.safety.crisis_log import CrisisEventLog, event_for, reply_even
 
 #: Stable code for "this needs a verified adult"; the HTTP layer and the UI both recognise it.
 AGE_VERIFICATION_REQUIRED = "age_verification_required"
+from src.services.fake_media_filter import strip_fake_media
 from src.services.image_intent import detect_image_followup, detect_image_prompt
 from src.services.image_router import ImageProviderResolver
 from src.services.provider_router import ProviderResolver
@@ -252,10 +253,15 @@ class ChatService:
         try:
             stream = provider.stream_reply(request.messages, persona, provider_config)
             if is_uncensored:
-                stream = self._safety_guard.wrap_stream(stream)
+                stream = self._safety_guard.wrap_stream(stream)  # scans what the model actually wrote
 
-            async for token in stream:
-                produced_chars += len(token)
+            async def metered(raw: AsyncIterator[str]) -> AsyncIterator[str]:
+                nonlocal produced_chars
+                async for token in raw:
+                    produced_chars += len(token)  # what was generated and paid for, before any filtering
+                    yield token
+
+            async for token in strip_fake_media(metered(stream)):  # S8.1: never text pretending to be a picture
                 yield StreamChunk(type=StreamChunkType.TOKEN, content=token)
             yield StreamChunk(type=StreamChunkType.DONE)
         except SafetyInterventionError:

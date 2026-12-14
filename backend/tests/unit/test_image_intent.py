@@ -167,3 +167,48 @@ def test_descriptors_before_the_noun_are_kept_in_the_prompt() -> None:
 def test_filler_before_the_noun_is_dropped_but_content_words_stay() -> None:
     assert detect_image_prompt("send me a picture of a cat") == "a cat"
     assert detect_image_prompt("send me a cute fluffy photo of a cat") == "cute fluffy a cat"
+
+
+
+# --- wanting and taking a picture (S8.1) ------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("text", "prompt"),
+    [
+        ("i want a sexy pic from you", "sexy you"),
+        ("I want a picture of you on the beach", "you on the beach"),
+        ("i really want a cute selfie", "i really want a cute selfie"),  # nothing after the noun: the whole message
+        ("I need a photo of you right now", "you right now"),
+        ("i wanna pic", "i wanna pic"),
+        ("I'd love a picture of you in a red dress", "you in a red dress"),
+        ("I would like a photo of the sunset", "the sunset"),
+        ("can I have a selfie?", "can I have a selfie?"),
+        ("could I get a pic of you smiling", "you smiling"),
+        ("can you take a photo of yourself at the beach", "yourself at the beach"),
+        ("could you take a selfie for me", "for me"),
+        ("take a pic of you in the kitchen", "you in the kitchen"),
+        ("may I have another photo of you", "another you"),
+    ],
+)
+def test_wanting_or_taking_a_picture_is_an_image_request(text: str, prompt: str) -> None:
+    """AC (S8.1): the user's own words for asking, not only "send me a picture"."""
+    assert detect_image_prompt(text) == prompt
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "I get the picture",
+        "take a look at this picture",
+        "I want to talk about the picture you mentioned",
+        "i want the photo you sent yesterday to be our wallpaper",
+        "I need it for the picture frame",
+        "take it easy, the photos can wait",
+        "I want you to know I loved that photo",
+        "can I have a minute, I am sorting photos",
+    ],
+)
+def test_wanting_something_else_near_a_picture_is_not_a_request(text: str) -> None:
+    """AC (S8.1): talk about pictures is left to the companion."""
+    assert detect_image_prompt(text) is None

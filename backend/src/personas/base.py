@@ -20,16 +20,15 @@ from pydantic import BaseModel
 
 from src.models.companion import CompanionRecord, PersonaRecord
 
-#: Appended to every mode's prompt. Without it a model that sees "[Generated
-#: image]" in the history has no idea the app produced it, and imitates the
-#: placeholder with invented text such as "[Image not available]".
+#: Appended to every mode's prompt. The app makes pictures and videos itself, outside the model. A model that is not
+#: told so promises or "attaches" them in text; one shown bracketed examples imitates them (S8.1: dolphin-llama3 wrote
+#: "[Generated image: ...]" in 4 of 10 replies to a picture request while the note quoted the placeholder). So this
+#: names no bracket text at all. Earlier media still appears in the history as `[Generated image]`.
 MEDIA_CAPABILITY_NOTE: Final[str] = (
-    "\n\nThis app generates images and videos itself when the user asks for "
-    "one (for example \"send me a picture of ...\"). Earlier results appear in "
-    "the conversation as \"[Generated image]\" or \"[Generated video]\". Never "
-    "write placeholder text such as \"[Image not available]\" and never say you "
-    "cannot display images. If the user seems to want a new picture, invite "
-    "them to ask for it plainly, e.g. \"send me a picture of ...\"."
+    "\n\nPictures and videos are made by the app, not by you: when the user asks for one in plain words, the app "
+    "sends it. You cannot attach, show or describe a picture as if you were sending it, so never write image "
+    "descriptions, captions or anything in square brackets. If the user wants a picture, tell them to just ask for "
+    "it, for example: send me a picture of you at the beach."
 )
 
 #: Appended to every mode's prompt (S3.2.3). A persona can play a character, including one who claims to be

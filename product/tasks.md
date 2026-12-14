@@ -397,6 +397,29 @@ S7.10, S7.3, S7.4, S7.9, S7.5, S7.6, S7.7, S7.8.*
 
 ---
 
+## Epic 8 — Pictures that work
+
+*Goal: asking for a picture gets a picture, an adult who asks for an explicit one can get it safely, and the free
+models are the defaults. Found live 2026-12-14: "i want a sexy pic from you" got made-up `[Generated image: …]` text.
+Decisions (owner, 2026-12-14): fully explicit images for verified adults behind a local nudity and apparent-age check of
+every finished image; defaults split by verification.*
+
+| id | Story | Status |
+|---|---|---|
+| S8.1 | As a user, asking for a picture in my own words gets a picture, never text pretending to be one | `TODO` |
+| S8.2 | As a verified adult, I can get explicit pictures, and every picture is checked before anyone sees it | `TODO` |
+| S8.3 | As a user, I get free models by default and can see and change which model I am using | `TODO` |
+
+- **S8.1 AC**: "i want a sexy pic from you", "can I have a selfie", "could you take a photo of yourself" are image requests;
+  "I get the picture" and "take a look at this picture" are not; no reply ever contains a bracketed fake image
+- **S8.2 AC**: youth-coded and non-consent requests are refused for everyone, as before; an image is shown only if the
+  checker passed it (no face, an apparent age under 25, an error or a timeout all mean no); unrequested nudity is never
+  shown; the age estimator rejected every under-18 face of its evaluation set before being enabled; sexual video stays refused
+- **S8.3 AC**: verified adults default to free local uncensored models, everyone else to a free censored one; the model in
+  use is visible in the chat, and 18+ models are shown locked to people who are not verified
+
+---
+
 ## Cross-cutting, every story
 
 Not a phase — conditions of done, per `../CLAUDE.md` and the global standards.
