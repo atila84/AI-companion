@@ -2,7 +2,20 @@
 
 from fastapi import APIRouter, Depends
 
+from src.api.deps import (
+    get_age_verification_service,
+    get_entitlements,
+    get_free_tier_policy,
+    get_optional_user,
+)
 from src.config import ImageCatalogEntry, ModelCatalogEntry, Settings, VideoCatalogEntry, get_settings
+from src.models.auth import UserPublic
+from src.models.chat import ModelDefaults
+from src.personas.base import PersonaConfig
+from src.services.age_verification.service import AgeVerificationService
+from src.services.billing.entitlements import Entitlements
+from src.services.provider_router import default_model_id
+from src.services.usage.free_tier import FreeTierPolicy
 from src.services.ollama_inventory import filter_to_installed
 
 router = APIRouter(prefix="/api/models", tags=["models"])
@@ -57,3 +70,38 @@ async def list_video_models(settings: Settings = Depends(get_settings)) -> list[
         The enabled video-generation catalog.
     """
     return settings.enabled_video_catalog()
+
+
+@router.get("/defaults")
+async def model_defaults(
+    settings: Settings = Depends(get_settings),
+    user: UserPublic | None = Depends(get_optional_user),
+    age: AgeVerificationService = Depends(get_age_verification_service),
+    entitlements: Entitlements = Depends(get_entitlements),
+    free_tier: FreeTierPolicy = Depends(get_free_tier_policy),
+) -> ModelDefaults:
+    """Say what "Default" means for this person (S8.3), with the same rules the chat route applies.
+
+    Args:
+        settings: The routing defaults (text, image, video).
+        user: The signed-in user, if any.
+        age: Answers whether the user is a verified adult.
+        entitlements: Whether their tier includes the 18+ tier.
+        free_tier: Free use may be moved to the free model (S7.9).
+
+    Returns:
+        The default text, image and video model, and whether 18+ models are open to them.
+    """
+    tier = user.tier if user else None
+    adult = (
+        user is not None
+        and await age.is_verified(user.id)
+        and entitlements.permits(user.tier, "uncensored")
+    )
+    text = default_model_id(settings, PersonaConfig(), adult=adult)
+    return ModelDefaults(
+        model_id=free_tier.model_for(tier, text) or text,
+        image_model_id=settings.default_image_model_id,
+        video_model_id=settings.default_video_model_id,
+        adult=adult,
+    )

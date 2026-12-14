@@ -26,6 +26,8 @@ beforeEach(() => {
   vi.mocked(chat.fetchModelCatalog).mockResolvedValue([]);
   vi.mocked(chat.fetchImageModelCatalog).mockResolvedValue([]);
   vi.mocked(chat.fetchVideoModelCatalog).mockResolvedValue([]);
+  vi.mocked(chat.fetchModelDefaults).mockRejectedValue(new Error("offline"));
+  localStorage.clear();
 });
 
 async function send(text: string): Promise<void> {
@@ -130,5 +132,43 @@ describe("ChatWindow crisis handling", () => {
     await send("hi there");
 
     expect(onActivity).toHaveBeenCalledOnce();
+  });
+});
+
+
+describe("ChatWindow model choice (S8.3)", () => {
+  const entry = (id: string, name: string, uncensored: boolean) => ({
+    id, provider_id: "ollama", model: id, display_name: name, cost_tier: "free" as const, uncensored, enabled: true,
+  });
+  const CATALOG = [entry("free/safe", "Safe Model", false), entry("ollama/dolphin", "Dolphin", true)];
+
+  function withDefaults(adult: boolean, modelId: string): void {
+    vi.mocked(chat.fetchModelCatalog).mockResolvedValue(CATALOG);
+    vi.mocked(chat.fetchModelDefaults).mockResolvedValue({
+      model_id: modelId, image_model_id: "a1111/sd", video_model_id: "comfy/v", adult,
+    });
+    vi.mocked(chat.streamChatReply).mockReturnValue(stream(chunk(StreamChunkType.Done)));
+  }
+
+  it("says which model is in use without opening anything, and names what Default means", async () => {
+    withDefaults(true, "ollama/dolphin");
+    render(<ChatWindow sessionId={null} />);
+
+    expect(await screen.findByText(/Model: Dolphin · free · uncensored, 18\+/)).toBeInTheDocument();
+    expect(screen.getByRole("option", { name: "Default: Dolphin (free, uncensored, 18+)" })).toBeInTheDocument();
+  });
+
+  it("shows 18+ models locked to someone who is not verified, and never sends one picked earlier", async () => {
+    localStorage.setItem("model-selection", JSON.stringify({ modelId: "ollama/dolphin" }));
+    withDefaults(false, "free/safe");
+    render(<ChatWindow sessionId={null} />);
+
+    const locked = await screen.findByRole("option", { name: "Dolphin (free, 18+: verify your age)" });
+    expect(locked).toBeDisabled();
+    await screen.findByText(/Model: Safe Model · free/);
+
+    await send("hello");
+    expect(vi.mocked(chat.streamChatReply).mock.calls[0]?.[1]?.modelId).toBeUndefined();
+    expect(chat.streamChatReply).toHaveBeenCalledTimes(1);
   });
 });

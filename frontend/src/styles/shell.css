@@ -51,6 +51,7 @@
 .chat-side--open { display: block; }
 .advanced { border-bottom: 1px solid var(--line); font-size: 0.8rem; color: var(--soft); }
 .advanced summary { padding: 0.35rem 16px; cursor: pointer; }
+.advanced-change { text-decoration: underline; }
 .typing { color: var(--soft); font-size: 0.9rem; }
 .invite { margin: 0.5rem 16px; padding: 0.9rem; border: 1px solid var(--line); border-radius: 8px; background: var(--raised); display: grid; gap: 0.6rem; }
 .invite p { margin: 0; }

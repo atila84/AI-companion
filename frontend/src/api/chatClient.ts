@@ -3,6 +3,7 @@ import type {
   ChatRequest,
   ImageCatalogEntry,
   ModelCatalogEntry,
+  ModelDefaults,
   ModelSelection,
   StreamChunk,
   VideoCatalogEntry,
@@ -52,6 +53,16 @@ export async function fetchVideoModelCatalog(): Promise<VideoCatalogEntry[]> {
     throw new Error(`Video model catalog request failed: ${response.status}`);
   }
   return (await response.json()) as VideoCatalogEntry[];
+}
+
+/**
+ * Fetch what each "Default" resolves to for the signed-in person (or a guest), and whether 18+ models are open.
+ *
+ * @returns The defaults, decided by the same rules as the chat route.
+ */
+export async function fetchModelDefaults(): Promise<ModelDefaults> {
+  const response = await ensureOk(await apiFetch("/api/models/defaults"), "Could not load the default models");
+  return (await response.json()) as ModelDefaults;
 }
 
 /**

@@ -67,6 +67,15 @@ export type ModelCatalogEntry = CatalogEntry;
 export type ImageCatalogEntry = CatalogEntry;
 export type VideoCatalogEntry = CatalogEntry;
 
+/** What "Default" means for this person (S8.3). Mirrors backend `ModelDefaults`. */
+export interface ModelDefaults {
+  model_id: string;
+  image_model_id: string;
+  video_model_id: string;
+  /** Whether 18+ (uncensored) chat models are open to them now. */
+  adult: boolean;
+}
+
 /** Which backend each modality should use for one request; omit to take the backend default. */
 export interface ModelSelection {
   modelId?: string;

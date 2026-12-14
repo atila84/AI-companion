@@ -100,7 +100,14 @@ The single most important constraint in this codebase (SPEC.md §2): **no code o
 - `services/provider_router.py::ProviderResolver` is the only other class allowed to know the model
   catalog / mode-routing rule. It resolves `(model_id, persona)` → `(provider, provider_config, is_uncensored)`
   by precedence: explicit `model_id` > persona mode (`"intimate"` routes to `Settings.intimate_mode_model_id`)
-  > `Settings.default_model_id`.
+  > `Settings.default_model_id`. The rule is `provider_router.py::default_model_id` (a function, so test doubles
+  of the resolver cannot drift from it).
+- **Defaults split by verification (S8.3).** A verified adult whose tier includes the 18+ tier and who names no model
+  gets `ADULT_DEFAULT_MODEL_ID` (meant for a free local uncensored model; ignored when not enabled). The chat route
+  fills it in **before** the gates, so they judge the model that will run; `GET /api/models/defaults` applies the same
+  rule (plus S7.9's free-model forcing) so the picker can name what "Default" means and show 18+ models locked to
+  anyone else. A media backend's own error never reaches the chat (`IMAGE_UNAVAILABLE`); config errors do.
+  OpenRouter's free models are withdrawn and rate-limited without notice: never make one a default.
 - `ChatService` (services/chat_service.py) only ever sees the resolver's output — never a provider identity
   directly. `api/routes/chat.py`, `models/chat.py`, and the frontend only ever see a `model_id` string.
 - The model catalog is a hardcoded list in `config.py::_default_catalog()` (a DB-backed catalog is future

@@ -17,6 +17,7 @@ from src.api.deps import (
     get_conversation_service,
     get_optional_user,
 )
+from src.config import Settings, get_settings
 from src.models.auth import UserPublic
 from src.models.chat import ChatRequest
 from src.models.request_context import RequestContext
@@ -24,6 +25,7 @@ from src.personas.base import PersonaConfig
 from src.services.age_verification.service import AgeVerificationService
 from src.api.rate_limit import RateLimiter
 from src.services.billing.entitlements import Entitlements, UpgradeRequiredError
+from src.services.provider_router import default_model_id
 from src.services.chat_service import AGE_VERIFICATION_REQUIRED, ChatService
 from src.services.usage.free_tier import FreeCapacityReached, FreeTierPolicy
 from src.services.usage.fair_use import FairUseService, UsageLimitReached
@@ -54,6 +56,7 @@ async def stream_chat(
     anonymous_limiter: RateLimiter = Depends(get_anonymous_chat_limiter),
     entitlements: Entitlements = Depends(get_entitlements),
     free_tier: FreeTierPolicy = Depends(get_free_tier_policy),
+    settings: Settings = Depends(get_settings),
 ) -> StreamingResponse:
     """Stream a companion reply as Server-Sent Events.
 
@@ -78,6 +81,7 @@ async def stream_chat(
         fair_use: Enforces the user's tier limits (S4.2.2).
         anonymous_limiter: Bounds what an anonymous visitor can cost, by client address.
         free_tier: Decides which model free use runs on, and bounds what it costs in total (S7.9).
+        settings: Says which model a request that names none runs on (S8.3).
         entitlements: Refuses features the user's tier does not include (a no-op until billing is configured).
 
     Returns:
@@ -90,6 +94,12 @@ async def stream_chat(
     """
     # The 18+ tier needs a verified adult, by API as well as UI (S3.1.1). Decided before anything is
     # saved or streamed, so a refused request leaves no trace.
+    # A verified adult whose tier includes the 18+ tier gets the adult default when they name no model (S8.3).
+    # Filled in before the gates, so they judge the model that will actually run.
+    verified = user is not None and await age.is_verified(user.id)
+    if request.model_id is None and verified and entitlements.permits(user.tier if user else "free", "uncensored"):
+        request = request.model_copy(update={"model_id": default_model_id(settings, persona, adult=True)})
+
     # What a paid tier unlocks (S4.1.2): media, video, the 18+ tier. Safety is never gated, so a crisis disclosure
     # skips this; a tier check runs before the age check, so someone is asked to subscribe before being asked to verify.
     if not chat_service.is_crisis(request):
@@ -108,7 +118,6 @@ async def stream_chat(
                 headers={"X-Required-Tier": exc.needed_tier, "X-Required-Feature": exc.feature},
             ) from None
 
-    verified = user is not None and await age.is_verified(user.id)
     # A crisis disclosure is never refused for age: `ChatService` answers it with resources first (and, for a
     # milder one, then declines only the 18+ model), so safety outranks the gate.
     if not verified and chat_service.requires_intimate_tier(request, persona) and not chat_service.is_crisis(request):

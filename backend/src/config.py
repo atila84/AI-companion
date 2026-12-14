@@ -69,18 +69,20 @@ def _default_catalog() -> list[ModelCatalogEntry]:
             extraction_examples=True,
             cost_tier="paid",
         ),
+        # OpenRouter's free models come and go (gemma-2-9b and deepseek-chat-v3.1 free were withdrawn: 404 on
+        # 2026-12-14) and are rate-limited upstream, so they are labelled as such and never a default (S8.3).
         ModelCatalogEntry(
-            id="openrouter/gemma-2-9b-it-free",
+            id="openrouter/gemma-4-31b-free",
             provider_id=ProviderId.OPENROUTER,
-            model="google/gemma-2-9b-it:free",
-            display_name="Gemma 2 9B (free)",
+            model="google/gemma-4-31b-it:free",
+            display_name="Gemma 4 31B (free, often busy)",
             cost_tier="free",
         ),
         ModelCatalogEntry(
-            id="openrouter/deepseek-chat-free",
+            id="openrouter/glm-5.3-free",
             provider_id=ProviderId.OPENROUTER,
-            model="deepseek/deepseek-chat-v3.1:free",
-            display_name="DeepSeek Chat V3 (free)",
+            model="z-ai/glm-5.3:free",
+            display_name="GLM 5.3 (free, often busy)",
             cost_tier="free",
         ),
         ModelCatalogEntry(
@@ -375,6 +377,9 @@ class Settings(BaseSettings):
         intimate_mode_model_id: `ModelCatalogEntry.id` routed to when
             `PersonaConfig.mode == "intimate"` and the request omits an
             explicit `model_id`.
+        adult_default_model_id: `ModelCatalogEntry.id` a verified adult gets when the request omits `model_id`, the
+            companion is not intimate and their tier includes the 18+ tier (S8.3). `None` = the same default as
+            everyone. Meant for a free local uncensored model; ignored when it is not enabled.
         model_catalog: The full set of selectable (provider, model) pairs.
         local_image_negative_prompt: What local Stable Diffusion images should avoid (sent as `negative_prompt`).
             The default keeps a base model from adding captions and watermarks. Empty sends none.
@@ -517,6 +522,7 @@ class Settings(BaseSettings):
 
     default_model_id: str = "claude/claude-opus-5"
     intimate_mode_model_id: str = "openrouter/dolphin-mixtral-8x22b"
+    adult_default_model_id: str | None = None
     model_catalog: list[ModelCatalogEntry] = Field(default_factory=_default_catalog)
 
     automatic1111_base_url: str | None = None

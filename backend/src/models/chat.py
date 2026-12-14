@@ -115,3 +115,12 @@ class StreamChunk(BaseModel):
 
     type: StreamChunkType
     content: str | None = None
+
+
+class ModelDefaults(BaseModel):
+    """What a request that names no model runs on, for this person (S8.3), so the picker can say it."""
+
+    model_id: str = Field(description="Text model of a new chat (an intimate companion uses its own model).")
+    image_model_id: str = Field(description="Image model when none is chosen.")
+    video_model_id: str = Field(description="Video model when none is chosen.")
+    adult: bool = Field(description="Whether this person may use 18+ (uncensored) models now.")

@@ -9,10 +9,16 @@ interface CatalogPickerProps {
   onChange: (id: string | undefined) => void;
   /** Explains why nothing is selectable when `entries` is empty. */
   emptyHint?: string;
+  /** The id "Default" resolves to for this person, so it can be named. */
+  defaultId?: string;
+  /** False: 18+ (uncensored) entries are shown but cannot be picked until the person verifies their age. */
+  adultAllowed?: boolean;
 }
 
-function optionLabel(entry: CatalogEntry): string {
-  return `${entry.display_name} (${entry.cost_tier}${entry.uncensored ? ", uncensored, 18+" : ""}${entry.external ? ", external service" : ""})`;
+/** "Dolphin Llama 3 (free, uncensored, 18+)". */
+export function optionLabel(entry: CatalogEntry, adultAllowed = true): string {
+  const adult = entry.uncensored ? (adultAllowed ? ", uncensored, 18+" : ", 18+: verify your age") : "";
+  return `${entry.display_name} (${entry.cost_tier}${adult}${entry.external ? ", external service" : ""})`;
 }
 
 /**
@@ -29,8 +35,11 @@ export function CatalogPicker({
   value,
   onChange,
   emptyHint,
+  defaultId,
+  adultAllowed = true,
 }: CatalogPickerProps): React.JSX.Element {
   const isEmpty = entries.length === 0;
+  const fallback = entries.find((entry) => entry.id === defaultId);
 
   return (
     <label className="catalog-picker">
@@ -44,13 +53,13 @@ export function CatalogPicker({
           <option value="">{emptyHint ?? "none available"}</option>
         ) : (
           <>
-            <option value="">Default</option>
+            <option value="">{fallback ? `Default: ${optionLabel(fallback, adultAllowed)}` : "Default"}</option>
             {value !== undefined && !entries.some((entry) => entry.id === value) && (
               <option value={value}>{value} (not available now)</option>
             )}
             {entries.map((entry) => (
-              <option key={entry.id} value={entry.id}>
-                {optionLabel(entry)}
+              <option key={entry.id} value={entry.id} disabled={entry.uncensored && !adultAllowed}>
+                {optionLabel(entry, adultAllowed)}
               </option>
             ))}
           </>

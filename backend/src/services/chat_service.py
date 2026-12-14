@@ -21,7 +21,7 @@ from src.services.image_intent import detect_image_followup, detect_image_prompt
 from src.services.image_router import ImageProviderResolver
 from src.services.provider_router import ProviderResolver
 from src.services.providers.base import TokenReport
-from src.services.providers.exceptions import ProviderError
+from src.services.providers.exceptions import ProviderConfigError, ProviderError
 from src.services.safety.exceptions import SafetyInterventionError
 from src.services.safety.image_content_guard import ImageContentGuard
 from src.services.safety.media_policy import media_prompt
@@ -32,6 +32,10 @@ from src.services.video_router import VideoProviderResolver
 from src.utils.sse import format_sse
 
 logger = logging.getLogger(__name__)
+
+#: What the user is told when a media backend fails (S8.3: the raw backend error reached the chat, found live).
+IMAGE_UNAVAILABLE = "I couldn't make that picture right now: the picture service isn't responding. Try again in a little while."
+VIDEO_UNAVAILABLE = "I couldn't make that video right now: the video service isn't responding. Try again in a little while."
 
 
 class ChatService:
@@ -323,8 +327,12 @@ class ChatService:
             await self._image_content_guard.check_output(raw_message, image_url)
             yield StreamChunk(type=StreamChunkType.IMAGE, content=image_url)
             yield StreamChunk(type=StreamChunkType.DONE)
-        except (ProviderError, SafetyInterventionError) as exc:
-            yield StreamChunk(type=StreamChunkType.ERROR, content=str(exc))
+        except (SafetyInterventionError, ProviderConfigError) as exc:
+            yield StreamChunk(type=StreamChunkType.ERROR, content=str(exc))  # written for the user
+        except ProviderError as exc:
+            # A backend's own message names hosts and libraries ("All connection attempts failed"): log the type only.
+            logger.warning("image generation failed: %s", type(exc).__name__)
+            yield StreamChunk(type=StreamChunkType.ERROR, content=IMAGE_UNAVAILABLE)
 
     async def _stream_video_response(
         self, raw_message: str, prompt: str, is_uncensored: bool, model_id: str | None, context: RequestContext,
@@ -349,5 +357,9 @@ class ChatService:
             await self._video_content_guard.check_output(raw_message, video_url)
             yield StreamChunk(type=StreamChunkType.VIDEO, content=video_url)
             yield StreamChunk(type=StreamChunkType.DONE)
-        except (ProviderError, SafetyInterventionError) as exc:
-            yield StreamChunk(type=StreamChunkType.ERROR, content=str(exc))
+        except (SafetyInterventionError, ProviderConfigError) as exc:
+            yield StreamChunk(type=StreamChunkType.ERROR, content=str(exc))  # written for the user
+        except ProviderError as exc:
+            # A backend's own message names hosts and libraries ("All connection attempts failed"): log the type only.
+            logger.warning("video generation failed: %s", type(exc).__name__)
+            yield StreamChunk(type=StreamChunkType.ERROR, content=VIDEO_UNAVAILABLE)

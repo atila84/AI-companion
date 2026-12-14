@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import {
   fetchImageModelCatalog,
   fetchModelCatalog,
+  fetchModelDefaults,
   fetchVideoModelCatalog,
   streamChatReply,
 } from "../api/chatClient";
@@ -11,6 +12,7 @@ import {
   ChatRole,
   StreamChunkType,
   type CatalogEntry,
+  type ModelDefaults,
   type ChatMessage,
   type Persona,
   type StoredMessage,
@@ -61,7 +63,13 @@ export function ChatWindow({ sessionId, character, shareToken, footnote, problem
   const [imageModels, setImageModels] = useState<CatalogEntry[]>([]);
   const [videoModels, setVideoModels] = useState<CatalogEntry[]>([]);
 
-  const [selection, setSelection] = useModelSelection();
+  const [defaults, setDefaults] = useState<ModelDefaults | null>(null);
+  const [storedSelection, setSelection] = useModelSelection();
+  // An 18+ model picked earlier (or on someone else's account) is not sent unless 18+ models are open now:
+  // the request would only be refused. Until the defaults load, nothing is assumed either way.
+  const lockedOut = (id: string | undefined): boolean =>
+    defaults !== null && !defaults.adult && textModels.some((entry) => entry.id === id && entry.uncensored);
+  const selection = lockedOut(storedSelection.modelId) ? { ...storedSelection, modelId: undefined } : storedSelection;
 
   // A catalog that fails to load leaves its picker empty/disabled rather than
   // breaking the chat — generation still works off the backend's default.
@@ -75,7 +83,13 @@ export function ChatWindow({ sessionId, character, shareToken, footnote, problem
     fetchVideoModelCatalog()
       .then(setVideoModels)
       .catch(() => setVideoModels([]));
+    Promise.resolve()
+      .then(fetchModelDefaults)
+      .then((loaded) => setDefaults(loaded ?? null))
+      .catch(() => setDefaults(null));
   }, []);
+
+  const textInUse = textModels.find((entry) => entry.id === (selection.modelId ?? defaults?.model_id));
 
   // Load the saved conversation whenever the selected chat changes. `cancelled`
   // drops a slow response for a chat the user has already switched away from.
@@ -175,7 +189,12 @@ export function ChatWindow({ sessionId, character, shareToken, footnote, problem
   return (
     <div className="chat-window">
       <details className="advanced">
-        <summary>Advanced: models</summary>
+        <summary>
+          {textInUse
+            ? `Model: ${textInUse.display_name} · ${textInUse.cost_tier}${textInUse.uncensored ? " · uncensored, 18+" : ""}`
+            : "Models"}
+          <span className="advanced-change"> · change</span>
+        </summary>
       <div className="model-toolbar">
         <CatalogPicker
           label="Chat"
@@ -183,6 +202,8 @@ export function ChatWindow({ sessionId, character, shareToken, footnote, problem
           value={selection.modelId}
           onChange={(modelId) => setSelection({ modelId })}
           emptyHint="none available — check API keys"
+          defaultId={defaults?.model_id}
+          adultAllowed={defaults?.adult ?? true}
         />
         <CatalogPicker
           label="Image"
@@ -190,6 +211,7 @@ export function ChatWindow({ sessionId, character, shareToken, footnote, problem
           value={selection.imageModelId}
           onChange={(imageModelId) => setSelection({ imageModelId })}
           emptyHint="none available"
+          defaultId={defaults?.image_model_id}
         />
         <CatalogPicker
           label="Video"
@@ -197,6 +219,7 @@ export function ChatWindow({ sessionId, character, shareToken, footnote, problem
           value={selection.videoModelId}
           onChange={(videoModelId) => setSelection({ videoModelId })}
           emptyHint="none available — set COMFYUI_BASE_URL"
+          defaultId={defaults?.video_model_id}
         />
       </div>
       </details>

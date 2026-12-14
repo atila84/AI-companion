@@ -14,6 +14,29 @@ from src.services.providers.base import CompanionModelProvider, ProviderConfig
 from src.services.providers.registry import build_provider
 
 
+def default_model_id(settings: Settings, persona: PersonaConfig, *, adult: bool = False) -> str:
+    """The model a request that names none runs on (S8.3).
+
+    Precedence: an intimate companion's model, then (for a verified adult whose tier includes the 18+ tier)
+    `adult_default_model_id` if it is enabled, then `default_model_id`.
+
+    Args:
+        settings: The routing defaults and catalog.
+        persona: The conversation's persona; its mode drives routing.
+        adult: The caller has established that the user may use the 18+ tier. Only the chat route and the
+            defaults endpoint decide this; everything else (extraction, summaries) passes the turn's model on.
+
+    Returns:
+        A `ModelCatalogEntry.id`.
+    """
+    if persona.mode == "intimate":
+        return settings.intimate_mode_model_id
+    adult_model = settings.adult_default_model_id
+    if adult and adult_model and any(e.id == adult_model for e in settings.enabled_catalog()):
+        return adult_model
+    return settings.default_model_id
+
+
 class ProviderResolver:
     """Resolves a `(model_id, persona)` pair to a provider ready to call."""
 
@@ -28,11 +51,7 @@ class ProviderResolver:
 
     def _select_entry(self, requested_model_id: str | None, persona: PersonaConfig) -> ModelCatalogEntry:
         """Pick a catalog entry by precedence: explicit request > mode routing > default."""
-        if requested_model_id is not None:
-            return self._settings.catalog_entry(requested_model_id)
-        if persona.mode == "intimate":
-            return self._settings.catalog_entry(self._settings.intimate_mode_model_id)
-        return self._settings.catalog_entry(self._settings.default_model_id)
+        return self._settings.catalog_entry(requested_model_id or default_model_id(self._settings, persona))
 
     def resolve(
         self, requested_model_id: str | None, persona: PersonaConfig

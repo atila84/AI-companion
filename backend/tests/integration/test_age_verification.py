@@ -353,3 +353,74 @@ async def test_a_milder_disclosure_gets_resources_and_then_is_declined_only_for_
 async def test_an_ordinary_message_to_an_uncensored_model_is_still_refused_without_verification(app, ada) -> None:
     refused = await chat(ada, model_id="uncensored/dolphin")
     assert refused.status_code == 403
+
+
+# --- defaults split by verification (S8.3) ---------------------------------------------------------
+
+
+@pytest.fixture
+def adult_default(app, provider: RecordingProvider) -> list[str | None]:
+    """Settings with a local uncensored adult default, and a resolver that records the model each turn asked for."""
+    from src.config import get_settings
+
+    settings = get_settings().model_copy(
+        update={"adult_default_model_id": "ollama/dolphin-llama3", "ollama_base_url": "http://127.0.0.1:9"}
+    )
+    asked: list[str | None] = []
+
+    class Recording(Resolver):
+        def resolve(self, requested_model_id, persona):  # noqa: ANN001, ANN201
+            asked.append(requested_model_id)
+            return super().resolve(requested_model_id, persona)
+
+    app.dependency_overrides[get_settings] = lambda: settings
+    app.dependency_overrides[get_provider_resolver] = lambda: Recording(provider)
+    yield asked
+    app.dependency_overrides.pop(get_settings, None)
+
+
+async def test_only_a_verified_adult_gets_the_adult_default(app, db_session, ada, adult_default) -> None:
+    """AC (S8.3): verified adults default to the free uncensored model, everyone else to the ordinary default."""
+    from src.config import get_settings
+
+    default = get_settings().default_model_id
+    assert (await chat(ada)).status_code == 200 and adult_default[-1] is None, "unverified: nothing filled in"
+    assert (await ada.get("/api/models/defaults")).json() == {
+        "model_id": default, "image_model_id": get_settings().default_image_model_id,
+        "video_model_id": get_settings().default_video_model_id, "adult": False,
+    }
+
+    await verify(app, db_session, ada)
+    assert (await chat(ada)).status_code == 200 and adult_default[-1] == "ollama/dolphin-llama3"
+    body = (await ada.get("/api/models/defaults")).json()
+    assert body["model_id"] == "ollama/dolphin-llama3" and body["adult"] is True
+    assert (await chat(ada, model_id="claude/claude-opus-5")).status_code == 200
+    assert adult_default[-1] == "claude/claude-opus-5", "an explicit choice always wins"
+
+
+async def test_a_guest_is_never_given_the_adult_default(app, adult_default) -> None:
+    guest = httpx.AsyncClient(transport=ASGITransport(app=app), base_url="http://test")
+    assert (await chat(guest)).status_code == 200 and adult_default[-1] is None
+    assert (await guest.get("/api/models/defaults")).json()["adult"] is False
+    await guest.aclose()
+
+
+async def test_a_verified_adult_whose_tier_lacks_the_18_plus_tier_keeps_the_ordinary_default(
+    app, db_session, ada, adult_default
+) -> None:
+    from src.api.deps import get_entitlements
+
+    class NoAdultTier:
+        def permits(self, tier: str, feature: str) -> bool:
+            return feature != "uncensored"
+
+        def require(self, tier: str, feature: str) -> None:
+            return None
+
+    await verify(app, db_session, ada)
+    app.dependency_overrides[get_entitlements] = lambda: NoAdultTier()
+    try:
+        assert (await chat(ada)).status_code == 200 and adult_default[-1] is None
+        assert (await ada.get("/api/models/defaults")).json()["adult"] is False
+    finally:
+        app.dependency_overrides.pop(get_entitlements, None)

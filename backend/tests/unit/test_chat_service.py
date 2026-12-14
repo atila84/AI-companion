@@ -865,3 +865,28 @@ async def test_a_reply_never_pretends_to_send_a_picture_but_is_metered_in_full()
     text = "".join(c.content or "" for c in chunks if c.type.value == "token")
     assert text == "Here you go!\n\nLike it?"
     assert meter.output_tokens and meter.output_tokens[0] >= len("".join(words)) // 3, "what was generated is still paid for"
+
+
+
+@pytest.mark.parametrize("text", ["send me a picture of a fox", "make a video of a fox"])
+async def test_a_media_backend_failure_is_told_plainly_never_with_the_backends_own_message(text: str) -> None:
+    """Found live (S8.3): "Automatic1111 request failed: All connection attempts failed" reached the chat."""
+    from src.services.chat_service import IMAGE_UNAVAILABLE, VIDEO_UNAVAILABLE
+    from src.services.providers.exceptions import ProviderAPIError
+
+    class Down(_Recorder):
+        async def generate_image(self, prompt: str, config: object) -> str:
+            raise ProviderAPIError("Automatic1111 request failed: All connection attempts failed (http://127.0.0.1:7860)")
+
+        generate_video = generate_image
+
+    down = Down()
+    service = ChatService(
+        _FixedResolver(_RecordingProvider(), is_uncensored=False), UncensoredSafetyGuard(), down,
+        ImageContentGuard(), down, VideoContentGuard(),  # type: ignore[arg-type]
+    )
+
+    chunks = [c async for c in service.stream_chunks(_say(text))]
+
+    assert [c.type.value for c in chunks] == ["error"]
+    assert chunks[0].content in (IMAGE_UNAVAILABLE, VIDEO_UNAVAILABLE) and "7860" not in (chunks[0].content or "")

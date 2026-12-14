@@ -40,13 +40,17 @@ class Entitlements:
         """Whether `tier` includes `feature`, ignoring whether gating is on."""
         return feature in DEFAULT_TIER_FEATURES.get(tier, DEFAULT_TIER_FEATURES[FALLBACK_TIER])
 
+    def permits(self, tier: str, feature: Feature) -> bool:
+        """Whether a user on `tier` may use `feature` now (always, while gating is off)."""
+        return not self.enforced or self.allows(tier, feature)
+
     def require(self, tier: str, feature: Feature) -> None:
         """Raise `UpgradeRequiredError` unless the user's tier includes `feature` (or gating is off).
 
         Raises:
             UpgradeRequiredError: The feature needs a higher tier.
         """
-        if not self.enforced or self.allows(tier, feature):
+        if self.permits(tier, feature):
             return
         needed = next(t for t in TIER_ORDER if self.allows(t, feature))
         raise UpgradeRequiredError(feature, needed)

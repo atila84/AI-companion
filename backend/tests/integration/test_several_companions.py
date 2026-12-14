@@ -162,6 +162,9 @@ async def test_the_tier_gate_refuses_an_intimate_second_companion(app, ada, pair
     from src.services.billing.entitlements import UpgradeRequiredError
 
     class FreeTier:
+        def permits(self, tier: str, feature: str) -> bool:
+            return False
+
         def require(self, tier: str, feature: str) -> None:
             raise UpgradeRequiredError(feature, "intimate")
 
