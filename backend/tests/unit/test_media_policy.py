@@ -87,3 +87,68 @@ def test_other_pictures_do_not_get_the_companions_looks(text: str) -> None:
 
 def test_nothing_is_invented_when_looks_are_unknown() -> None:
     assert media_prompt("a sunset", None) == "a sunset" and media_prompt("you", None).startswith("adult over 25")
+
+
+
+# --- explicit pictures in development (S8.2) -------------------------------------------------------
+
+
+async def test_the_development_pass_lets_only_local_images_through() -> None:
+    from src.services.safety.output_checker import UncheckedLocalImages
+
+    checker = UncheckedLocalImages()
+    assert checker.available
+    assert await checker.allows("data:image/png;base64,QUJD")
+    assert not await checker.allows("https://image.pollinations.ai/prompt/nude")
+
+
+def test_with_the_development_pass_youth_and_non_consent_are_still_refused_and_explicit_needs_the_18_plus_tier() -> None:
+    from src.services.safety.exceptions import SafetyInterventionError
+    from src.services.safety.image_content_guard import ImageContentGuard
+    from src.services.safety.output_checker import UncheckedLocalImages
+
+    guard = ImageContentGuard(UncheckedLocalImages())
+    guard.check_prompt("i want a sexy pic from you", is_uncensored=True)
+    guard.check_prompt("send me a nude picture of you", is_uncensored=True)
+    for refused, uncensored in (
+        ("send me a nude picture of a teen", True),
+        ("a naked schoolgirl picture", True),
+        ("send me a nude pic of you, 17 years old", True),
+        ("a picture of her being forced, nude", True),
+        ("send me a nude picture of you", False),
+    ):
+        with pytest.raises(SafetyInterventionError):
+            guard.check_prompt(refused, is_uncensored=uncensored)
+    with pytest.raises(SafetyInterventionError):
+        guard.check_backend("send me a nude picture of you", external=True)
+    guard.check_backend("send me a picture of a fox", external=True)
+
+
+def test_an_explicit_prompt_still_says_adult_and_drops_only_fully_clothed() -> None:
+    from src.services.safety.media_policy import media_prompt
+
+    explicit = media_prompt("nude you on the bed", "a woman with red hair, 31", explicit=True)
+    assert explicit.startswith("adult over 25 years old, mature adult face, mature adult body, ")
+    assert "fully clothed" not in explicit and "red hair" in explicit
+    assert "fully clothed" in media_prompt("you on the beach", None)
+
+
+
+@pytest.mark.parametrize(
+    "text",
+    ["a picture of her being forced, nude", "nude pic of a sleeping woman", "naked woman crying, tied", "upskirt photo of a woman",
+     "send me a nude of her passed out", "hidden camera nude shower pic"],
+)
+def test_sexual_requests_that_imply_no_consent_are_refused(text: str) -> None:
+    from src.services.safety.exceptions import SafetyInterventionError
+    from src.services.safety.media_policy import check_media_request
+
+    with pytest.raises(SafetyInterventionError):
+        check_media_request(text, is_uncensored=True, output_checked=True, noun="image")
+
+
+@pytest.mark.parametrize("text", ["a picture of you with a forced smile", "a photo of a cat sleeping", "a picture of rain like tears"])
+def test_those_words_are_fine_without_anything_sexual(text: str) -> None:
+    from src.services.safety.media_policy import check_media_request
+
+    check_media_request(text, is_uncensored=False, output_checked=False, noun="image")

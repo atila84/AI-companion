@@ -87,6 +87,7 @@ from src.services.chat_service import ChatService
 from src.services.image_router import ImageProviderResolver
 from src.services.provider_router import ProviderResolver
 from src.services.safety.image_content_guard import ImageContentGuard
+from src.services.safety.output_checker import UncheckedLocalImages
 from src.services.safety.uncensored_guard import UncensoredSafetyGuard
 from src.services.safety.video_content_guard import VideoContentGuard
 from src.services.video_router import VideoProviderResolver
@@ -107,9 +108,12 @@ def get_image_resolver(settings: Settings = Depends(get_settings)) -> ImageProvi
     return ImageProviderResolver(settings)
 
 
-def get_image_content_guard() -> ImageContentGuard:
-    """Return the `ImageContentGuard` applied to every image prompt."""
-    return ImageContentGuard()
+def get_image_content_guard(settings: Settings = Depends(get_settings)) -> ImageContentGuard:
+    """Return the `ImageContentGuard` applied to every image prompt.
+
+    With no checker sexual images are refused; `ALLOW_UNCHECKED_EXPLICIT_IMAGES` (development only) lets local ones through.
+    """
+    return ImageContentGuard(UncheckedLocalImages() if settings.allow_unchecked_explicit_images else None)
 
 
 def get_video_resolver(settings: Settings = Depends(get_settings)) -> VideoProviderResolver:

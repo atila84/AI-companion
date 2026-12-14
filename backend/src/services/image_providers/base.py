@@ -22,6 +22,10 @@ class ImageGenerationConfig(BaseModel):
     model: str
     #: The catalog entry this resolved from, so usage can be priced (S4.2.1). `None` when unknown.
     catalog_id: str | None = None
+    #: The backend sends the prompt to someone else's server (`ImageCatalogEntry.external`).
+    external: bool = False
+    #: The request is sexual and was allowed (S8.2): the backend may stop steering away from nudity. Never youth.
+    explicit_allowed: bool = False
 
 
 class ImageGenerationProvider(ABC):

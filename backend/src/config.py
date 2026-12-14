@@ -532,6 +532,8 @@ class Settings(BaseSettings):
     default_model_id: str = "claude/claude-opus-5"
     intimate_mode_model_id: str = "openrouter/dolphin-mixtral-8x22b"
     adult_default_model_id: str | None = None
+    #: **Development only** (S8.2): explicit images for verified adults without a checker of the finished picture.
+    allow_unchecked_explicit_images: bool = False
     model_catalog: list[ModelCatalogEntry] = Field(default_factory=_default_catalog)
 
     automatic1111_base_url: str | None = None
@@ -625,6 +627,8 @@ class Settings(BaseSettings):
             problems.append("AUTH_COOKIE_SECURE must be true (cookies must only travel over HTTPS)")
         if self.age_verification_provider == "dev_stub":
             problems.append("AGE_VERIFICATION_PROVIDER=dev_stub approves everyone: it is not age verification")
+        if self.allow_unchecked_explicit_images:
+            problems.append("ALLOW_UNCHECKED_EXPLICIT_IMAGES shows explicit images nobody has checked for apparent age")
         if self.billing_provider == "dev_stub":
             problems.append("BILLING_PROVIDER=dev_stub gives away paid plans")
         if self.billing_provider != "none" and (self.billing_webhook_secret is None or not self.billing_webhook_secret.get_secret_value()):

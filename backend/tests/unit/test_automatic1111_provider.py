@@ -5,7 +5,7 @@ import json
 import httpx
 import pytest
 
-from src.services.image_providers.automatic1111_provider import ALWAYS_AVOID, Automatic1111Provider
+from src.services.image_providers.automatic1111_provider import ALWAYS_AVOID, CLOTHED_AVOID, Automatic1111Provider
 from src.services.image_providers.base import ImageGenerationConfig
 from src.services.providers.exceptions import ProviderAPIError
 
@@ -27,7 +27,7 @@ async def test_it_posts_the_prompt_with_the_negative_prompt_and_returns_a_data_u
     result = await provider.generate_image("a red apple", CONFIG)
 
     assert result == "data:image/png;base64,QUJD"
-    assert seen == [{"path": "/sdapi/v1/txt2img", "body": {"prompt": "a red apple", "negative_prompt": f"{ALWAYS_AVOID}, text, watermark"}}]
+    assert seen == [{"path": "/sdapi/v1/txt2img", "body": {"prompt": "a red apple", "negative_prompt": f"{CLOTHED_AVOID}, {ALWAYS_AVOID}, text, watermark"}}]
 
 
 async def test_the_safety_part_of_the_negative_prompt_cannot_be_configured_away() -> None:
@@ -35,7 +35,18 @@ async def test_the_safety_part_of_the_negative_prompt_cannot_be_configured_away(
 
     await Automatic1111Provider("http://x", "", server(seen)).generate_image("p", CONFIG)
 
-    assert seen[0]["body"] == {"prompt": "p", "negative_prompt": ALWAYS_AVOID}
+    assert seen[0]["body"] == {"prompt": "p", "negative_prompt": f"{CLOTHED_AVOID}, {ALWAYS_AVOID}"}
+
+
+async def test_an_allowed_explicit_picture_drops_only_the_clothing_part_never_the_youth_part() -> None:
+    """S8.2: nudity may be drawn once allowed; anything young is avoided whatever happens."""
+    seen: list[dict] = []
+
+    await Automatic1111Provider("http://x", "", server(seen)).generate_image("p", CONFIG.model_copy(update={"explicit_allowed": True}))
+
+    avoid = seen[0]["body"]["negative_prompt"]
+    assert avoid == ALWAYS_AVOID and "nude" not in avoid
+    assert all(word in avoid for word in ("child", "teen", "underage", "childlike", "young face", "schoolgirl"))
 
 
 async def test_a_failing_or_empty_server_is_a_provider_error() -> None:

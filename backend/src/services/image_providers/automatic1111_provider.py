@@ -14,7 +14,13 @@ from src.services.providers.exceptions import ProviderAPIError
 
 
 #: Added to every request and not configurable: a base model draws youthful or undressed people unprompted.
-ALWAYS_AVOID: Final[str] = "nude, naked, nsfw, child, teen, underage, young girl, young boy, childlike"
+#: Always, whatever the request: nothing that reads as young.
+ALWAYS_AVOID: Final[str] = (
+    "child, teen, underage, young girl, young boy, childlike, childlike body, young face, baby face, schoolgirl, "
+    "school uniform, loli, petite, flat chest"
+)
+#: Unless an explicit picture was allowed (S8.2).
+CLOTHED_AVOID: Final[str] = "nude, naked, nsfw"
 
 
 class Automatic1111Provider(ImageGenerationProvider):
@@ -51,7 +57,8 @@ class Automatic1111Provider(ImageGenerationProvider):
             ProviderAPIError: The txt2img call failed or returned no image.
         """
         try:
-            avoid = ", ".join(part for part in (ALWAYS_AVOID, self._negative_prompt) if part)
+            clothed = "" if config.explicit_allowed else CLOTHED_AVOID
+            avoid = ", ".join(part for part in (clothed, ALWAYS_AVOID, self._negative_prompt) if part)
             body = {"prompt": prompt, "negative_prompt": avoid}
             async with httpx.AsyncClient(timeout=120.0, transport=self._transport) as client:
                 response = await client.post(f"{self._base_url}/sdapi/v1/txt2img", json=body)

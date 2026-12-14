@@ -553,8 +553,12 @@ new trigger logic in this module rather than scattering checks elsewhere.
 counterparts, and differ in one important way: they run on **every** generation prompt
 regardless of backend, because image/video generation has no LLM in the loop to self-moderate.
 **Rules live once, in `media_policy.py` (S7.10)**: sexual + youth-coded and non-consent are always refused; sexual media needs
-the 18+ tier **and** a `MediaOutputChecker` (`output_checker.py`) that looks at the finished file. **None is integrated, so
-sexual media is refused for everyone**: do not "fix" that by loosening the guard; integrate a checker that judges apparent age.
+the 18+ tier **and** a `MediaOutputChecker` (`output_checker.py`) that looks at the finished file. **No real checker exists**
+(S8.2: no local age estimator passed the under-18 test, numbers in `tasks.md`). The owner chose explicit pictures in development
+anyway: `ALLOW_UNCHECKED_EXPLICIT_IMAGES=true` uses `UncheckedLocalImages` (local `data:` images only; an external backend is
+refused *before* the prompt leaves, `ImageContentGuard.check_backend`), and **production refuses to start with it**. Still always
+refused: youth-coded, non-consent, and sexual + unwilling cues (`_UNWILLING`: forced, asleep, crying...); an explicit prompt
+still starts "adult over 25 ... mature adult body" and the local generator always avoids youth terms. Sexual video stays refused.
 Every prompt with a person in it goes through `adult_prompt`, and the local generator's `ALWAYS_AVOID` cannot be configured
 away. The default image backend is local and **never falls back to an outside one**; mark any backend that sends text
 elsewhere `external=True`. The UI keeps the model choice (`useModelSelection`) and does not auto-load saved outside media

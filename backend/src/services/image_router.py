@@ -49,5 +49,5 @@ class ImageProviderResolver:
         """
         entry = self._select_entry(requested_model_id)
         provider = build_image_provider(entry.provider_id, self._settings)
-        config = ImageGenerationConfig(model=entry.model, catalog_id=entry.id)
+        config = ImageGenerationConfig(model=entry.model, catalog_id=entry.id, external=entry.external)
         return provider, config

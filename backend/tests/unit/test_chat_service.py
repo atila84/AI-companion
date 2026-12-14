@@ -908,3 +908,38 @@ async def test_a_refused_picture_is_answered_as_a_reply_so_the_turn_is_not_left_
     chunks = [c async for c in service.stream_chunks(_say("i want a sexy pic from you"), intimate_allowed=True)]
 
     assert [c.type.value for c in chunks] == ["token", "done"] and "explicit" in (chunks[0].content or "").lower()
+
+
+
+async def test_with_the_development_pass_a_verified_adult_gets_an_explicit_picture_from_the_local_backend() -> None:
+    """S8.2 (owner's decision, development only): the request reaches the local generator as an adult, unclothed."""
+    from src.services.safety.output_checker import UncheckedLocalImages
+
+    backend = _Recorder()
+    service = ChatService(
+        _FixedResolver(_RecordingProvider(), is_uncensored=True), UncensoredSafetyGuard(), backend,
+        ImageContentGuard(UncheckedLocalImages()), _StubVideoResolver(), VideoContentGuard(),  # type: ignore[arg-type]
+    )
+
+    chunks = [c async for c in service.stream_chunks(_say("i want a sexy pic from you"), intimate_allowed=True)]
+
+    assert [c.type.value for c in chunks] == ["image", "done"]
+    assert backend.prompts[0].startswith("adult over 25 years old") and "fully clothed" not in backend.prompts[0]
+
+
+async def test_an_explicit_request_never_goes_to_an_outside_image_service() -> None:
+    from src.services.safety.output_checker import UncheckedLocalImages
+
+    class Outside(_Recorder):
+        def resolve(self, requested_model_id: str | None = None):  # noqa: ANN201
+            return self, ImageGenerationConfig(model="m", catalog_id="x/y", external=True)
+
+    backend = Outside()
+    service = ChatService(
+        _FixedResolver(_RecordingProvider(), is_uncensored=True), UncensoredSafetyGuard(), backend,
+        ImageContentGuard(UncheckedLocalImages()), _StubVideoResolver(), VideoContentGuard(),  # type: ignore[arg-type]
+    )
+
+    chunks = [c async for c in service.stream_chunks(_say("send me a nude picture of you"), intimate_allowed=True)]
+
+    assert backend.prompts == [] and [c.type.value for c in chunks] == ["token", "done"]

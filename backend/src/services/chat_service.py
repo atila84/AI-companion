@@ -24,7 +24,7 @@ from src.services.providers.base import TokenReport
 from src.services.providers.exceptions import ProviderConfigError, ProviderError
 from src.services.safety.exceptions import SafetyInterventionError
 from src.services.safety.image_content_guard import ImageContentGuard
-from src.services.safety.media_policy import media_prompt
+from src.services.safety.media_policy import is_sexual, media_prompt
 from src.services.safety.uncensored_guard import UncensoredSafetyGuard
 from src.services.safety.video_content_guard import VideoContentGuard
 from src.services.video_intent import detect_video_prompt
@@ -322,7 +322,10 @@ class ChatService:
         try:
             self._image_content_guard.check_prompt(raw_message, is_uncensored)
             provider, config = self._image_resolver.resolve(model_id)
-            image_url = await provider.generate_image(media_prompt(prompt, appearance), config)
+            explicit = is_sexual(raw_message)  # only reaches here if allowed (18+ tier and a checker)
+            self._image_content_guard.check_backend(raw_message, config.external)
+            config = config.model_copy(update={"explicit_allowed": explicit})
+            image_url = await provider.generate_image(media_prompt(prompt, appearance, explicit=explicit), config)
             await self._meter("image", context, config.catalog_id, units=1)
             await self._image_content_guard.check_output(raw_message, image_url)
             yield StreamChunk(type=StreamChunkType.IMAGE, content=image_url)

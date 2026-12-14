@@ -37,6 +37,7 @@ def test_a_safe_production_config_starts() -> None:
         ({"free_model_id": "ollama/dolphin-llama3"}, "uncensored"),
         ({"free_daily_budget_usd": None}, "FREE_DAILY_BUDGET_USD"),
         ({"fair_use_enabled": False}, "FAIR_USE_ENABLED"),
+        ({"allow_unchecked_explicit_images": True}, "ALLOW_UNCHECKED_EXPLICIT_IMAGES"),
         ({"cors_allow_origins": ["http://localhost:5173"]}, "https://"),
         ({"frontend_base_url": "http://app.example.com"}, "https://"),
     ],

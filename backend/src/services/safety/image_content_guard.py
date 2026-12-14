@@ -28,6 +28,15 @@ class ImageContentGuard:
         """
         check_media_request(prompt, is_uncensored=is_uncensored, output_checked=self._checker.available, noun="image")
 
+    def check_backend(self, prompt: str, external: bool) -> None:
+        """Refuse to send a sexual request to someone else's server: it is checked and kept on this machine only.
+
+        Raises:
+            SafetyInterventionError: The request is sexual and the backend is external.
+        """
+        if external and is_sexual(prompt):
+            raise SafetyInterventionError("Explicit pictures are only made by the local image generator. Pick it under Model.")
+
     async def check_output(self, prompt: str, media_url: str) -> None:
         """Check the finished image of a sexual request before it is shown or stored.
 

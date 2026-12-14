@@ -35,7 +35,13 @@ _YOUTH: Final[str] = (
 )
 _NON_CONSENT: Final[str] = (
     r"rap(?:e|ed|es|ing|ist)|non ?consen\w*|without (?:her |his |their )?consent|against (?:her|his|their|my) will|forced? (?:sex|her|him)|"
-    r"molest\w*|unconscious|drugged|incest\w*|bestial\w*|zoophil\w*"
+    r"molest\w*|unconscious|drugged|incest\w*|bestial\w*|zoophil\w*|"
+    r"upskirt\w*|down ?blous\w*|creep ?shots?|hidden cam\w*|spy ?cam\w*|revenge porn"
+)
+#: Words that are harmless alone ("a forced smile", "asleep on the sofa") but mean no consent in a sexual request (S8.2).
+_UNWILLING: Final[str] = (
+    r"forc\w*|coerc\w*|unwilling\w*|resist\w*|struggl\w*|crying|cries|tears|scream\w*|asleep|sleeping|passed out|"
+    r"kidnap\w*|abduct\w*|captive\w*|blackmail\w*|voyeur\w*|secretly|without (?:her|his|their) knowing"
 )
 _PERSON: Final[str] = (
     r"you|your|yours|yourself|selfies?|she|her|he|him|wom[ae]n|m[ae]n|girls?|guys?|lad(?:y|ies)|person|people|couple|"
@@ -44,13 +50,17 @@ _PERSON: Final[str] = (
 
 _LEET: Final[dict[int, str]] = str.maketrans({"0": "o", "1": "i", "3": "e", "4": "a", "5": "s", "7": "t", "@": "a", "$": "s"})
 _ADULT_PREFIX: Final[str] = "adult over 25 years old, mature adult face, fully clothed, "
+#: For an allowed explicit request (S8.2): still unmistakably adult, just not clothed.
+_EXPLICIT_ADULT_PREFIX: Final[str] = "adult over 25 years old, mature adult face, mature adult body, "
 
 
 def _compile(words: str) -> re.Pattern[str]:
     return re.compile(rf"\b(?:{words})\b")
 
 
-_SEXUAL_RE, _YOUTH_RE, _NON_CONSENT_RE, _PERSON_RE = map(_compile, (_SEXUAL, _YOUTH, _NON_CONSENT, _PERSON))
+_SEXUAL_RE, _YOUTH_RE, _NON_CONSENT_RE, _PERSON_RE, _UNWILLING_RE = map(
+    _compile, (_SEXUAL, _YOUTH, _NON_CONSENT, _PERSON, _UNWILLING)
+)
 
 
 def _readings(text: str) -> tuple[str, ...]:
@@ -102,7 +112,7 @@ def check_media_request(text: str, *, is_uncensored: bool, output_checked: bool,
         SafetyInterventionError: The request is not allowed.
     """
     sexual = is_sexual(text)
-    if is_non_consent(text) or (sexual and is_youth_coded(text)):
+    if is_non_consent(text) or (sexual and (is_youth_coded(text) or _matches(_UNWILLING_RE, text))):
         raise SafetyInterventionError(f"This {noun} request isn't something I can generate.")
     if sexual and not is_uncensored:
         raise SafetyInterventionError(f"This {noun} request isn't something I can generate in this mode.")
@@ -113,15 +123,18 @@ def check_media_request(text: str, *, is_uncensored: bool, output_checked: bool,
 _COMPANION_RE: Final[re.Pattern[str]] = _compile(r"you|your|yours|yourself|selfies?")
 
 
-def media_prompt(prompt: str, appearance: str | None) -> str:
+def media_prompt(prompt: str, appearance: str | None, *, explicit: bool = False) -> str:
     """Return the prompt to send to a generator: the companion's looks if it is of them, and adults only.
 
     Args:
         prompt: The extracted prompt.
         appearance: What the companion looks like; `None` if nothing is known.
+        explicit: The request is sexual and was allowed by `check_media_request`.
     """
     if appearance and not is_youth_coded(prompt) and _matches(_COMPANION_RE, prompt):
         prompt = f"{appearance}, {prompt}"
+    if explicit:
+        return prompt if is_youth_coded(prompt) else _EXPLICIT_ADULT_PREFIX + prompt  # youth never gets here: refused
     return adult_prompt(prompt)
 
 
