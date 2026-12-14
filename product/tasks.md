@@ -258,7 +258,7 @@ S4.1.1 waits on an external approval, because it needs no money and builds on S7
 
 | id | Story | Status |
 |---|---|---|
-| S5.1 | As a visitor arriving from a search, I see real pages about the characters and how we keep people safe | `TODO` |
+| S5.1 | As a visitor arriving from a search, I see real pages about the characters and how we keep people safe | `DONE` |
 | S5.2 | As a user, I can share a character I wrote, and whoever opens the link can make it theirs | `DONE` |
 | S5.3 | Community presence | `DEFERRED` |
 | S5.4 | As an operator, anyone can report a shared character, and I can see what share links bring in | `DONE` |
