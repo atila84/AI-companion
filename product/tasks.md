@@ -412,6 +412,12 @@ every finished image; defaults split by verification.*
 | S8.4 | As a user, my companion understands when I want a picture or video, and of what, the way a person would | `DONE` |
 | S8.5 | As a verified adult, an explicit picture shows what I asked for, not her in clothes | `DONE` |
 | S8.6 | As a user, a picture arrives in well under a minute, not two | `DONE` |
+| S8.7 | As a user, pictures of my companion show her face, the same from picture to picture (development: local ComfyUI) | `TODO` |
+| S8.8 | Production: her face matches closely enough, measured, with tools we may use commercially | `TODO` |
+| S8.9 | Production: pictures are made on hosted GPUs, fast and metered, not on a developer's Mac | `TODO` |
+| S8.10 | Production: every model and add-on used for pictures is licensed for commercial use | `TODO` |
+| S8.11 | Production: a broken picture (extra person, bad anatomy, wrong scene) is caught and redone, not sent | `TODO` |
+| S8.12 | Production: explicit requests are described as asked, measured on a labelled set | `TODO` |
 
 - **S8.1 AC**: "i want a sexy pic from you", "can I have a selfie", "could you take a photo of yourself" are image requests;
   "I get the picture" and "take a look at this picture" are not; no reply ever contains a bracketed fake image
@@ -426,6 +432,21 @@ every finished image; defaults split by verification.*
   ~100% of adults aged 20-49. Real photos only; generated images would be harder. Unblocks with a commercial checker
   (images then leave the machine: privacy policy and vendor terms) or a model trained and licensed for this.
   Until then sexual media is refused for everyone, with a reply in the chat.
+- **S8.7 AC** (owner, 2026-12-16): a picture of the companion uses a close face crop of her portrait as a reference
+  (IP-Adapter Plus Face, Apache-2.0, no InsightFace); a character without a portrait still gets pictures; youth negatives
+  and the adult prefix are sent exactly as with Draw Things; measured live: same woman across cafe, nude and beach
+- **S8.8 AC** (production; dev test 2026-12-16 found the face "close, not identical", skin lighter than the portrait): a
+  face-similarity score on N pictures per character with a threshold agreed in advance; tools allowed commercially only
+  (InsightFace models, used by FaceID/InstantID/PuLID, are non-commercial); likely route: a trained add-on per face
+- **S8.9 AC** (production): a GPU-hosted image backend (e.g. ComfyUI on a rented GPU) behind the same provider seam, never
+  sending prompts to a third party that is not under contract; under 10 s a picture; cost per picture recorded and priced
+  in `pricing.py`; the S8.2 output checker runs there before anything is shown
+- **S8.10 AC** (production): written licence check for the checkpoint (Lustify, Civitai terms), the speed add-on (DMD2),
+  IP-Adapter and the image encoder; anything not cleared for commercial use is replaced before launch
+- **S8.11 AC** (production; dev tests showed a duplicate of her in 2 of 6 pictures, and an unrequested second person):
+  an automatic check (person count, the scene asked for) with one retry; failures are counted, never shown
+- **S8.12 AC** (production; the reader turned "make it porno" into red lingerie): a labelled set of explicit requests,
+  scored on whether the scene says what was asked; a bigger or better-instructed model if the score is low
 - **S8.6 AC** (owner, 2026-12-16, after SDXL took ~2 min a picture): the local server can be sent a speed add-on (LoRA
   with weight), sampler and guidance with every picture; measured live with DMD2 at 4 steps: 17-26 s, pictures checked by eye
 - **S8.5 AC** (owner, 2026-12-15: "send a blowjob pic" and "send a porno pic, naked" came back in lace and lingerie): an
