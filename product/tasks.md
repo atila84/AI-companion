@@ -411,7 +411,7 @@ every finished image; defaults split by verification.*
 | S8.3 | As a user, I get free models by default and can see and change which model I am using | `DONE` |
 | S8.4 | As a user, my companion understands when I want a picture or video, and of what, the way a person would | `DONE` |
 | S8.5 | As a verified adult, an explicit picture shows what I asked for, not her in clothes | `DONE` |
-| S8.6 | As a user, a picture arrives in well under a minute, not two | `TODO` |
+| S8.6 | As a user, a picture arrives in well under a minute, not two | `DONE` |
 
 - **S8.1 AC**: "i want a sexy pic from you", "can I have a selfie", "could you take a photo of yourself" are image requests;
   "I get the picture" and "take a look at this picture" are not; no reply ever contains a bracketed fake image
