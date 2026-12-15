@@ -106,6 +106,8 @@ class PersonaConfig(BaseModel):
     mode: Literal["companionship", "roleplay", "intimate"] = "companionship"
     appearance: str | None = None
     """What the character looks like, for pictures of them. Never part of the system prompt."""
+    face_key: str | None = None
+    """Her portrait's key (S8.7), so pictures of her keep her face. Never part of the system prompt."""
     memory_block: str | None = None
     """What the companion remembers about the user (`memory_assembly`), appended
     last so it can never precede or override the base instructions."""
@@ -186,5 +188,6 @@ def persona_config_for(persona: PersonaRecord, companion: CompanionRecord) -> Pe
     if lines:
         instructions = "\n".join([_PERSONA_FRAMING, f"Your name is {companion.name}.", *lines])
     return PersonaConfig(
-        name=companion.name, persona_instructions=instructions, mode=companion.mode, appearance=persona.appearance or None
+        name=companion.name, persona_instructions=instructions, mode=companion.mode, appearance=persona.appearance or None,
+        face_key=persona.avatar_key or None,
     )

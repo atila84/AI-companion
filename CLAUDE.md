@@ -572,6 +572,13 @@ still starts "adult over 25 ... mature adult body" and the local generator alway
 picture is explicit is decided by **this request** (`MediaIntent.explicit_text`: last message + scene), never by earlier turns;
 the refusal rules still read the wider `guard_text`. **The image model decides how explicit a picture can be**: base SD 1.5
 draws lingerie for "naked". Name the local model with `LOCAL_IMAGE_CHECKPOINT` (+ `LOCAL_IMAGE_WIDTH/HEIGHT/STEPS`).
+**Her face (S8.7):** `comfyui/sdxl-face` runs `image_providers/comfyui_image_provider.py` on ComfyUI (Draw Things' API cannot take
+a face reference) with IP-Adapter Plus Face and a close crop of her portrait (`assets/faces/<avatar_key>.jpg`, made by
+`scripts/make_face_crops.py`; a whole portrait copied its clothes and background). `PersonaConfig.face_key` carries the key;
+`ChatService` sends it only when the picture is of her. A key is a plain name (`FACE_KEY`), never a path. The ComfyUI API itself
+is `services/comfyui_client.py`, shared with video. **Guidance (cfg) must stay above 1**: at exactly 1 (the DMD2 default) the
+sampler skips the negative prompt, so the youth terms were sent and ignored (found 2026-12-16); settings refuse it and a test pins
+the shipped workflows. Model files and licences: `backend/workflows/README.md` (not cleared for commercial use, S8.10).
 Every prompt with a person in it goes through `adult_prompt`, and the local generator's `ALWAYS_AVOID` cannot be configured
 away. The default image backend is local and **never falls back to an outside one**; mark any backend that sends text
 elsewhere `external=True`. The UI keeps the model choice (`useModelSelection`) and does not auto-load saved outside media

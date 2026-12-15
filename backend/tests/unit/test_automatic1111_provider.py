@@ -86,7 +86,7 @@ async def test_every_field_sent_is_one_draw_things_accepts() -> None:
 
     seen: list[dict] = []
     options = LocalImageOptions(checkpoint="m.ckpt", width=1024, height=1024, steps=4, lora="dmd2.ckpt", sampler="LCM",
-                                guidance_scale=1.0)
+                                guidance_scale=1.5)
     await Automatic1111Provider("http://x", "neg", server(seen), options=options).generate_image(
         "p", CONFIG.model_copy(update={"explicit_allowed": True})
     )
@@ -99,9 +99,20 @@ async def test_the_speed_add_on_is_sent_with_its_sampler_and_guidance() -> None:
     from src.services.image_providers.automatic1111_provider import LocalImageOptions
 
     seen: list[dict] = []
-    options = LocalImageOptions(steps=4, lora="dmd2.ckpt", lora_weight=0.8, sampler="LCM", guidance_scale=1.0)
+    options = LocalImageOptions(steps=4, lora="dmd2.ckpt", lora_weight=0.8, sampler="LCM", guidance_scale=1.5)
     await Automatic1111Provider("http://x", "", server(seen), options=options).generate_image("p", CONFIG)
 
     body = seen[0]["body"]
     assert body["loras"] == [{"file": "dmd2.ckpt", "weight": 0.8}]
-    assert (body["sampler"], body["guidance_scale"], body["steps"]) == ("LCM", 1.0, 4)
+    assert (body["sampler"], body["guidance_scale"], body["steps"]) == ("LCM", 1.5, 4)
+
+
+@pytest.mark.parametrize("guidance", [1.0, 0.5])
+def test_a_guidance_that_would_ignore_the_avoid_list_is_refused(guidance: float) -> None:
+    """At guidance 1 the server skips the negative prompt, so the youth terms would be sent and ignored."""
+    from pydantic import ValidationError
+
+    from src.services.image_providers.automatic1111_provider import LocalImageOptions
+
+    with pytest.raises(ValidationError):
+        LocalImageOptions(guidance_scale=guidance)

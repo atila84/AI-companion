@@ -443,7 +443,8 @@ every finished image; defaults split by verification.*
   in `pricing.py`; the S8.2 output checker runs there before anything is shown
 - **S8.10 AC** (production): written licence check for the checkpoint (Lustify, Civitai terms), the speed add-on (DMD2),
   IP-Adapter and the image encoder; anything not cleared for commercial use is replaced before launch
-- **S8.11 AC** (production; dev tests showed a duplicate of her in 2 of 6 pictures, and an unrequested second person):
+- **S8.11 AC** (production; measured 2026-12-16 with the face reference: a second copy of her in ~1 of 4 pictures, square or
+  tall, and "two women" in the avoid list did not prevent it; earlier an unrequested second person):
   an automatic check (person count, the scene asked for) with one retry; failures are counted, never shown
 - **S8.12 AC** (production; the reader turned "make it porno" into red lingerie): a labelled set of explicit requests,
   scored on whether the scene says what was asked; a bigger or better-instructed model if the score is low

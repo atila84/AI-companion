@@ -224,6 +224,14 @@ def _default_image_catalog() -> list[ImageCatalogEntry]:
             uncensored=True,
         ),
         ImageCatalogEntry(
+            id="comfyui/sdxl-face",
+            provider_id=ImageProviderId.COMFYUI,
+            model="sdxl-lustify",
+            display_name="Stable Diffusion with her face (local, uncensored)",
+            cost_tier="free",
+            uncensored=True,
+        ),
+        ImageCatalogEntry(
             id="openai/dall-e-3",
             provider_id=ImageProviderId.OPENAI,
             model="dall-e-3",
@@ -553,13 +561,18 @@ class Settings(BaseSettings):
     local_image_lora: str | None = None
     local_image_lora_weight: float = 1.0
     local_image_sampler: str | None = None
-    local_image_guidance_scale: float | None = None
+    #: Above 1, or the negative prompt (youth terms included) is ignored: see `LocalImageOptions.guidance_scale`.
+    local_image_guidance_scale: float | None = Field(default=None, gt=1)
     default_image_model_id: str = "automatic1111/sdxl"
     image_model_catalog: list[ImageCatalogEntry] = Field(default_factory=_default_image_catalog)
 
     comfyui_base_url: str | None = None
     comfyui_workflow_dir: Path = Path("workflows")
     comfyui_timeout_seconds: int = Field(default=900, gt=0)
+    #: S8.7: one picture on ComfyUI (measured ~25-30 s with DMD2 on an M-series Mac).
+    comfyui_image_timeout_seconds: int = Field(default=180, gt=0)
+    #: S8.7: face crops of the shipped portraits, `<avatar_key>.jpg` (`scripts/make_face_crops.py`).
+    companion_faces_dir: Path = Path("assets/faces")
     default_video_model_id: str = "comfyui/ltx-video"
     video_model_catalog: list[VideoCatalogEntry] = Field(default_factory=_default_video_catalog)
 
@@ -762,6 +775,8 @@ class Settings(BaseSettings):
             return bool(self.automatic1111_base_url)
         if provider_id == ImageProviderId.OPENAI:
             return bool(self.openai_api_key)
+        if provider_id == ImageProviderId.COMFYUI:
+            return bool(self.comfyui_base_url)
         return False
 
     def enabled_image_catalog(self) -> list[ImageCatalogEntry]:

@@ -17,3 +17,6 @@ dist/
 
 # Exported ComfyUI workflows embed machine-specific absolute model paths.
 backend/workflows/*.json
+# S8.7: the picture workflows name model files only (no paths), so they are shared.
+!backend/workflows/sdxl-lustify.json
+!backend/workflows/sdxl-lustify-face.json

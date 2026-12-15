@@ -76,10 +76,29 @@ if grep -q "sk-ant-your-key-here" "$BACKEND_DIR/.env"; then
   echo "  Chat requests will fail with 401 until you set a real key and restart." >&2
 fi
 
+# Pictures that keep her face (S8.7) run on a local ComfyUI. Started here only when COMFYUI_BASE_URL points at this
+# machine, ComfyUI is installed at COMFYUI_DIR (default ~/ComfyUI) and nothing is already listening on its port.
+COMFYUI_PID=""
+COMFYUI_DIR="${COMFYUI_DIR:-$HOME/ComfyUI}"
+COMFYUI_URL=$(grep -E "^COMFYUI_BASE_URL=" "$BACKEND_DIR/.env" | cut -d= -f2- || true)
+COMFYUI_PORT=$(printf '%s' "$COMFYUI_URL" | sed -nE 's#^https?://(127\.0\.0\.1|localhost):([0-9]+).*#\2#p')
+if [ -n "$COMFYUI_PORT" ]; then
+  if lsof -ti "tcp:$COMFYUI_PORT" -sTCP:LISTEN >/dev/null 2>&1; then
+    echo "ComfyUI already running on port $COMFYUI_PORT; using it."
+  elif [ -x "$COMFYUI_DIR/.venv/bin/python" ]; then
+    (cd "$COMFYUI_DIR" && exec .venv/bin/python main.py --listen 127.0.0.1 --port "$COMFYUI_PORT" > /tmp/comfyui-dev.log 2>&1) &
+    COMFYUI_PID=$!
+    echo "Starting ComfyUI on port $COMFYUI_PORT (log: /tmp/comfyui-dev.log)."
+  else
+    echo "WARNING: COMFYUI_BASE_URL is set but ComfyUI was not found at $COMFYUI_DIR (set COMFYUI_DIR)." >&2
+    echo "  Pictures and videos that need it will fail until it runs." >&2
+  fi
+fi
+
 cleanup() {
   echo ""
-  echo "Stopping backend and frontend..."
-  kill "$BACKEND_PID" "$FRONTEND_PID" 2>/dev/null || true
+  echo "Stopping backend and frontend${COMFYUI_PID:+ and ComfyUI}..."
+  kill "$BACKEND_PID" "$FRONTEND_PID" $COMFYUI_PID 2>/dev/null || true
 }
 trap cleanup EXIT INT TERM
 
@@ -92,7 +111,8 @@ FRONTEND_PID=$!
 echo ""
 echo "Backend:  http://localhost:8000"
 echo "Frontend: http://localhost:5173"
-echo "Press Ctrl+C to stop both."
+[ -n "$COMFYUI_PID" ] && echo "ComfyUI:  $COMFYUI_URL"
+echo "Press Ctrl+C to stop everything this started."
 echo ""
 
 wait

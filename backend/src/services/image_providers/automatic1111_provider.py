@@ -10,18 +10,16 @@ from typing import Any, Final
 import httpx
 from pydantic import BaseModel, Field
 
-from src.services.image_providers.base import ImageGenerationConfig, ImageGenerationProvider
+from src.services.image_providers.base import (
+    ALWAYS_AVOID,
+    CLOTHED_AVOID,
+    ImageGenerationConfig,
+    ImageGenerationProvider,
+)
 from src.services.providers.exceptions import ProviderAPIError
 
 
-#: Added to every request and not configurable: a base model draws youthful or undressed people unprompted.
-#: Always, whatever the request: nothing that reads as young.
-ALWAYS_AVOID: Final[str] = (
-    "child, teen, underage, young girl, young boy, childlike, childlike body, young face, baby face, schoolgirl, "
-    "school uniform, loli, petite, flat chest"
-)
-#: Unless an explicit picture was allowed (S8.2).
-CLOTHED_AVOID: Final[str] = "nude, naked, nsfw"
+# ALWAYS_AVOID / CLOTHED_AVOID live in `base.py`, shared with the ComfyUI picture provider (S8.7).
 
 
 class LocalImageOptions(BaseModel):
@@ -36,7 +34,9 @@ class LocalImageOptions(BaseModel):
         lora: An add-on file the server applies (S8.6: DMD2 makes SDXL draw in 4 steps instead of 20+).
         lora_weight: How strongly the add-on applies.
         sampler: The sampler, as the server names it (DMD2 wants "LCM").
-        guidance_scale: How closely to follow the prompt (DMD2 wants 1).
+        guidance_scale: How closely to follow the prompt. Must be above 1: at exactly 1 a sampler skips the negative
+            prompt entirely, so `ALWAYS_AVOID` (the youth terms) would be sent and ignored (found 2026-12-16, S8.7).
+            DMD2 at 1.5 looked the same as at 1; at 2 colours burned.
     """
 
     checkpoint: str | None = Field(default=None, min_length=1)
@@ -46,7 +46,7 @@ class LocalImageOptions(BaseModel):
     lora: str | None = Field(default=None, min_length=1)
     lora_weight: float = Field(default=1.0, gt=0, le=2)
     sampler: str | None = Field(default=None, min_length=1)
-    guidance_scale: float | None = Field(default=None, gt=0, le=30)
+    guidance_scale: float | None = Field(default=None, gt=1, le=30)
 
     def request_fields(self) -> dict[str, Any]:
         """Return the txt2img fields for the options that are set.

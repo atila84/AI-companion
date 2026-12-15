@@ -15,11 +15,8 @@ import pytest
 
 from src.services.providers.exceptions import ProviderAPIError, ProviderConfigError
 from src.services.video_providers.base import VideoGenerationConfig
-from src.services.video_providers.comfyui_provider import (
-    ComfyUIVideoProvider,
-    _find_output_file,
-    _randomize_seeds,
-)
+from src.services.comfyui_client import find_output_file, randomize_seeds
+from src.services.video_providers.comfyui_provider import _VIDEO_SUFFIXES, ComfyUIVideoProvider
 
 BASE_URL = "http://127.0.0.1:8188"
 VIDEO_BYTES = b"\x00\x01fake-mp4-bytes"
@@ -159,7 +156,7 @@ async def test_polls_until_outputs_appear(
     """An empty /history body means still running, not failed."""
     handler, recorded = _make_handler([{}, {}, _completed()])
     _patch_client(monkeypatch, handler)
-    monkeypatch.setattr("src.services.video_providers.comfyui_provider._POLL_INTERVAL_SECONDS", 0)
+    monkeypatch.setattr("src.services.comfyui_client.POLL_INTERVAL_SECONDS", 0)
 
     result = await provider.generate_video("x", VideoGenerationConfig(model="ltx-video"))
 
@@ -220,7 +217,7 @@ async def test_timeout_raises_with_actionable_message(
     provider = ComfyUIVideoProvider(BASE_URL, workflow_dir, timeout_seconds=0)
     handler, _ = _make_handler([{}])
     _patch_client(monkeypatch, handler)
-    monkeypatch.setattr("src.services.video_providers.comfyui_provider._POLL_INTERVAL_SECONDS", 0)
+    monkeypatch.setattr("src.services.comfyui_client.POLL_INTERVAL_SECONDS", 0)
 
     with pytest.raises(ProviderAPIError, match="did not finish within"):
         await provider.generate_video("x", VideoGenerationConfig(model="ltx-video"))
@@ -245,7 +242,7 @@ def test_output_file_is_found_under_any_save_node_key(key: str) -> None:
     """Which key a save node uses varies by ComfyUI/model version."""
     outputs = {"9": {key: [{"filename": "out.mp4", "subfolder": "", "type": "output"}]}}
 
-    found = _find_output_file(outputs)
+    found = find_output_file(outputs, _VIDEO_SUFFIXES)
 
     assert found is not None and found["filename"] == "out.mp4"
 
@@ -257,13 +254,13 @@ def test_video_is_preferred_over_a_preview_still() -> None:
         "9": {"gifs": [{"filename": "out.mp4"}]},
     }
 
-    found = _find_output_file(outputs)
+    found = find_output_file(outputs, _VIDEO_SUFFIXES)
 
     assert found is not None and found["filename"] == "out.mp4"
 
 
 def test_no_outputs_returns_none() -> None:
-    assert _find_output_file({}) is None
+    assert find_output_file({}, _VIDEO_SUFFIXES) is None
 
 
 # --- seed randomisation --------------------------------------------------------
@@ -275,7 +272,7 @@ def test_randomize_seeds_covers_both_sampler_input_names() -> None:
         "7": {"class_type": "SamplerCustom", "inputs": {"noise_seed": 2}},
     }
 
-    _randomize_seeds(graph)
+    randomize_seeds(graph)
 
     assert graph["3"]["inputs"]["seed"] != 1
     assert graph["7"]["inputs"]["noise_seed"] != 2
@@ -286,7 +283,7 @@ def test_randomize_seeds_leaves_linked_inputs_alone() -> None:
     """A seed wired from another node is a [node_id, slot] link, not a value."""
     graph = {"3": {"class_type": "KSampler", "inputs": {"seed": ["10", 0]}}}
 
-    _randomize_seeds(graph)
+    randomize_seeds(graph)
 
     assert graph["3"]["inputs"]["seed"] == ["10", 0]
 

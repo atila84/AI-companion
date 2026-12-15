@@ -137,6 +137,11 @@ def _without_outfit(appearance: str) -> str:
     return ", ".join(part.strip() for part in appearance.split(",") if part.strip() and not _matches(_OUTFIT, part))
 
 
+def shows_companion(prompt: str, of_companion: bool | None) -> bool:
+    """Whether a picture is of the companion: the caller's answer when it has one, else the words ("you", "selfie")."""
+    return _matches(_COMPANION_RE, prompt) if of_companion is None else of_companion
+
+
 def media_prompt(prompt: str, appearance: str | None, *, explicit: bool = False, of_companion: bool | None = None) -> str:
     """Return the prompt to send to a generator: the companion's looks if it is of them, and adults only.
 
@@ -147,7 +152,7 @@ def media_prompt(prompt: str, appearance: str | None, *, explicit: bool = False,
         of_companion: Whether it shows the companion, when the caller knows (S8.4: the model's scene says "her").
             `None` decides from the words ("you", "selfie").
     """
-    shows_her = _matches(_COMPANION_RE, prompt) if of_companion is None else of_companion
+    shows_her = shows_companion(prompt, of_companion)
     looks = appearance if appearance and shows_her and not is_youth_coded(prompt) else None
     if explicit:
         if is_youth_coded(prompt):  # never gets here: refused before generating

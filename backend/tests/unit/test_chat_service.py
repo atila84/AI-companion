@@ -784,12 +784,14 @@ class _Recorder:
 
     def __init__(self) -> None:
         self.prompts: list[str] = []
+        self.configs: list[ImageGenerationConfig] = []
 
     def resolve(self, requested_model_id: str | None = None):  # noqa: ANN201
         return self, ImageGenerationConfig(model="m", catalog_id="x/y")
 
-    async def generate_image(self, prompt: str, config: object) -> str:
+    async def generate_image(self, prompt: str, config: ImageGenerationConfig) -> str:
         self.prompts.append(prompt)
+        self.configs.append(config)
         return "data:image/png;base64,QUJD"
 
     generate_video = generate_image
@@ -1020,6 +1022,22 @@ async def test_an_ordinary_picture_after_an_explicit_one_is_drawn_clothed() -> N
 
     assert [c.type.value for c in chunks] == ["image", "done"]
     assert "fully clothed" in backend.prompts[0] and "white linen shirt" in backend.prompts[0]
+
+
+@pytest.mark.parametrize(("scene", "of_her", "face"), [("her at the beach", True, "birch"), ("a sunset over the sea", False, None)])
+async def test_her_face_goes_only_with_pictures_of_her(scene: str, of_her: bool, face: str | None) -> None:
+    """S8.7: a sunset must not be drawn with her face in it."""
+    from src.services.media_intent import MediaIntent
+
+    backend = _Recorder()
+    intent = MediaIntent(kind="image", scene=scene, guard_text=scene, explicit_text=scene, of_companion=of_her,
+                         understood_by="model")
+    persona = PersonaConfig(mode="intimate", appearance="woman, 36 years old, dark wavy hair", face_key="birch")
+
+    chunks = [c async for c in _reading_service(intent, backend).stream_chunks(_say("send a pic"), persona, intimate_allowed=True)]
+
+    assert [c.type.value for c in chunks] == ["image", "done"]
+    assert backend.configs[0].face_key == face
 
 
 async def test_the_rules_also_read_what_the_model_wrote() -> None:

@@ -29,7 +29,7 @@ def test_the_default_never_sends_a_request_to_an_outside_service(resolver: Image
 
 def test_every_backend_that_leaves_this_machine_is_marked_external() -> None:
     settings = Settings(_env_file=None, anthropic_api_key="x")  # type: ignore[call-arg]
-    assert {e.id for e in settings.image_model_catalog if not e.external} == {"automatic1111/sdxl"}
+    assert {e.id for e in settings.image_model_catalog if not e.external} == {"automatic1111/sdxl", "comfyui/sdxl-face"}
     assert settings.default_image_model_id == "automatic1111/sdxl"
 
 

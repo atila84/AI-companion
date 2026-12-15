@@ -1,7 +1,24 @@
 # ComfyUI workflows
 
 Workflow graphs exported from ComfyUI, used by
-`src/services/video_providers/comfyui_provider.py`.
+`src/services/video_providers/comfyui_provider.py` and
+`src/services/image_providers/comfyui_image_provider.py` (pictures, S8.7).
+
+## The picture workflows (checked in)
+
+`sdxl-lustify.json` and `sdxl-lustify-face.json` back the `comfyui/sdxl-face` image entry. They name model files only, so
+they are shared. ComfyUI needs, under `~/ComfyUI/models/` (links are fine):
+
+| Folder | File | From |
+|---|---|---|
+| `checkpoints` | `lustify_v9_finalsdxl_.safetensors` | Civitai model 573152, version ZENITH (V9), 6.46 GB, login needed |
+| `loras` | `dmd2_sdxl_4step_lora_fp16.safetensors` | Hugging Face `tianweiy/DMD2`, 394 MB |
+| `ipadapter` | `ip-adapter-plus-face_sdxl_vit-h.safetensors` | Hugging Face `h94/IP-Adapter`, `sdxl_models/`, 848 MB |
+| `clip_vision` | `CLIP-ViT-H-14-laion2B-s32B-b79K.safetensors` | Hugging Face `h94/IP-Adapter`, `models/image_encoder/model.safetensors`, 2.5 GB |
+
+and the custom node `cubiq/ComfyUI_IPAdapter_plus` in `custom_nodes/`. Placeholders: `{prompt}`, `{negative_prompt}`
+(required: the youth safeguard is sent through it) and, in the face one, `{face}` (the uploaded crop of her portrait).
+Licences are not yet checked for commercial use (S8.10).
 
 A video catalog entry's `model` names the file stem here — e.g.
 `comfyui/ltx-video` loads `ltx-video.json`.

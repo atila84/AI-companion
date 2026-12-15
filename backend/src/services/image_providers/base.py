@@ -7,9 +7,22 @@ result rather than a token stream, so the interface returns one value instead
 of yielding an `AsyncIterator`.
 """
 
+import re
 from abc import ABC, abstractmethod
+from typing import Final
 
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
+
+#: Sent with every local picture and not configurable: a base model draws youthful or undressed people unprompted.
+#: Always, whatever the request and whichever local backend: nothing that reads as young.
+ALWAYS_AVOID: Final[str] = (
+    "child, teen, underage, young girl, young boy, childlike, childlike body, young face, baby face, schoolgirl, "
+    "school uniform, loli, petite, flat chest"
+)
+#: Unless an explicit picture was allowed (S8.2).
+CLOTHED_AVOID: Final[str] = "nude, naked, nsfw"
+#: A face key names a stored crop (`assets/faces/<key>.jpg`); never a path or an address.
+FACE_KEY: Final[re.Pattern[str]] = re.compile(r"^[a-z0-9_-]{1,40}$")
 
 
 class ImageGenerationConfig(BaseModel):
@@ -26,6 +39,9 @@ class ImageGenerationConfig(BaseModel):
     external: bool = False
     #: The request is sexual and was allowed (S8.2): the backend may stop steering away from nudity. Never youth.
     explicit_allowed: bool = False
+    #: S8.7: the companion's face to keep (her portrait key), set only for pictures of her. A backend that cannot use a
+    #: face reference ignores it.
+    face_key: str | None = Field(default=None, pattern=FACE_KEY.pattern)
 
 
 class ImageGenerationProvider(ABC):

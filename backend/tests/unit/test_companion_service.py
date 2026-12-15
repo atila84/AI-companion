@@ -451,3 +451,13 @@ def test_a_persona_cannot_displace_or_precede_the_honesty_rule() -> None:
     prompt = compose_system_prompt(hostile)
 
     assert prompt.index("always say plainly that you are an AI") < prompt.index("real human woman named Anna")
+
+
+def test_her_portrait_key_is_carried_for_pictures_but_never_reaches_the_prompt() -> None:
+    """S8.7: pictures of her keep her face; the key is not character text."""
+    persona = _persona(slug="thea").model_copy(update={"avatar_key": "thea"})
+
+    config = persona_config_for(persona, _companion(persona))
+
+    assert config.face_key == "thea" and "thea" not in compose_system_prompt(config).lower()
+    assert persona_config_for(_persona(slug="x"), _companion(_persona(slug="x"))).face_key is None

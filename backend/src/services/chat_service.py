@@ -25,7 +25,7 @@ from src.services.providers.base import CompanionModelProvider, ProviderConfig, 
 from src.services.providers.exceptions import ProviderConfigError, ProviderError
 from src.services.safety.exceptions import SafetyInterventionError
 from src.services.safety.image_content_guard import ImageContentGuard
-from src.services.safety.media_policy import is_sexual, media_prompt
+from src.services.safety.media_policy import is_sexual, media_prompt, shows_companion
 from src.services.safety.uncensored_guard import UncensoredSafetyGuard
 from src.services.safety.video_content_guard import VideoContentGuard
 from src.services.video_intent import detect_video_prompt
@@ -241,7 +241,7 @@ class ChatService:
             async for event in stream(
                 intent.guard_text, intent.scene, is_uncensored,
                 request.video_model_id if intent.kind == "video" else request.image_model_id,
-                context, persona.appearance, intent.of_companion, intent.explicit_text or None,
+                context, persona.appearance, intent.of_companion, intent.explicit_text or None, persona.face_key,
             ):
                 yield event
             return
@@ -313,6 +313,7 @@ class ChatService:
     async def _stream_image_response(
         self, raw_message: str, prompt: str, is_uncensored: bool, model_id: str | None, context: RequestContext,
         appearance: str | None = None, of_companion: bool | None = None, explicit_text: str | None = None,
+        face_key: str | None = None,
     ) -> AsyncIterator[StreamChunk]:
         """Generate an image for `prompt` and stream it as SSE chunks.
 
@@ -334,6 +335,7 @@ class ChatService:
             of_companion: Whether the picture shows the companion; `None` decides from the words.
             explicit_text: What decides whether this picture is explicit (`MediaIntent.explicit_text`); `None` uses
                 `raw_message`.
+            face_key: Her portrait's key (S8.7); sent to the backend only when the picture is of her.
 
         Yields:
             One IMAGE chunk followed by one DONE chunk, or one ERROR chunk if
@@ -346,7 +348,8 @@ class ChatService:
             # the earlier turns the refusal rules read.
             explicit = is_sexual(explicit_text if explicit_text is not None else raw_message)
             self._image_content_guard.check_backend(raw_message, config.external)
-            config = config.model_copy(update={"explicit_allowed": explicit})
+            face = face_key if shows_companion(prompt, of_companion) else None
+            config = config.model_copy(update={"explicit_allowed": explicit, "face_key": face})
             image_url = await provider.generate_image(
                 media_prompt(prompt, appearance, explicit=explicit, of_companion=of_companion), config
             )
@@ -369,6 +372,7 @@ class ChatService:
     async def _stream_video_response(
         self, raw_message: str, prompt: str, is_uncensored: bool, model_id: str | None, context: RequestContext,
         appearance: str | None = None, of_companion: bool | None = None, explicit_text: str | None = None,
+        face_key: str | None = None,
     ) -> AsyncIterator[StreamChunk]:
         """Generate a video for `prompt` and stream it as SSE chunks.
 
