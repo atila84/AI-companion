@@ -33,12 +33,20 @@ class LocalImageOptions(BaseModel):
         width: Picture width in pixels (SDXL models want 1024).
         height: Picture height in pixels.
         steps: Sampling steps.
+        lora: An add-on file the server applies (S8.6: DMD2 makes SDXL draw in 4 steps instead of 20+).
+        lora_weight: How strongly the add-on applies.
+        sampler: The sampler, as the server names it (DMD2 wants "LCM").
+        guidance_scale: How closely to follow the prompt (DMD2 wants 1).
     """
 
     checkpoint: str | None = Field(default=None, min_length=1)
     width: int | None = Field(default=None, ge=256, le=2048, multiple_of=64)
     height: int | None = Field(default=None, ge=256, le=2048, multiple_of=64)
     steps: int | None = Field(default=None, ge=1, le=150)
+    lora: str | None = Field(default=None, min_length=1)
+    lora_weight: float = Field(default=1.0, gt=0, le=2)
+    sampler: str | None = Field(default=None, min_length=1)
+    guidance_scale: float | None = Field(default=None, gt=0, le=30)
 
     def request_fields(self) -> dict[str, Any]:
         """Return the txt2img fields for the options that are set.
@@ -47,10 +55,11 @@ class LocalImageOptions(BaseModel):
         (422 "Unrecognized keys"), so Automatic1111's `override_settings` cannot be sent alongside. A real Automatic1111
         WebUI ignores `model`: pick the checkpoint in its own window.
         """
-        fields: dict[str, Any] = {key: value for key, value in (("width", self.width), ("height", self.height),
-                                                                ("steps", self.steps)) if value is not None}
-        if self.checkpoint:
-            fields["model"] = self.checkpoint
+        settings = (("width", self.width), ("height", self.height), ("steps", self.steps), ("sampler", self.sampler),
+                    ("guidance_scale", self.guidance_scale), ("model", self.checkpoint))
+        fields: dict[str, Any] = {key: value for key, value in settings if value is not None}
+        if self.lora:
+            fields["loras"] = [{"file": self.lora, "weight": self.lora_weight}]
         return fields
 
 

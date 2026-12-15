@@ -47,6 +47,10 @@ def _build_automatic1111(settings: "Settings") -> ImageGenerationProvider:
         width=settings.local_image_width,
         height=settings.local_image_height,
         steps=settings.local_image_steps,
+        lora=settings.local_image_lora,
+        lora_weight=settings.local_image_lora_weight,
+        sampler=settings.local_image_sampler,
+        guidance_scale=settings.local_image_guidance_scale,
     )
     return Automatic1111Provider(settings.automatic1111_base_url, settings.local_image_negative_prompt, options=options)
 

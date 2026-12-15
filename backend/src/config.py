@@ -549,6 +549,11 @@ class Settings(BaseSettings):
     local_image_width: int | None = None
     local_image_height: int | None = None
     local_image_steps: int | None = None
+    #: S8.6: a speed add-on and the sampler/guidance it needs (DMD2: "LCM", 1, 4 steps). `None` = the server's own.
+    local_image_lora: str | None = None
+    local_image_lora_weight: float = 1.0
+    local_image_sampler: str | None = None
+    local_image_guidance_scale: float | None = None
     default_image_model_id: str = "automatic1111/sdxl"
     image_model_catalog: list[ImageCatalogEntry] = Field(default_factory=_default_image_catalog)
 
