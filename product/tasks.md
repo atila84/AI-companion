@@ -412,7 +412,7 @@ every finished image; defaults split by verification.*
 | S8.4 | As a user, my companion understands when I want a picture or video, and of what, the way a person would | `DONE` |
 | S8.5 | As a verified adult, an explicit picture shows what I asked for, not her in clothes | `DONE` |
 | S8.6 | As a user, a picture arrives in well under a minute, not two | `DONE` |
-| S8.7 | As a user, pictures of my companion show her face, the same from picture to picture (development: local ComfyUI) | `TODO` |
+| S8.7 | As a user, pictures of my companion show her face, the same from picture to picture (development: local ComfyUI) | `DONE` |
 | S8.8 | Production: her face matches closely enough, measured, with tools we may use commercially | `TODO` |
 | S8.9 | Production: pictures are made on hosted GPUs, fast and metered, not on a developer's Mac | `TODO` |
 | S8.10 | Production: every model and add-on used for pictures is licensed for commercial use | `TODO` |
