@@ -66,7 +66,6 @@ async def test_the_configured_model_size_and_steps_are_sent_with_every_picture()
 
     body = seen[0]["body"]
     assert body["model"] == "lustify_sdxl.safetensors"
-    assert body["override_settings"] == {"sd_model_checkpoint": "lustify_sdxl.safetensors"}
     assert (body["width"], body["height"], body["steps"]) == (1024, 1024, 30)
     assert ALWAYS_AVOID in body["negative_prompt"] and body["prompt"] == "p"
 
@@ -75,4 +74,20 @@ async def test_nothing_configured_leaves_the_server_its_own_model_and_size() -> 
     seen: list[dict] = []
     await Automatic1111Provider("http://x", "", server(seen)).generate_image("p", CONFIG)
 
-    assert not {"model", "override_settings", "width", "height", "steps"} & set(seen[0]["body"])
+    assert not {"model", "width", "height", "steps"} & set(seen[0]["body"])
+
+
+#: The txt2img fields Draw Things accepts that this provider uses; it answers 422 to any other (found live, S8.5).
+_DRAW_THINGS_FIELDS = {"prompt", "negative_prompt", "model", "width", "height", "steps"}
+
+
+async def test_every_field_sent_is_one_draw_things_accepts() -> None:
+    from src.services.image_providers.automatic1111_provider import LocalImageOptions
+
+    seen: list[dict] = []
+    options = LocalImageOptions(checkpoint="m.ckpt", width=1024, height=1024, steps=30)
+    await Automatic1111Provider("http://x", "neg", server(seen), options=options).generate_image(
+        "p", CONFIG.model_copy(update={"explicit_allowed": True})
+    )
+
+    assert set(seen[0]["body"]) <= _DRAW_THINGS_FIELDS

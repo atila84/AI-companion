@@ -41,12 +41,16 @@ class LocalImageOptions(BaseModel):
     steps: int | None = Field(default=None, ge=1, le=150)
 
     def request_fields(self) -> dict[str, Any]:
-        """Return the txt2img fields for the options that are set (A1111 and Draw Things spellings for the model)."""
+        """Return the txt2img fields for the options that are set.
+
+        The model goes in Draw Things' `model` field only. Found live: Draw Things refuses any field it does not know
+        (422 "Unrecognized keys"), so Automatic1111's `override_settings` cannot be sent alongside. A real Automatic1111
+        WebUI ignores `model`: pick the checkpoint in its own window.
+        """
         fields: dict[str, Any] = {key: value for key, value in (("width", self.width), ("height", self.height),
                                                                 ("steps", self.steps)) if value is not None}
         if self.checkpoint:
-            fields["model"] = self.checkpoint  # Draw Things
-            fields["override_settings"] = {"sd_model_checkpoint": self.checkpoint}  # Automatic1111
+            fields["model"] = self.checkpoint
         return fields
 
 
