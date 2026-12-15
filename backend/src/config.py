@@ -543,6 +543,12 @@ class Settings(BaseSettings):
     local_image_negative_prompt: str = (
         "text, caption, watermark, logo, signature, blurry, low quality, deformed, extra fingers, bad anatomy"
     )
+    #: S8.5: the local server's model file (Draw Things: the name it shows), size and steps. `None` = the server's own.
+    #: Whether pictures can be explicit at all is decided by this model: a base model draws lingerie for "naked".
+    local_image_checkpoint: str | None = None
+    local_image_width: int | None = None
+    local_image_height: int | None = None
+    local_image_steps: int | None = None
     default_image_model_id: str = "automatic1111/sdxl"
     image_model_catalog: list[ImageCatalogEntry] = Field(default_factory=_default_image_catalog)
 

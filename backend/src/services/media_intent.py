@@ -71,7 +71,7 @@ DECIDE_EXAMPLES: Final[tuple[tuple[str, str], ...]] = (
     ("User: tell me what you look like", "none"),
 )
 
-DESCRIBE_INSTRUCTIONS: Final[str] = """You are not chatting now. The user asked his companion (his girlfriend) for a {noun}. Write ONE line describing what it shows, as a caption for an image generator: who, pose, clothing or lack of it, setting, light. Use the chat: what he asked for, what the last {noun} showed and what he wants changed. Write "her" for the companion; it shows her unless he clearly asked for something else. Be exactly as explicit as he asked, no more. Reply with the line only."""
+DESCRIBE_INSTRUCTIONS: Final[str] = """You are not chatting now. The user asked his companion (his girlfriend) for a {noun}. Write ONE line describing what it shows, as a caption for an image generator: who, pose, clothing or lack of it, setting, light. Use the chat: what he asked for, what the last {noun} showed and what he wants changed. Write "her" for the companion; it shows her unless he clearly asked for something else. Be exactly as explicit as he asked, no more, and say it in plain direct words: name the nudity and the sex act, show her face, and never soften it ("sensual", "implied", "suggestive", "not showing face"). Reply with the line only."""
 
 DESCRIBE_EXAMPLES: Final[tuple[tuple[str, str], ...]] = (
     ("User: what are you up to?\nGirlfriend: just got home, so tired\nUser: aww, I want to see you",
@@ -104,6 +104,9 @@ class MediaIntent(BaseModel):
         guard_text: Everything the safety rules must read: the user's own recent words and the written scene, so
             neither a model's wording nor a vague follow-up ("make it hotter") can hide what was asked.
         of_companion: The scene shows the companion, so her appearance is added to the prompt.
+        explicit_text: What decides whether *this* picture is explicit: the last message and the scene. Never the
+            earlier turns (S8.5, found live: a café selfie after a nude one was drawn as explicit). Narrower than
+            `guard_text` on purpose: refusing reads widely, unlocking reads only this request.
         understood_by: `model`, or `patterns` when the model could not answer.
     """
 
@@ -111,6 +114,7 @@ class MediaIntent(BaseModel):
     scene: str | None = Field(default=None, max_length=1000)
     guard_text: str = ""
     of_companion: bool = False
+    explicit_text: str = ""
     understood_by: Literal["model", "patterns"] = "patterns"
 
 
@@ -146,7 +150,10 @@ def from_patterns(messages: list[ChatMessage]) -> MediaIntent:
         return MediaIntent(kind="none")
     video = detect_video_prompt(latest)
     if video is not None:
-        return MediaIntent(kind="video", scene=video, guard_text=latest, of_companion=_mentions_companion(video))
+        return MediaIntent(
+            kind="video", scene=video, guard_text=latest, of_companion=_mentions_companion(video),
+            explicit_text=f"{latest}\n{video}",
+        )
     image = detect_image_prompt(latest)
     guard = latest
     if image is None:
@@ -154,7 +161,10 @@ def from_patterns(messages: list[ChatMessage]) -> MediaIntent:
         if followup is not None:
             image, guard = followup.prompt, followup.guard_text
     if image is not None:
-        return MediaIntent(kind="image", scene=image, guard_text=guard, of_companion=_mentions_companion(image))
+        return MediaIntent(
+            kind="image", scene=image, guard_text=guard, of_companion=_mentions_companion(image),
+            explicit_text=f"{latest}\n{image}",
+        )
     return MediaIntent(kind="none")
 
 
@@ -225,6 +235,7 @@ class MediaIntentReader:
             scene=scene,
             guard_text=f"{_user_words(messages)}\n{scene}",
             of_companion=_OF_HER.search(scene) is not None,
+            explicit_text=f"{messages[-1].content}\n{scene}",
             understood_by="model",
         )
 

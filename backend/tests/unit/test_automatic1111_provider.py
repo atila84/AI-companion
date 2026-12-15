@@ -54,3 +54,25 @@ async def test_a_failing_or_empty_server_is_a_provider_error() -> None:
         await Automatic1111Provider("http://x", "", server([], status=500)).generate_image("p", CONFIG)
     with pytest.raises(ProviderAPIError, match="no images"):
         await Automatic1111Provider("http://x", "", server([], reply={"images": []})).generate_image("p", CONFIG)
+
+
+async def test_the_configured_model_size_and_steps_are_sent_with_every_picture() -> None:
+    """S8.5: the picture must not depend on whatever Draw Things last had selected."""
+    from src.services.image_providers.automatic1111_provider import LocalImageOptions
+
+    seen: list[dict] = []
+    options = LocalImageOptions(checkpoint="lustify_sdxl.safetensors", width=1024, height=1024, steps=30)
+    await Automatic1111Provider("http://x", "", server(seen), options=options).generate_image("p", CONFIG)
+
+    body = seen[0]["body"]
+    assert body["model"] == "lustify_sdxl.safetensors"
+    assert body["override_settings"] == {"sd_model_checkpoint": "lustify_sdxl.safetensors"}
+    assert (body["width"], body["height"], body["steps"]) == (1024, 1024, 30)
+    assert ALWAYS_AVOID in body["negative_prompt"] and body["prompt"] == "p"
+
+
+async def test_nothing_configured_leaves_the_server_its_own_model_and_size() -> None:
+    seen: list[dict] = []
+    await Automatic1111Provider("http://x", "", server(seen)).generate_image("p", CONFIG)
+
+    assert not {"model", "override_settings", "width", "height", "steps"} & set(seen[0]["body"])

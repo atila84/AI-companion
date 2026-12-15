@@ -122,6 +122,20 @@ def check_media_request(text: str, *, is_uncensored: bool, output_checked: bool,
 
 _COMPANION_RE: Final[re.Pattern[str]] = _compile(r"you|your|yours|yourself|selfies?")
 
+#: Clothes and accessories in an appearance text (ours: `personas/looks.py`, the seeded starters), never in a request.
+_OUTFIT: Final[re.Pattern[str]] = _compile(
+    r"\w*(?:sweaters?|blouses?|shirts?|tops?|coats?|jackets?|hoodies?|dress(?:es)?|skirts?|jeans|trousers|pants|"
+    r"cardigans?|scarf|scarves|earrings?|necklaces?|glasses|hats?|suits?|uniforms?|outfits?|wearing)"
+)
+
+
+def _without_outfit(appearance: str) -> str:
+    """Return the appearance with every clothing or accessory part removed, keeping age, body, hair, skin and face.
+
+    S8.5: Cammy's "elegant black blouse" went into every explicit prompt and the generator dressed her.
+    """
+    return ", ".join(part.strip() for part in appearance.split(",") if part.strip() and not _matches(_OUTFIT, part))
+
 
 def media_prompt(prompt: str, appearance: str | None, *, explicit: bool = False, of_companion: bool | None = None) -> str:
     """Return the prompt to send to a generator: the companion's looks if it is of them, and adults only.
@@ -134,11 +148,14 @@ def media_prompt(prompt: str, appearance: str | None, *, explicit: bool = False,
             `None` decides from the words ("you", "selfie").
     """
     shows_her = _matches(_COMPANION_RE, prompt) if of_companion is None else of_companion
-    if appearance and not is_youth_coded(prompt) and shows_her:
-        prompt = f"{appearance}, {prompt}"
+    looks = appearance if appearance and shows_her and not is_youth_coded(prompt) else None
     if explicit:
-        return prompt if is_youth_coded(prompt) else _EXPLICIT_ADULT_PREFIX + prompt  # youth never gets here: refused
-    return adult_prompt(prompt)
+        if is_youth_coded(prompt):  # never gets here: refused before generating
+            return prompt
+        # S8.5: what was asked for first (a generator weighs early words most), then her looks without her clothes.
+        body = _without_outfit(looks) if looks else ""
+        return _EXPLICIT_ADULT_PREFIX + (f"{prompt}, {body}" if body else prompt)
+    return adult_prompt(f"{looks}, {prompt}" if looks else prompt)
 
 
 def adult_prompt(prompt: str) -> str:

@@ -142,3 +142,12 @@ async def test_a_scene_that_is_really_a_refusal_lets_the_patterns_decide() -> No
     intent = await read(Scripted("picture", "Sorry, but I am bound by system message to not write image descriptions"), "how are you?")
 
     assert intent.kind == "none" and intent.understood_by == "patterns"
+
+
+async def test_only_this_request_decides_whether_the_picture_is_explicit() -> None:
+    """S8.5: the refusal rules read the recent turns; explicitness reads the last message and the scene only."""
+    intent = await read(Scripted("picture", "her in a cafe, sipping coffee"),
+                        "send a nude pic", "[Generated image]", "send me a selfie at the cafe")
+
+    assert "nude" in intent.guard_text and "nude" not in intent.explicit_text
+    assert intent.explicit_text == "send me a selfie at the cafe\nher in a cafe, sipping coffee"

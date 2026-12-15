@@ -1004,6 +1004,24 @@ async def test_what_the_model_understood_is_drawn_with_her_looks() -> None:
     assert backend.prompts[0].startswith("adult over 25")
 
 
+async def test_an_ordinary_picture_after_an_explicit_one_is_drawn_clothed() -> None:
+    """Found live (S8.5): earlier turns said "naked", so a café selfie was sent as explicit, without her clothes."""
+    from src.services.media_intent import MediaIntent
+
+    backend = _Recorder()
+    intent = MediaIntent(
+        kind="image", scene="her in a cafe, sipping coffee", of_companion=True, understood_by="model",
+        guard_text="send a porno pic, naked\nsend me a selfie at the cafe\nher in a cafe, sipping coffee",
+        explicit_text="send me a selfie at the cafe\nher in a cafe, sipping coffee",
+    )
+    persona = PersonaConfig(mode="intimate", appearance="woman, 38 years old, long curly dark hair, white linen shirt")
+
+    chunks = [c async for c in _reading_service(intent, backend).stream_chunks(_say("send me a selfie at the cafe"), persona, intimate_allowed=True)]
+
+    assert [c.type.value for c in chunks] == ["image", "done"]
+    assert "fully clothed" in backend.prompts[0] and "white linen shirt" in backend.prompts[0]
+
+
 async def test_the_rules_also_read_what_the_model_wrote() -> None:
     """An innocent-sounding message cannot launder a youth-coded scene the model wrote."""
     from src.services.media_intent import MediaIntent

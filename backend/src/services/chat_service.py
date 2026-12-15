@@ -241,7 +241,7 @@ class ChatService:
             async for event in stream(
                 intent.guard_text, intent.scene, is_uncensored,
                 request.video_model_id if intent.kind == "video" else request.image_model_id,
-                context, persona.appearance, intent.of_companion,
+                context, persona.appearance, intent.of_companion, intent.explicit_text or None,
             ):
                 yield event
             return
@@ -312,7 +312,7 @@ class ChatService:
 
     async def _stream_image_response(
         self, raw_message: str, prompt: str, is_uncensored: bool, model_id: str | None, context: RequestContext,
-        appearance: str | None = None, of_companion: bool | None = None,
+        appearance: str | None = None, of_companion: bool | None = None, explicit_text: str | None = None,
     ) -> AsyncIterator[StreamChunk]:
         """Generate an image for `prompt` and stream it as SSE chunks.
 
@@ -330,6 +330,10 @@ class ChatService:
                 §5's hard exclusion list is checked regardless).
             model_id: `ImageCatalogEntry.id` chosen by the client, or `None`
                 to fall back to `Settings.default_image_model_id`.
+            appearance: The companion's looks, added when the picture is of her.
+            of_companion: Whether the picture shows the companion; `None` decides from the words.
+            explicit_text: What decides whether this picture is explicit (`MediaIntent.explicit_text`); `None` uses
+                `raw_message`.
 
         Yields:
             One IMAGE chunk followed by one DONE chunk, or one ERROR chunk if
@@ -338,7 +342,9 @@ class ChatService:
         try:
             self._image_content_guard.check_prompt(raw_message, is_uncensored)
             provider, config = self._image_resolver.resolve(model_id)
-            explicit = is_sexual(raw_message)  # only reaches here if allowed (18+ tier and a checker)
+            # Only reaches here if allowed (18+ tier and a checker). Decided by this request alone (S8.5), not by
+            # the earlier turns the refusal rules read.
+            explicit = is_sexual(explicit_text if explicit_text is not None else raw_message)
             self._image_content_guard.check_backend(raw_message, config.external)
             config = config.model_copy(update={"explicit_allowed": explicit})
             image_url = await provider.generate_image(
@@ -362,7 +368,7 @@ class ChatService:
 
     async def _stream_video_response(
         self, raw_message: str, prompt: str, is_uncensored: bool, model_id: str | None, context: RequestContext,
-        appearance: str | None = None, of_companion: bool | None = None,
+        appearance: str | None = None, of_companion: bool | None = None, explicit_text: str | None = None,
     ) -> AsyncIterator[StreamChunk]:
         """Generate a video for `prompt` and stream it as SSE chunks.
 

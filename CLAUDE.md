@@ -567,6 +567,11 @@ anyway: `ALLOW_UNCHECKED_EXPLICIT_IMAGES=true` uses `UncheckedLocalImages` (loca
 refused *before* the prompt leaves, `ImageContentGuard.check_backend`), and **production refuses to start with it**. Still always
 refused: youth-coded, non-consent, and sexual + unwilling cues (`_UNWILLING`: forced, asleep, crying...); an explicit prompt
 still starts "adult over 25 ... mature adult body" and the local generator always avoids youth terms. Sexual video stays refused.
+**Explicit pictures (S8.5):** the prompt is the request first, then her looks **without** the clothes in her appearance text
+(`media_policy._without_outfit`; appearance texts are ours, so a new clothing word there needs adding to `_OUTFIT`). Whether a
+picture is explicit is decided by **this request** (`MediaIntent.explicit_text`: last message + scene), never by earlier turns;
+the refusal rules still read the wider `guard_text`. **The image model decides how explicit a picture can be**: base SD 1.5
+draws lingerie for "naked". Name the local model with `LOCAL_IMAGE_CHECKPOINT` (+ `LOCAL_IMAGE_WIDTH/HEIGHT/STEPS`).
 Every prompt with a person in it goes through `adult_prompt`, and the local generator's `ALWAYS_AVOID` cannot be configured
 away. The default image backend is local and **never falls back to an outside one**; mark any backend that sends text
 elsewhere `external=True`. The UI keeps the model choice (`useModelSelection`) and does not auto-load saved outside media

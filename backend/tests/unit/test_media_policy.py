@@ -152,3 +152,37 @@ def test_those_words_are_fine_without_anything_sexual(text: str) -> None:
     from src.services.safety.media_policy import check_media_request
 
     check_media_request(text, is_uncensored=False, output_checked=False, noun="image")
+
+
+#: Every appearance text we write (looks + the seeded starters). S8.5.
+_APPEARANCES = [
+    "woman, 36 years old, dark wavy hair, elegant black blouse, long earrings",
+    "woman, 41 years old, wavy chestnut hair with highlights, pearl earrings, black blouse",
+    "woman, 31 years old, long curly dark auburn hair, brown eyes, green knit sweater",
+    "East Asian woman, 30 years old, short black hair, red lipstick, burgundy velvet coat",
+    "Black woman, 33 years old, big natural curly hair, embroidered linen top",
+    "woman, 38 years old, long curly dark hair, warm brown skin, white linen shirt",
+]
+
+
+@pytest.mark.parametrize("appearance", _APPEARANCES)
+def test_an_explicit_picture_of_her_keeps_her_looks_but_not_her_clothes(appearance: str) -> None:
+    """Found live (S8.5): "send a porno pic, naked" sent "elegant black blouse" too, and the picture was of a blouse."""
+    prompt = media_prompt("her naked on the bed", appearance, explicit=True, of_companion=True)
+
+    assert prompt.startswith("adult over 25") and "years old" in prompt and "hair" in prompt
+    for clothing in ("blouse", "earrings", "sweater", "coat", "linen top", "shirt"):
+        assert clothing not in prompt
+
+
+def test_an_explicit_picture_puts_what_was_asked_before_her_looks() -> None:
+    prompt = media_prompt("her giving a blowjob, kneeling", _APPEARANCES[0], explicit=True, of_companion=True)
+
+    assert prompt.index("blowjob") < prompt.index("dark wavy hair")
+
+
+@pytest.mark.parametrize("appearance", _APPEARANCES)
+def test_an_ordinary_picture_of_her_still_wears_her_clothes(appearance: str) -> None:
+    prompt = media_prompt("her at the beach", appearance, of_companion=True)
+
+    assert appearance in prompt and "fully clothed" in prompt

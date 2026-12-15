@@ -12,7 +12,7 @@ from typing import TYPE_CHECKING
 
 import openai
 
-from src.services.image_providers.automatic1111_provider import Automatic1111Provider
+from src.services.image_providers.automatic1111_provider import Automatic1111Provider, LocalImageOptions
 from src.services.image_providers.base import ImageGenerationProvider
 from src.services.image_providers.openai_image_provider import OpenAIImageProvider
 from src.services.image_providers.pollinations_provider import PollinationsProvider
@@ -42,7 +42,13 @@ def _build_pollinations(settings: "Settings") -> ImageGenerationProvider:
 def _build_automatic1111(settings: "Settings") -> ImageGenerationProvider:
     if not settings.automatic1111_base_url:
         raise ProviderConfigError("AUTOMATIC1111_BASE_URL is not set.")
-    return Automatic1111Provider(settings.automatic1111_base_url, settings.local_image_negative_prompt)
+    options = LocalImageOptions(
+        checkpoint=settings.local_image_checkpoint,
+        width=settings.local_image_width,
+        height=settings.local_image_height,
+        steps=settings.local_image_steps,
+    )
+    return Automatic1111Provider(settings.automatic1111_base_url, settings.local_image_negative_prompt, options=options)
 
 
 def _build_openai_image(settings: "Settings") -> ImageGenerationProvider:

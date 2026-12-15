@@ -410,6 +410,7 @@ every finished image; defaults split by verification.*
 | S8.2 | As a verified adult, I can get explicit pictures, and every picture is checked before anyone sees it | `BLOCKED` |
 | S8.3 | As a user, I get free models by default and can see and change which model I am using | `DONE` |
 | S8.4 | As a user, my companion understands when I want a picture or video, and of what, the way a person would | `DONE` |
+| S8.5 | As a verified adult, an explicit picture shows what I asked for, not her in clothes | `TODO` |
 
 - **S8.1 AC**: "i want a sexy pic from you", "can I have a selfie", "could you take a photo of yourself" are image requests;
   "I get the picture" and "take a look at this picture" are not; no reply ever contains a bracketed fake image
@@ -424,6 +425,10 @@ every finished image; defaults split by verification.*
   ~100% of adults aged 20-49. Real photos only; generated images would be harder. Unblocks with a commercial checker
   (images then leave the machine: privacy policy and vendor terms) or a model trained and licensed for this.
   Until then sexual media is refused for everyone, with a reply in the chat.
+- **S8.5 AC** (owner, 2026-12-15: "send a blowjob pic" and "send a porno pic, naked" came back in lace and lingerie): an
+  explicit picture's prompt has the act first, written plainly, and her looks without the clothes from her appearance text
+  (a normal picture keeps them); the local image model can be named in settings (with size and steps) so the app does not
+  depend on what Draw Things last had loaded; youth negatives and the adult prefix unchanged
 - **S8.4 AC** (owner, 2026-12-14: "it should not work based on a taxonomy of keywords"): the chat model decides whether
   the last message asks for a picture or video and writes what it shows from the conversation; "send a porno pic" is a
   picture of her; "full nude picture, showing your ass" and "make it hotter" after a picture are understood; talk about
