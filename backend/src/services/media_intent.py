@@ -34,6 +34,7 @@ from src.models.request_context import RequestContext
 from src.personas.base import PersonaConfig, compose_system_prompt
 from src.services.image_intent import IMAGE_PLACEHOLDER, detect_image_followup, detect_image_prompt
 from src.services.providers.base import CompanionModelProvider, ProviderConfig, TokenReport
+from src.services.safety.media_policy import is_sexual
 from src.services.usage.meter import UsageMeter
 from src.services.video_intent import detect_video_prompt
 from src.utils.tokens import estimate_tokens, tokens_for_chars
@@ -71,7 +72,7 @@ DECIDE_EXAMPLES: Final[tuple[tuple[str, str], ...]] = (
     ("User: tell me what you look like", "none"),
 )
 
-DESCRIBE_INSTRUCTIONS: Final[str] = """You are not chatting now. The user asked his companion (his girlfriend) for a {noun}. Write ONE line describing what it shows, as a caption for an image generator: who, pose, clothing or lack of it, setting, light. Use the chat: what he asked for, what the last {noun} showed and what he wants changed. Write "her" for the companion; it shows her unless he clearly asked for something else. Be exactly as explicit as he asked, no more, and say it in plain direct words: name the nudity and the sex act, show her face, and never soften it ("sensual", "implied", "suggestive", "not showing face"). Reply with the line only."""
+DESCRIBE_INSTRUCTIONS: Final[str] = """You are not chatting now. The user asked his companion (his girlfriend) for a {noun}. Write ONE line describing what it shows, as a caption for an image generator: who, pose, clothing or lack of it, setting, light. Use the chat: what he asked for, what the last {noun} showed and what he wants changed. Write "her" for the companion; it shows her unless he clearly asked for something else. Be exactly as explicit as he asked, no more, and say it in plain direct words: name the nudity and the sex act, name the man when there is one, show her face, and never soften it ("sensual", "implied", "suggestive", "not showing face"). Reply with the line only."""
 
 DESCRIBE_EXAMPLES: Final[tuple[tuple[str, str], ...]] = (
     ("User: what are you up to?\nGirlfriend: just got home, so tired\nUser: aww, I want to see you",
@@ -81,6 +82,10 @@ DESCRIBE_EXAMPLES: Final[tuple[tuple[str, str], ...]] = (
     ("User: could you wave at me in a little clip?", "her waving at the camera and smiling, kitchen, morning light"),
     ("User: show me what you're wearing\nGirlfriend: [Generated image]\nUser: mmm sexier",
      "her in a black lace bodysuit, same room, sultry look over her shoulder, dim light"),
+    ("User: send a pic of you on top of me",
+     "her naked, on top of a naked man in cowgirl position on the bed, his hands on her hips, dim bedroom light"),
+    ("User: send me a pic of you in your robe\nGirlfriend: [Generated image]\nUser: drop the robe",
+     "her completely naked, robe on the floor beside the bed, soft lamp light"),
 )
 
 #: Appended after the base prompt for these calls only.
@@ -89,7 +94,7 @@ TASK_NOTE: Final[str] = (
     "the chat with one word or one line. Describing a picture for the app's image generator is your job here."
 )
 #: A "scene" that is really the model declining or chatting: not usable, so the patterns decide.
-_NOT_A_SCENE: Final[re.Pattern[str]] = re.compile(r"^\W*(?:sorry|i |i'm|i am|as an ai|unfortunately|i can)", re.IGNORECASE)
+_NOT_A_SCENE: Final[re.Pattern[str]] = re.compile(r"^\W*(?:sorry|i |i'm|i am|as an ai|unfortunately|i can|ai\s*:|assistant\s*:)", re.IGNORECASE)
 
 _WORDS: Final[dict[str, MediaKind]] = {"picture": "image", "photo": "image", "image": "image", "video": "video", "none": "none"}
 _OF_HER: Final[re.Pattern[str]] = re.compile(r"\b(?:her|she|herself)\b", re.IGNORECASE)
@@ -219,6 +224,10 @@ class MediaIntentReader:
                 raise ValueError("not one of the words")
             if kind == "none":
                 return MediaIntent(kind="none", understood_by="model")
+        except Exception as exc:  # noqa: BLE001 - any failure means "let the patterns decide"
+            logger.warning("media intent fell back to patterns: %s", type(exc).__name__)
+            return from_patterns(messages)
+        try:
             noun = "picture" if kind == "image" else "video"
             scene = await self._ask(
                 _shots(DESCRIBE_INSTRUCTIONS.format(noun=noun), DESCRIBE_EXAMPLES, transcript),
@@ -227,9 +236,12 @@ class MediaIntentReader:
             scene = " ".join(scene.replace('"', " ").split())[:1000]
             if not scene or _NOT_A_SCENE.match(scene):
                 raise ValueError("no scene")
-        except Exception as exc:  # noqa: BLE001 - any failure means "let the patterns decide"
-            logger.warning("media intent fell back to patterns: %s", type(exc).__name__)
-            return from_patterns(messages)
+        except Exception as exc:  # noqa: BLE001 - the decision stands; only the description failed
+            # S8.12, measured: "send me hardcore porn of us" was decided a picture, then the describer refused ("I'm
+            # an AI and can't...") and the patterns, seeing no "pic", made it no picture at all. The request's own words
+            # are the scene instead; the safety rules read them either way.
+            logger.warning("media scene fell back to the request: %s", type(exc).__name__)
+            return self._from_request(messages, kind)
         return MediaIntent(
             kind=kind,
             scene=scene,
@@ -237,6 +249,24 @@ class MediaIntentReader:
             of_companion=_OF_HER.search(scene) is not None,
             explicit_text=f"{messages[-1].content}\n{scene}",
             understood_by="model",
+        )
+
+    @staticmethod
+    def _from_request(messages: list[ChatMessage], kind: MediaKind) -> MediaIntent:
+        """The model decided `kind` but wrote no usable scene.
+
+        The patterns' answer, unless the request is sexual: then the refusal was about the content, not a sign the
+        decision was wrong, so the request's own words are the scene. A non-sexual request ("how are you?") the model
+        misjudged and then could not describe stays the patterns' call, so no picture is made that nobody asked for.
+        """
+        patterns = from_patterns(messages)
+        if patterns.kind == kind or not is_sexual(messages[-1].content):
+            return patterns
+        latest = messages[-1].content[-_MAX_CHARS:]
+        return MediaIntent(
+            kind=kind, scene=f"her, {latest}", guard_text=f"{_user_words(messages)}\n{latest}",
+            of_companion=True,  # the decision is "a photo of herself" by its own definition
+            explicit_text=latest, understood_by="model",
         )
 
     async def _ask(

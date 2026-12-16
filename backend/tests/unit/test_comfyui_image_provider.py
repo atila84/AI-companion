@@ -11,7 +11,7 @@ import pytest
 from pydantic import ValidationError
 
 from src.services.comfyui_client import ComfyUIClient
-from src.services.image_providers.base import ALWAYS_AVOID, CLOTHED_AVOID, ImageGenerationConfig
+from src.services.image_providers.base import ALWAYS_AVOID, CLOTHED_AVOID, NUDE_AVOID, ImageGenerationConfig
 from src.services.image_providers.comfyui_image_provider import ALONE_AVOID, ComfyUIImageProvider
 from src.services.providers.exceptions import ProviderConfigError
 
@@ -87,6 +87,28 @@ async def test_the_youth_safeguard_is_always_sent_and_only_the_clothing_part_dro
 
     negative = seen["graph"]["6"]["inputs"]["text"]
     assert ALWAYS_AVOID in negative and CLOTHED_AVOID not in negative
+
+
+async def test_naked_steers_away_from_clothes_and_a_partner_is_not_avoided(
+    dirs: tuple[Path, Path], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """S8.12: "naked, legs spread" came back in lingerie; "multiple people" fought every act with a partner."""
+    seen = _comfy(monkeypatch)
+    config = ImageGenerationConfig(model="sdxl", face_key="birch", explicit_allowed=True, nude=True, with_partner=True)
+
+    await _provider(dirs).generate_image("p", config)
+
+    negative = seen["graph"]["6"]["inputs"]["text"]
+    assert NUDE_AVOID in negative and ALONE_AVOID not in negative and ALWAYS_AVOID in negative
+
+
+async def test_lingerie_asked_for_is_not_steered_away_from(dirs: tuple[Path, Path], monkeypatch: pytest.MonkeyPatch) -> None:
+    seen = _comfy(monkeypatch)
+
+    await _provider(dirs).generate_image("p", ImageGenerationConfig(model="sdxl", face_key="birch", explicit_allowed=True))
+
+    negative = seen["graph"]["6"]["inputs"]["text"]
+    assert NUDE_AVOID not in negative and ALONE_AVOID in negative
 
 
 @pytest.mark.parametrize("face_key", [None, "nobody"])

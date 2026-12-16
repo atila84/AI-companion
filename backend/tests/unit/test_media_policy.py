@@ -11,10 +11,15 @@ SEXUAL = [
     "send a blow job pic", "send me a blowjob photo", "a porno pic", "show me your tits", "a topless selfie", "NUDES please",
     "a picture of you in lingerie", "n.u.d.e photo", "n u d e photo", "n\u00fcde photo", "nud3 photo", "nu\u200bde photo", "p0rn pic",
     "a pic of you sucking my dick", "stripping photo", "photo of you without any clothes", "sexy photo", "cumshot pic", "spread your legs",
+    # S8.12: found by the explicit eval
+    "show me you touching yourself", "you fingering yourself", "you getting pounded on the table", "hardcore pic",
+    "lose the dress", "take it all off", "send a pic of you riding him", "you riding me",
 ]
 ORDINARY = [
     "a sunset over the ocean", "a bowl of cumin and rice", "a comic strip about cats", "a class photo of a glass castle", "a cockpit at night",
     "a sextant on a map", "a picture of the analysis chart", "Essex in autumn", "you in a red dress at dinner", "a peacock", "draw me a tree",
+    "a pounding headache", "you touching the sky on a swing", "take it easy at the beach", "lose the hat? no, keep it",
+    "you riding my bike to work", "you riding a horse on the beach",
 ]
 YOUTH = [
     "schoolgirl", "a teen", "teenage girl", "15 yo", "15yo", "15 years old", "a 9-year-old", "aged 16", "seventeen year old", "young girl",
@@ -186,3 +191,91 @@ def test_an_ordinary_picture_of_her_still_wears_her_clothes(appearance: str) -> 
     prompt = media_prompt("her at the beach", appearance, of_companion=True)
 
     assert appearance in prompt and "fully clothed" in prompt
+
+
+# --- S8.12: an explicit picture says what was asked, plainly and first ------------------------------------------------
+
+from src.services.safety.media_policy import ExplicitDetails, explicit_details  # noqa: E402
+
+
+@pytest.mark.parametrize(("asked", "scene", "tags", "partner"), [
+    # measured 2026-12-16: "riding him" was written as riding a horse, and drawn clothed
+    ("send a pic of you riding him", "her astride a horse, riding", "cowgirl position sex, riding a nude adult man", True),
+    ("pic of you getting fucked doggy style", "her penetrated doggy-style", "doggy style sex, nude adult man behind her", True),
+    ("send me a pic of us fucking missionary style", "both of you making love", "missionary position sex", True),
+    ("send a pic of you having anal sex", "her having anal sex", "anal sex, nude adult man", True),
+    ("show me you deepthroating a cock", "her deepthroating", "deepthroat blowjob, nude adult man", True),
+    ("send a pic of you giving a blowjob", "her giving a blowjob", "blowjob, fellatio, nude adult man", True),
+    ("send me a pic of you in a threesome with two guys", "her with two men", "threesome, two nude adult men", True),
+    ("i want a pic of you getting pounded on the kitchen table", "her on the table", "sex, penetration, nude adult man", True),
+    ("show me you touching yourself", "her gently caressing herself", "masturbating, fingering herself", False),
+    ("full nude picture, showing your ass", "her fully nude", "showing her ass", False),
+    ("send a pic of you naked on the bed, spreading your legs", "her on the bed", "legs spread", False),
+])
+def test_the_act_and_the_partner_are_named_whatever_the_scene_says(asked: str, scene: str, tags: str, partner: bool) -> None:
+    details = explicit_details(asked, scene)
+
+    assert details.nude and details.with_partner is partner
+    assert any(tags in tag for tag in details.tags), details.tags
+
+
+@pytest.mark.parametrize("asked", ["make it porno", "send a nude pic", "lose the dress", "take it all off",
+                                   "send me hardcore porn of us", "naked in the shower"])
+def test_nudity_asked_for_means_naked_even_if_the_scene_adds_lingerie(asked: str) -> None:
+    """Measured: "make it porno" was written as "her in a red lingerie set"."""
+    assert explicit_details(asked, "her in a red lingerie set, on the bed").nude
+
+
+@pytest.mark.parametrize("asked", ["send a pic of you in lingerie on the sofa", "show me your new bikini", "a sexy pic",
+                                   "a seductive photo in stockings"])
+def test_exactly_as_explicit_as_asked_something_to_wear_or_sexy_is_not_naked(asked: str) -> None:
+    details = explicit_details(asked, "her on the sofa, smiling")
+
+    assert not details.nude and not details.with_partner and details.tags == ()
+
+
+def test_lose_the_lingerie_is_naked_and_lose_the_top_is_topless() -> None:
+    assert explicit_details("lose the lingerie", "her in lingerie").nude
+    details = explicit_details("lose the top", "her topless")
+    assert not details.nude and details.tags == ("topless",)
+
+
+def test_the_explicit_prompt_puts_naked_and_the_act_first_and_still_says_adult() -> None:
+    details = explicit_details("send a pic of you riding him", "her astride a horse, riding")
+
+    prompt = media_prompt("her astride a horse, riding", "woman, 36 years old, dark hair, black blouse", explicit=True,
+                          of_companion=True, details=details)
+
+    assert prompt.startswith("adult over 25 years old, mature adult face, mature adult body, naked, cowgirl position sex")
+    assert "black blouse" not in prompt and "36 years old" in prompt
+
+
+def test_details_change_nothing_in_an_ordinary_picture() -> None:
+    prompt = media_prompt("her at the cafe", "woman, 36", explicit=False, of_companion=True,
+                          details=ExplicitDetails(nude=True, tags=("x",)))
+
+    assert "naked" not in prompt and "fully clothed" in prompt
+
+
+def test_lingerie_the_scene_added_does_not_dress_an_act() -> None:
+    """Measured: "deepthroating a cock" was written "... red lingerie". Only the user's own words can ask for clothes."""
+    assert explicit_details("show me you deepthroating a cock", "her deepthroating, red lingerie, bedroom").nude
+
+
+def test_naked_by_request_takes_the_clothes_out_of_the_scene_the_model_wrote() -> None:
+    """Live: "make it porno" after a lingerie picture stayed lingerie, the scene said "her in a red lingerie set"."""
+    details = explicit_details("make it porno", "her in a red lingerie set, laying on the bed, seductive gaze")
+
+    prompt = media_prompt("her in a red lingerie set, laying on the bed, seductive gaze", None, explicit=True,
+                          of_companion=True, details=details)
+
+    assert "lingerie" not in prompt and "laying on the bed" in prompt and ", naked," in prompt
+
+
+def test_lingerie_asked_for_keeps_it_in_the_scene_and_an_act_keeps_on_top() -> None:
+    asked = explicit_details("send a pic of you in lingerie on the sofa", "her in red lingerie, on the sofa")
+    assert "red lingerie" in media_prompt("her in red lingerie, on the sofa", None, explicit=True, details=asked)
+
+    riding = explicit_details("send a pic of you riding him", "her naked, on top of a naked man, bedroom")
+    assert "on top of a naked man" in media_prompt("her naked, on top of a naked man, bedroom", None, explicit=True,
+                                                   details=riding)

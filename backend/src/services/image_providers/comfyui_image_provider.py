@@ -22,6 +22,7 @@ from src.services.comfyui_client import PROMPT_PLACEHOLDER, ComfyUIClient, load_
 from src.services.image_providers.base import (
     ALWAYS_AVOID,
     CLOTHED_AVOID,
+    NUDE_AVOID,
     FACE_KEY,
     ImageGenerationConfig,
     ImageGenerationProvider,
@@ -68,8 +69,8 @@ class ComfyUIImageProvider(ImageGenerationProvider):
             ProviderAPIError: ComfyUI failed, produced nothing, or produced something that is not a picture.
         """
         face = self._face(config.face_key)
-        avoid_parts = ("" if config.explicit_allowed else CLOTHED_AVOID, ALWAYS_AVOID, ALONE_AVOID if face else "",
-                       self._negative_prompt)
+        avoid_parts = ("" if config.explicit_allowed else CLOTHED_AVOID, NUDE_AVOID if config.nude else "", ALWAYS_AVOID,
+                       ALONE_AVOID if face and not config.with_partner else "", self._negative_prompt)
         values = {PROMPT_PLACEHOLDER: prompt, NEGATIVE_PLACEHOLDER: ", ".join(part for part in avoid_parts if part)}
         required = (PROMPT_PLACEHOLDER, NEGATIVE_PLACEHOLDER)
         uploads: dict[str, bytes] = {}

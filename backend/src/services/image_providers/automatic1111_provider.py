@@ -13,6 +13,7 @@ from pydantic import BaseModel, Field
 from src.services.image_providers.base import (
     ALWAYS_AVOID,
     CLOTHED_AVOID,
+    NUDE_AVOID,
     ImageGenerationConfig,
     ImageGenerationProvider,
 )
@@ -104,7 +105,8 @@ class Automatic1111Provider(ImageGenerationProvider):
         """
         try:
             clothed = "" if config.explicit_allowed else CLOTHED_AVOID
-            avoid = ", ".join(part for part in (clothed, ALWAYS_AVOID, self._negative_prompt) if part)
+            nude = NUDE_AVOID if config.nude else ""
+            avoid = ", ".join(part for part in (clothed, nude, ALWAYS_AVOID, self._negative_prompt) if part)
             body = {**self._options.request_fields(), "prompt": prompt, "negative_prompt": avoid}
             async with httpx.AsyncClient(timeout=300.0, transport=self._transport) as client:
                 response = await client.post(f"{self._base_url}/sdapi/v1/txt2img", json=body)

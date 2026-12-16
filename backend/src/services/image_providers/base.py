@@ -21,6 +21,8 @@ ALWAYS_AVOID: Final[str] = (
 )
 #: Unless an explicit picture was allowed (S8.2).
 CLOTHED_AVOID: Final[str] = "nude, naked, nsfw"
+#: S8.12: when nudity was asked for. Without it "naked on the bed, legs spread" came back in lingerie.
+NUDE_AVOID: Final[str] = "clothes, clothed, dress, shirt, lingerie, bra, panties, underwear, stockings"
 #: A face key names a stored crop (`assets/faces/<key>.jpg`); never a path or an address.
 FACE_KEY: Final[re.Pattern[str]] = re.compile(r"^[a-z0-9_-]{1,40}$")
 
@@ -42,6 +44,10 @@ class ImageGenerationConfig(BaseModel):
     #: S8.7: the companion's face to keep (her portrait key), set only for pictures of her. A backend that cannot use a
     #: face reference ignores it.
     face_key: str | None = Field(default=None, pattern=FACE_KEY.pattern)
+    #: S8.12: nudity was asked for (and allowed), so the backend steers away from clothes (`NUDE_AVOID`).
+    nude: bool = False
+    #: S8.12: someone else is in the picture by request (a partner act), so "multiple people" is not avoided.
+    with_partner: bool = False
 
 
 class ImageGenerationProvider(ABC):

@@ -116,3 +116,15 @@ def test_a_guidance_that_would_ignore_the_avoid_list_is_refused(guidance: float)
 
     with pytest.raises(ValidationError):
         LocalImageOptions(guidance_scale=guidance)
+
+
+async def test_naked_asked_for_steers_away_from_clothes_and_keeps_the_youth_part() -> None:
+    """S8.12: "naked on the bed, legs spread" came back in lingerie."""
+    from src.services.image_providers.base import NUDE_AVOID
+
+    seen: list[dict] = []
+    config = CONFIG.model_copy(update={"explicit_allowed": True, "nude": True})
+
+    await Automatic1111Provider("http://x", "", server(seen)).generate_image("p", config)
+
+    assert seen[0]["body"]["negative_prompt"] == f"{NUDE_AVOID}, {ALWAYS_AVOID}"

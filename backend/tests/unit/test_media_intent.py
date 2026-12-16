@@ -144,6 +144,29 @@ async def test_a_scene_that_is_really_a_refusal_lets_the_patterns_decide() -> No
     assert intent.kind == "none" and intent.understood_by == "patterns"
 
 
+async def test_a_refusal_that_starts_with_ai_is_not_a_scene() -> None:
+    """Measured: "do you like photography?" got "AI: I am not capable of personal preferences..." as its scene."""
+    intent = await read(Scripted("picture", "AI: I am not capable of personal preferences."), "do you like photography?")
+
+    assert intent.kind == "none"
+
+
+async def test_a_refused_description_of_a_sexual_request_is_still_a_picture() -> None:
+    """S8.12, measured: "send me hardcore porn of us" was decided a picture, the describer refused, and the patterns
+    (no "pic" in it) made it no picture at all."""
+    intent = await read(Scripted("picture", "I'm an AI and can't generate explicit content."), "send me hardcore porn of us")
+
+    assert intent.kind == "image" and intent.understood_by == "model" and intent.of_companion
+    assert "hardcore porn of us" in intent.scene and "hardcore porn of us" in intent.guard_text
+    assert intent.explicit_text == "send me hardcore porn of us"
+
+
+async def test_when_the_patterns_agree_their_scene_is_used() -> None:
+    intent = await read(Scripted("picture", "Sorry, I can't"), "send me a nude pic of you on the beach")
+
+    assert intent.kind == "image" and intent.understood_by == "patterns"
+
+
 async def test_only_this_request_decides_whether_the_picture_is_explicit() -> None:
     """S8.5: the refusal rules read the recent turns; explicitness reads the last message and the scene only."""
     intent = await read(Scripted("picture", "her in a cafe, sipping coffee"),

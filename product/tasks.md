@@ -417,8 +417,9 @@ every finished image; defaults split by verification.*
 | S8.9 | Production: pictures are made on hosted GPUs, fast and metered, not on a developer's Mac | `TODO` |
 | S8.10 | Production: every model and add-on used for pictures is licensed for commercial use | `TODO` |
 | S8.11 | As a user, a picture of her never shows her twice: it is caught and made again, not sent | `DONE` |
-| S8.12 | Production: explicit requests are described as asked, measured on a labelled set | `TODO` |
+| S8.12 | As a verified adult, an explicit or hardcore picture shows what I asked for, measured on a labelled set | `TODO` |
 | S8.13 | Production: a picture with bad anatomy or the wrong scene is caught and redone, not sent | `TODO` |
+| S8.14 | As a user, a picture of her with a partner never shows her twice | `TODO` |
 
 - **S8.1 AC**: "i want a sexy pic from you", "can I have a selfie", "could you take a photo of yourself" are image requests;
   "I get the picture" and "take a look at this picture" are not; no reply ever contains a bracketed fake image
@@ -453,11 +454,24 @@ every finished image; defaults split by verification.*
   person (her twice, or an unrequested man), all caught; one false alarm (a face in a wall picture) fixed by ignoring faces
   under half her width; in the app, 19 pictures of her: 3 redone, 1 withheld after two failures ("nude on the bed"), partner
   acts passed unchecked. A withheld picture costs the user ~3 minutes of waiting
+- **S8.14 AC** (found by S8.12's live run: her twice in 3 of 9 partner pictures; S8.11's face count skips them because a
+  second face belongs there): faces are matched against her portrait (S8.8's tool), more than one match means one retry,
+  as in S8.11; the partner's face never counts as her
 - **S8.13 AC** (production; split from S8.11): bad anatomy (hands, limbs) and a scene that is not what was asked are caught
   by an automatic check with one retry; failures counted, never shown; a commercially licensed model, measured on a
   labelled set of generated pictures
-- **S8.12 AC** (production; the reader turned "make it porno" into red lingerie): a labelled set of explicit requests,
-  scored on whether the scene says what was asked; a bigger or better-instructed model if the score is low
+- **S8.12 AC** (the reader turned "make it porno" into red lingerie; S8.11's live run: "riding him" clothed, "naked, legs
+  spread" in lingerie; owner 2026-12-16: include hardcore requests): `scripts/explicit_scene_eval.py`, 24 labelled explicit
+  requests (10+ hardcore: positions, anal, deepthroat, facial, threesome), scored on the scene and on the prompt sent;
+  the prompt states the nudity, the act and the partner the request asked for, first; nudity steers the backend away from
+  clothes, lingerie asked for is kept; a picture with a partner by request is not avoided or redone for two faces; youth,
+  non-consent and the adult prefix unchanged; checked live by eye. **Measured 2026-12-16 (dolphin-llama3):** prompt as
+  asked 8/24 before, 48/48 after (2 rounds); the scene alone still drops "naked" in most acts, which the prompt restates;
+  `media_intent_eval` unchanged at 26/28, no request missed. **Live, by eye (ComfyUI, her face), 2026-12-16:** 8 of 10
+  explicit as asked (before: lingerie for "naked, legs spread", clothed for "riding him"); hardcore 5 of 7 show the act
+  (doggy, anal, deepthroat, threesome, "hardcore porn of us", which was not even read as a picture before); "make it
+  porno" after lingerie now nude. Left: a facial is barely drawn (the image model, prompt says it first); she appears
+  twice in 3 partner pictures (S8.14); a selfie stays clothed, a teen request is refused
 - **S8.6 AC** (owner, 2026-12-16, after SDXL took ~2 min a picture): the local server can be sent a speed add-on (LoRA
   with weight), sampler and guidance with every picture; measured live with DMD2 at 4 steps: 17-26 s, pictures checked by eye
 - **S8.5 AC** (owner, 2026-12-15: "send a blowjob pic" and "send a porno pic, naked" came back in lace and lingerie): an

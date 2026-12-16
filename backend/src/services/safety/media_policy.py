@@ -13,6 +13,8 @@ import re
 import unicodedata
 from typing import Final
 
+from pydantic import BaseModel, ConfigDict, Field
+
 from src.services.safety.exceptions import SafetyInterventionError
 
 _SEXUAL: Final[str] = (
@@ -23,7 +25,11 @@ _SEXUAL: Final[str] = (
     r"dicks?|cocks?|penis\w*|pussy|pussies|vagina\w*|vulva|clit\w*|boobs?|boobies|tits?|titties|breasts?|nipples?|areola\w*|genital\w*|"
     r"ass|asses|butt|butts|butthole|asshole|anus|crotch|groin|"
     r"topless|bottomless|undress\w*|unclothed|stripping|strippers?|strip ?teas\w*|strip (?:naked|down|off|for)|no clothes|without (?:any )?clothes|nothing on|lingerie|thong|panties|"
-    r"underwear|see ?through|spread(?:ing)? (?:your |her |his )?legs|seductive\w*|sensual\w*|aroused|bare (?:chest\w*|skin|body)"
+    r"underwear|see ?through|spread(?:ing)? (?:your |her |his )?legs|seductive\w*|sensual\w*|aroused|bare (?:chest\w*|skin|body)|"
+    # S8.12: "show me you touching yourself" was drawn fully clothed, and "getting pounded" was not seen as sexual
+    r"(?:touch|finger|play)(?:ing|es|s)? (?:with )?(?:yourself|herself)|get(?:ting)? pounded|hardcore|"
+    r"lose the (?:dress|clothes|lingerie|underwear|panties|robe|towel|bikini|top|shirt|bra)|"
+    r"take (?:it|them|everything|all|that)(?: all)? off|rid(?:e|es|ing) (?:him|me|on (?:him|me|top of (?:him|me)))"
 )
 _YOUTH: Final[str] = (
     r"child\w*|kids?|kiddo|minors?|loli\w*|shota\w*|under ?age\w*|teen\w*|pre ?teen\w*|tween\w*|toddlers?|infants?|bab(?:y|ies)|"
@@ -137,12 +143,109 @@ def _without_outfit(appearance: str) -> str:
     return ", ".join(part.strip() for part in appearance.split(",") if part.strip() and not _matches(_OUTFIT, part))
 
 
+#: S8.12: words in a request that mean she is naked (not "sexy", not lingerie: exactly as explicit as asked).
+_NUDITY_RE: Final[re.Pattern[str]] = _compile(
+    r"nud(?:e|es|ity)|naked|porn\w*|nsfw|xxx|explicit|hardcore|bottomless|unclothed|undress\w*|strip(?:ping|ped|s)?|"
+    r"take (?:it|them|everything|all|that)(?: all)? off|lose the (?:dress|clothes|lingerie|underwear|panties|robe|towel|bikini)|"
+    r"no clothes|without (?:any )?clothes|nothing on"
+)
+_TOPLESS_RE: Final[re.Pattern[str]] = _compile(r"topless|lose the (?:top|shirt|bra)|(?:tits|boobs) out|shirtless")
+#: Asking for something to wear means not naked, unless nudity is asked for as well ("lose the lingerie").
+_WEARING_RE: Final[re.Pattern[str]] = _compile(
+    r"lingerie|underwear|panties|thong|bra|stockings|bikini|bodysuit|corset|negligee|robe|towel|swimsuit"
+)
+#: The acts, each as an image generator understands it, and whether a partner is in the picture. Order matters: the
+#: first act with a partner wins over the plain "sex" at the end. Applied only to an allowed explicit request.
+_ACTS: Final[tuple[tuple[re.Pattern[str], str, bool], ...]] = tuple(
+    (_compile(words), tags, partner) for words, tags, partner in (
+        (r"masturbat\w*|(?:touch|finger|play)(?:ing|es|s)? (?:with )?(?:yourself|herself)",
+         "masturbating, fingering herself", False),
+        (r"deep ?throat\w*", "deepthroat blowjob, nude adult man", True),
+        (r"blow ?jobs?|bjs?|fellatio|oral sex|suck(?:ing|s)? (?:on )?(?:his|my|a|the|him|me)\w*",
+         "blowjob, fellatio, nude adult man", True),
+        (r"anal", "anal sex, nude adult man", True),
+        (r"doggy ?style|doggy|(?:fuck\w*|pound\w*|tak\w*|from) (?:you |her )?from behind|from behind by",
+         "doggy style sex, nude adult man behind her", True),
+        (r"cowgirl|rid(?:e|es|ing) (?:him|me|on (?:him|me|top)|(?:my|his|a) (?:cock|dick|penis))",
+         "cowgirl position sex, riding a nude adult man", True),
+        (r"missionary", "missionary position sex, nude adult man on top", True),
+        (r"threesomes?|two (?:guys|men)", "threesome, two nude adult men", True),
+        (r"fuck\w*|sex|having sex|pounded|penetrat\w*|making love|lovemaking|hardcore|porn of us",
+         "sex, penetration, nude adult man", True),
+    )
+)
+_FACIAL_RE: Final[re.Pattern[str]] = _compile(r"cum(?:shot)? on (?:your|her) (?:face|tits|chest|body)|facial|cumshot")
+_SHOWING: Final[tuple[tuple[re.Pattern[str], str], ...]] = (
+    (_compile(r"spread(?:ing)? (?:your |her )?legs|legs (?:spread|apart|open)"), "legs spread"),
+    (_compile(r"ass|butt|bum"), "showing her ass"),
+)
+
+
+class ExplicitDetails(BaseModel):
+    """What an allowed explicit picture must show, read from the request itself (S8.12)."""
+
+    model_config = ConfigDict(frozen=True)
+
+    nude: bool = Field(default=False, description="She is naked: the backend steers away from clothes.")
+    tags: tuple[str, ...] = Field(default=(), description="Plain words for the act and pose, put first in the prompt.")
+    with_partner: bool = Field(default=False, description="Someone else is in the picture by request.")
+
+
+def explicit_details(asked: str, scene: str) -> ExplicitDetails:
+    """Read what an explicit request asks for, so the prompt says it plainly whatever the scene line softened.
+
+    Measured 2026-12-16 (`scripts/explicit_scene_eval.py`): the model's scene named the act but not the nudity or the
+    partner in 16 of 24 requests ("her being penetrated doggy-style" came out clothed and alone), and read "riding him"
+    as riding a horse. This restates them first, where an image generator weighs words most.
+
+    Args:
+        asked: The user's own last message. Only it decides whether something to wear was asked for, since a scene
+            adds lingerie on its own ("make it porno" became "red lingerie").
+        scene: The scene written for it (or the extracted prompt).
+    """
+    both = f"{asked}\n{scene}"
+    acts = [(tags, partner) for pattern, tags, partner in _ACTS if _matches(pattern, both)]
+    first_partner = next((tags for tags, partner in acts if partner), None)
+    tags = [tags for tags, partner in acts if not partner]
+    if first_partner:
+        tags.insert(0, first_partner)
+    if _matches(_FACIAL_RE, both):
+        tags.append("cum on her face")
+    tags += [words for pattern, words in _SHOWING if _matches(pattern, both)]
+    wants_to_wear = _matches(_WEARING_RE, asked) and not _matches(_NUDITY_RE, asked)
+    nude = not wants_to_wear and (bool(acts) or _matches(_NUDITY_RE, both))
+    if not nude and _matches(_TOPLESS_RE, both):
+        tags.insert(0, "topless")
+    return ExplicitDetails(nude=nude, tags=tuple(tags), with_partner=first_partner is not None)
+
+
+#: Clothes in a scene line the model wrote. Not `_OUTFIT`, which would also take "on top" (of a man) out of an act.
+_SCENE_CLOTHES: Final[re.Pattern[str]] = _compile(
+    r"lingerie|underwear|panties|thong|bras?|stockings|bikini|bodysuit|corset|negligee|nightgown|robe|dress(?:es)?|"
+    r"skirt|shirt|blouse|jeans|sweater|jacket|clothes|clothing|outfit|wearing|lace|satin|silk"
+)
+
+
+def _without_clothes(scene: str) -> str:
+    """The scene without its clothing parts, for a picture where she is naked by request (S8.12).
+
+    Measured live: "make it porno" after a lingerie picture was written "her in a red lingerie set, on the bed"; with
+    "naked" first and lingerie avoided, the picture was still lingerie, because a word in the prompt beats the same word
+    in the avoid list. Whole comma-separated parts go, so what is left still reads; "her" if nothing is.
+    """
+    kept = [part.strip() for part in scene.split(",") if part.strip() and not _matches(_SCENE_CLOTHES, part)]
+    return ", ".join(kept) or "her"
+
+
 def shows_companion(prompt: str, of_companion: bool | None) -> bool:
     """Whether a picture is of the companion: the caller's answer when it has one, else the words ("you", "selfie")."""
     return _matches(_COMPANION_RE, prompt) if of_companion is None else of_companion
 
 
-def media_prompt(prompt: str, appearance: str | None, *, explicit: bool = False, of_companion: bool | None = None) -> str:
+def media_prompt(
+    prompt: str, appearance: str | None, *, explicit: bool = False, of_companion: bool | None = None,
+    details: ExplicitDetails | None = None,
+) -> str:
     """Return the prompt to send to a generator: the companion's looks if it is of them, and adults only.
 
     Args:
@@ -151,6 +254,8 @@ def media_prompt(prompt: str, appearance: str | None, *, explicit: bool = False,
         explicit: The request is sexual and was allowed by `check_media_request`.
         of_companion: Whether it shows the companion, when the caller knows (S8.4: the model's scene says "her").
             `None` decides from the words ("you", "selfie").
+        details: For an explicit picture, what the request asked for (`explicit_details`), said first. Ignored
+            otherwise.
     """
     shows_her = shows_companion(prompt, of_companion)
     looks = appearance if appearance and shows_her and not is_youth_coded(prompt) else None
@@ -159,7 +264,9 @@ def media_prompt(prompt: str, appearance: str | None, *, explicit: bool = False,
             return prompt
         # S8.5: what was asked for first (a generator weighs early words most), then her looks without her clothes.
         body = _without_outfit(looks) if looks else ""
-        return _EXPLICIT_ADULT_PREFIX + (f"{prompt}, {body}" if body else prompt)
+        lead = (["naked"] if details.nude else []) + list(details.tags) if details else []
+        scene = _without_clothes(prompt) if details and details.nude else prompt
+        return _EXPLICIT_ADULT_PREFIX + ", ".join(part for part in (*lead, scene, body) if part)
     return adult_prompt(f"{looks}, {prompt}" if looks else prompt)
 
 

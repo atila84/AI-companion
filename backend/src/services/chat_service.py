@@ -26,7 +26,13 @@ from src.services.providers.exceptions import ProviderConfigError, ProviderError
 from src.services.safety.exceptions import SafetyInterventionError
 from src.services.safety.image_content_guard import ImageContentGuard
 from src.services.picture_check import PICTURE_FAILED, PictureCheck, is_solo
-from src.services.safety.media_policy import is_sexual, media_prompt, shows_companion
+from src.services.safety.media_policy import (
+    ExplicitDetails,
+    explicit_details,
+    is_sexual,
+    media_prompt,
+    shows_companion,
+)
 from src.services.safety.uncensored_guard import UncensoredSafetyGuard
 from src.services.safety.video_content_guard import VideoContentGuard
 from src.services.video_intent import detect_video_prompt
@@ -247,6 +253,7 @@ class ChatService:
                 intent.guard_text, intent.scene, is_uncensored,
                 request.video_model_id if intent.kind == "video" else request.image_model_id,
                 context, persona.appearance, intent.of_companion, intent.explicit_text or None, persona.face_key,
+                request.messages[-1].content,
             ):
                 yield event
             return
@@ -318,7 +325,7 @@ class ChatService:
     async def _stream_image_response(
         self, raw_message: str, prompt: str, is_uncensored: bool, model_id: str | None, context: RequestContext,
         appearance: str | None = None, of_companion: bool | None = None, explicit_text: str | None = None,
-        face_key: str | None = None,
+        face_key: str | None = None, asked: str | None = None,
     ) -> AsyncIterator[StreamChunk]:
         """Generate an image for `prompt` and stream it as SSE chunks.
 
@@ -341,6 +348,8 @@ class ChatService:
             explicit_text: What decides whether this picture is explicit (`MediaIntent.explicit_text`); `None` uses
                 `raw_message`.
             face_key: Her portrait's key (S8.7); sent to the backend only when the picture is of her.
+            asked: The user's own last message; for an explicit picture it decides what is restated (S8.12, nudity,
+                the act, something to wear). `None` uses `raw_message`.
 
         Yields:
             One IMAGE chunk followed by one DONE chunk, or one ERROR chunk if
@@ -355,13 +364,20 @@ class ChatService:
             explicit = is_sexual(explicit_text if explicit_text is not None else raw_message)
             self._image_content_guard.check_backend(raw_message, config.external)
             face = face_key if shows_companion(prompt, of_companion) else None
-            config = config.model_copy(update={"explicit_allowed": explicit, "face_key": face})
-            full_prompt = media_prompt(prompt, appearance, explicit=explicit, of_companion=of_companion)
+            # S8.12: what an explicit request asked for, restated plainly (the scene line softens it).
+            details = explicit_details(asked if asked is not None else raw_message, prompt) if explicit else ExplicitDetails()
+            config = config.model_copy(update={
+                "explicit_allowed": explicit, "face_key": face, "nude": details.nude, "with_partner": details.with_partner,
+            })
+            full_prompt = media_prompt(prompt, appearance, explicit=explicit, of_companion=of_companion, details=details)
             image_url = await provider.generate_image(full_prompt, config)
             await self._meter("image", context, config.catalog_id, units=1)
-            if self._picture_check is not None and shows_companion(prompt, of_companion) and is_solo(
+            alone = not details.with_partner and is_solo(
                 f"{prompt} {explicit_text if explicit_text is not None else raw_message}"
-            ) and not await self._picture_check.passes(image_url):
+            )
+            if self._picture_check is not None and shows_companion(prompt, of_companion) and alone and not (
+                await self._picture_check.passes(image_url)
+            ):
                 # S8.11: she came out twice. Made once more (a new seed); metered as a retry, which costs us but not
                 # the user's allowance. The count of `image_retry` rows is how often pictures fail.
                 logger.info("picture made again: more than one face")
@@ -390,11 +406,12 @@ class ChatService:
     async def _stream_video_response(
         self, raw_message: str, prompt: str, is_uncensored: bool, model_id: str | None, context: RequestContext,
         appearance: str | None = None, of_companion: bool | None = None, explicit_text: str | None = None,
-        face_key: str | None = None,
+        face_key: str | None = None, asked: str | None = None,
     ) -> AsyncIterator[StreamChunk]:
         """Generate a video for `prompt` and stream it as SSE chunks.
 
-        Mirrors `_stream_image_response`. Args and behavior are the same,
+        Mirrors `_stream_image_response` (`face_key` and `asked` are unused: sexual video stays refused). Args and
+        behavior are the same,
         substituting the video resolver/guard for the image ones; `model_id`
         is a `VideoCatalogEntry.id`, or `None` for
         `Settings.default_video_model_id`.

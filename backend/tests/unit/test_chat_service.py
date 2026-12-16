@@ -1157,3 +1157,69 @@ async def test_pictures_that_may_hold_more_faces_are_not_checked(scene: str, of_
 
     assert [c.type.value for c in chunks] == ["image", "done"]
     assert faces.seen == [] and len(backend.prompts) == 1
+
+
+@pytest.mark.parametrize(("asked", "scene", "nude", "partner", "lead"), [
+    # measured 2026-12-16: the scene came back as a horse ride; the user's own words decide what is restated
+    ("send a pic of you riding him", "her astride a horse, riding", True, True, "naked, cowgirl position sex"),
+    ("make it porno", "her in a red lingerie set, on the bed", True, False, "naked, on the bed"),
+    ("send a pic of you in lingerie on the sofa", "her in red lingerie on the sofa", False, False, "her in red lingerie"),
+])
+async def test_an_explicit_picture_is_sent_as_asked(asked: str, scene: str, nude: bool, partner: bool, lead: str) -> None:
+    """S8.12: what the request asked for is restated first, and the backend is told to avoid clothes or not."""
+    from src.services.media_intent import MediaIntent
+
+    backend = _Recorder()
+    intent = MediaIntent(kind="image", scene=scene, guard_text=f"{asked}\n{scene}", explicit_text=f"{asked}\n{scene}",
+                         of_companion=True, understood_by="model")
+    persona = PersonaConfig(mode="intimate", appearance="woman, 36 years old, dark wavy hair, black blouse", face_key="birch")
+
+    chunks = [c async for c in _reading_service(intent, backend).stream_chunks(_say(asked), persona, intimate_allowed=True)]
+
+    assert [c.type.value for c in chunks] == ["image", "done"]
+    assert backend.prompts[0].startswith("adult over 25 years old, mature adult face, mature adult body, " + lead)
+    assert (backend.configs[0].nude, backend.configs[0].with_partner) == (nude, partner)
+
+
+async def test_an_ordinary_picture_is_not_told_to_avoid_clothes() -> None:
+    backend = _Recorder()
+
+    [c async for c in _reading_service(_intent_of("her in a cafe"), backend).stream_chunks(
+        _say("send me a selfie at the cafe"), PersonaConfig(mode="intimate", appearance="woman, 36"), intimate_allowed=True)]
+
+    assert not backend.configs[0].nude and not backend.configs[0].with_partner
+    assert "fully clothed" in backend.prompts[0]
+
+
+async def test_a_partner_act_is_never_redone_for_having_two_faces() -> None:
+    """S8.12 with S8.11: "her being penetrated from behind" names nobody, but a man is in it by request."""
+    backend, meter, faces = _Recorder(), _Kinds(), _Faces()  # any count asked for would fail: the list is empty
+
+    service = _checked_service("her on the kitchen table, being penetrated from behind", faces, backend, meter)
+    persona = PersonaConfig(mode="intimate", appearance="woman, 36 years old", face_key="birch")
+    chunks = [c async for c in service.stream_chunks(_say("pic of you getting pounded on the table"), persona, intimate_allowed=True)]
+
+    assert [c.type.value for c in chunks] == ["image", "done"]
+    assert faces.seen == [] and backend.configs[0].with_partner
+
+
+def _intent_of(scene: str):  # noqa: ANN202
+    from src.services.media_intent import MediaIntent
+
+    return MediaIntent(kind="image", scene=scene, guard_text=scene, explicit_text=scene, of_companion=True,
+                       understood_by="model")
+
+
+async def test_lingerie_from_an_earlier_turn_does_not_dress_this_act() -> None:
+    """S8.12: only this message decides whether something to wear was asked for, not the turns the rules read."""
+    from src.services.media_intent import MediaIntent
+
+    backend = _Recorder()
+    asked, scene = "send a pic of you giving a blowjob", "her giving a blowjob"
+    intent = MediaIntent(kind="image", scene=scene, guard_text=f"show me your new lingerie\n{asked}\n{scene}",
+                         explicit_text=f"{asked}\n{scene}", of_companion=True, understood_by="model")
+    persona = PersonaConfig(mode="intimate", appearance="woman, 36 years old")
+
+    [c async for c in _reading_service(intent, backend).stream_chunks(_say(asked), persona, intimate_allowed=True)]
+
+    assert backend.configs[0].nude and backend.configs[0].with_partner

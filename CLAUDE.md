@@ -572,6 +572,13 @@ still starts "adult over 25 ... mature adult body" and the local generator alway
 picture is explicit is decided by **this request** (`MediaIntent.explicit_text`: last message + scene), never by earlier turns;
 the refusal rules still read the wider `guard_text`. **The image model decides how explicit a picture can be**: base SD 1.5
 draws lingerie for "naked". Name the local model with `LOCAL_IMAGE_CHECKPOINT` (+ `LOCAL_IMAGE_WIDTH/HEIGHT/STEPS`).
+**As asked (S8.12):** the scene line softens explicit requests (an act without "naked", no man named, "riding him" as a horse), so
+`media_policy.explicit_details(asked, scene)` restates the nudity, the act and the partner first, from **the user's last message**
+plus the scene (only the message can ask for something to wear: a scene adds lingerie on its own). It sets `nude` (backend avoids
+clothes, `NUDE_AVOID`, and the clothing parts of the scene are dropped: a word in the prompt beats the same word in the avoid
+list) and `with_partner` (no "multiple people" avoided, no twice-check). A describer that refuses a sexual request
+keeps the model's "picture" decision, with the request as the scene. Measure with `scripts/explicit_scene_eval.py <model>` (8/24 to
+48/48 on 2026-12-16); new sexual words go in both lists of `test_media_policy.py`.
 **Her face (S8.7):** `comfyui/sdxl-face` runs `image_providers/comfyui_image_provider.py` on ComfyUI (Draw Things' API cannot take
 a face reference) with IP-Adapter Plus Face and a close crop of her portrait (`assets/faces/<avatar_key>.jpg`, made by
 `scripts/make_face_crops.py`; a whole portrait copied its clothes and background). `PersonaConfig.face_key` carries the key;
