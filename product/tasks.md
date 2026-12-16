@@ -417,7 +417,7 @@ every finished image; defaults split by verification.*
 | S8.9 | Production: pictures are made on hosted GPUs, fast and metered, not on a developer's Mac | `TODO` |
 | S8.10 | Production: every model and add-on used for pictures is licensed for commercial use | `TODO` |
 | S8.11 | As a user, a picture of her never shows her twice: it is caught and made again, not sent | `DONE` |
-| S8.12 | As a verified adult, an explicit or hardcore picture shows what I asked for, measured on a labelled set | `TODO` |
+| S8.12 | As a verified adult, an explicit or hardcore picture shows what I asked for, measured on a labelled set | `DONE` |
 | S8.13 | Production: a picture with bad anatomy or the wrong scene is caught and redone, not sent | `TODO` |
 | S8.14 | As a user, a picture of her with a partner never shows her twice | `TODO` |
 
