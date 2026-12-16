@@ -416,8 +416,9 @@ every finished image; defaults split by verification.*
 | S8.8 | Production: her face matches closely enough, measured, with tools we may use commercially | `TODO` |
 | S8.9 | Production: pictures are made on hosted GPUs, fast and metered, not on a developer's Mac | `TODO` |
 | S8.10 | Production: every model and add-on used for pictures is licensed for commercial use | `TODO` |
-| S8.11 | Production: a broken picture (extra person, bad anatomy, wrong scene) is caught and redone, not sent | `TODO` |
+| S8.11 | As a user, a picture of her never shows her twice: it is caught and made again, not sent | `TODO` |
 | S8.12 | Production: explicit requests are described as asked, measured on a labelled set | `TODO` |
+| S8.13 | Production: a picture with bad anatomy or the wrong scene is caught and redone, not sent | `TODO` |
 
 - **S8.1 AC**: "i want a sexy pic from you", "can I have a selfie", "could you take a photo of yourself" are image requests;
   "I get the picture" and "take a look at this picture" are not; no reply ever contains a bracketed fake image
@@ -445,7 +446,16 @@ every finished image; defaults split by verification.*
   IP-Adapter and the image encoder; anything not cleared for commercial use is replaced before launch
 - **S8.11 AC** (production; measured 2026-12-16 with the face reference: a second copy of her in ~1 of 4 pictures, square or
   tall, and "two women" in the avoid list did not prevent it; earlier an unrequested second person):
-  an automatic check (person count, the scene asked for) with one retry; failures are counted, never shown
+  a finished picture of her alone (no other person, partner act or mirror asked for) with more than one face is made again
+  once; if that fails too nothing is shown and she says so; a retry is metered as `image_retry` (priced, not counted
+  against the user's picture allowance); a detector that cannot tell shows the picture (quality, not safety); detector
+  licensed for commercial use (OpenCV YuNet, MIT); measured live. **Measured 2026-12-16:** 4 of 16 pictures had a second
+  person (her twice, or an unrequested man), all caught; one false alarm (a face in a wall picture) fixed by ignoring faces
+  under half her width; in the app, 19 pictures of her: 3 redone, 1 withheld after two failures ("nude on the bed"), partner
+  acts passed unchecked. A withheld picture costs the user ~3 minutes of waiting
+- **S8.13 AC** (production; split from S8.11): bad anatomy (hands, limbs) and a scene that is not what was asked are caught
+  by an automatic check with one retry; failures counted, never shown; a commercially licensed model, measured on a
+  labelled set of generated pictures
 - **S8.12 AC** (production; the reader turned "make it porno" into red lingerie): a labelled set of explicit requests,
   scored on whether the scene says what was asked; a bigger or better-instructed model if the score is low
 - **S8.6 AC** (owner, 2026-12-16, after SDXL took ~2 min a picture): the local server can be sent a speed add-on (LoRA

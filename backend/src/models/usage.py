@@ -11,7 +11,9 @@ from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field
 
-UsageKind = Literal["chat", "image", "video", "memory_extraction", "session_summary", "media_intent"]
+UsageKind = Literal[
+    "chat", "image", "video", "memory_extraction", "session_summary", "media_intent", "image_retry"
+]
 
 #: One micro-dollar is 1e-6 USD. Integers avoid float drift when summing millions of events.
 MICROS_PER_USD = 1_000_000

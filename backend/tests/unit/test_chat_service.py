@@ -4,7 +4,7 @@ from collections.abc import AsyncIterator
 
 import pytest
 
-from src.models.chat import ChatMessage, ChatRequest, ChatRole
+from src.models.chat import ChatMessage, ChatRequest, ChatRole, StreamChunk
 from src.personas.base import PersonaConfig
 from src.services.chat_service import ChatService
 from src.services.image_providers.base import ImageGenerationConfig, ImageGenerationProvider
@@ -1068,3 +1068,92 @@ async def test_a_picture_the_plan_or_allowance_does_not_cover_is_answered_not_ma
 
     assert asked == ["image"] and backend.prompts == []
     assert [(c.type.value, c.content) for c in chunks] == [("token", "You've had all your pictures for today."), ("done", None)]
+
+
+class _Faces:
+    """A face counter that answers from a script, one answer per picture."""
+
+    def __init__(self, *counts: int | None) -> None:
+        self.counts = list(counts)
+        self.seen: list[str] = []
+
+    async def count_faces(self, image_url: str) -> int | None:
+        self.seen.append(image_url)
+        return self.counts.pop(0)
+
+
+class _Kinds:
+    def __init__(self) -> None:
+        self.kinds: list[str] = []
+
+    async def record(self, kind, context, catalog_id, **_: int) -> None:  # noqa: ANN001
+        self.kinds.append(kind)
+
+
+def _checked_service(scene: str, faces: _Faces, backend: "_Recorder", meter: "_Kinds", *, of_her: bool = True) -> ChatService:
+    from src.services.media_intent import MediaIntent
+    from src.services.picture_check import PictureCheck
+    from src.services.safety.output_checker import UncheckedLocalImages
+
+    intent = MediaIntent(kind="image", scene=scene, guard_text=scene, explicit_text=scene, of_companion=of_her,
+                         understood_by="model")
+    return ChatService(
+        _FixedResolver(_RecordingProvider(), is_uncensored=True), UncensoredSafetyGuard(), backend,  # type: ignore[arg-type]
+        ImageContentGuard(UncheckedLocalImages()), _StubVideoResolver(), VideoContentGuard(),  # type: ignore[arg-type]
+        media_intent=_Intent(intent), usage=meter, picture_check=PictureCheck(faces),  # type: ignore[arg-type]
+    )
+
+
+async def _picture_turn(service: ChatService) -> list[StreamChunk]:
+    persona = PersonaConfig(mode="intimate", appearance="woman, 36 years old", face_key="birch")
+    return [c async for c in service.stream_chunks(_say("send a pic"), persona, intimate_allowed=True)]
+
+
+@pytest.mark.parametrize("scene", ["her at the beach", "her naked on the bed, legs apart", "her nude in the shower",
+                                   "full nude, showing her ass", "her in lingerie on the sofa"])
+async def test_a_picture_of_her_twice_is_made_again_and_the_retry_is_metered_apart(scene: str) -> None:
+    """S8.11: ~1 in 4 pictures showed her twice (live, explicit ones too: a man added to "naked on the bed").
+    A retry costs us, not the user's daily allowance (kind image_retry), and stays explicit."""
+    backend, meter, faces = _Recorder(), _Kinds(), _Faces(2, 1)
+
+    chunks = await _picture_turn(_checked_service(scene, faces, backend, meter))
+
+    assert [c.type.value for c in chunks] == ["image", "done"]
+    assert len(backend.prompts) == 2 and backend.prompts[0] == backend.prompts[1]
+    assert backend.configs[0].explicit_allowed == backend.configs[1].explicit_allowed, "the retry is the same picture"
+    assert meter.kinds == ["image", "image_retry"]
+
+
+@pytest.mark.parametrize("scene", ["her at the beach", "her naked on the bed"])
+async def test_twice_wrong_is_never_shown_and_she_says_so(scene: str) -> None:
+    from src.services.picture_check import PICTURE_FAILED
+
+    backend, meter, faces = _Recorder(), _Kinds(), _Faces(2, 3)
+
+    chunks = await _picture_turn(_checked_service(scene, faces, backend, meter))
+
+    assert [(c.type.value, c.content) for c in chunks] == [("token", PICTURE_FAILED), ("done", None)]
+    assert len(backend.prompts) == 2, "one retry, never more"
+
+
+@pytest.mark.parametrize("count", [0, 1, None])
+async def test_one_face_no_face_or_cannot_tell_is_shown_first_time(count: int | None) -> None:
+    backend, meter, faces = _Recorder(), _Kinds(), _Faces(count)
+
+    chunks = await _picture_turn(_checked_service("her at the beach", faces, backend, meter))
+
+    assert [c.type.value for c in chunks] == ["image", "done"]
+    assert len(backend.prompts) == 1 and meter.kinds == ["image"]
+
+
+@pytest.mark.parametrize(("scene", "of_her"), [("you and me at the beach", True), ("her in front of a mirror", True),
+                                               ("her giving a blowjob", True), ("her riding him", True),
+                                               ("her having sex on the bed", True), ("two women kissing, naked", True),
+                                               ("a sunset over the sea", False)])
+async def test_pictures_that_may_hold_more_faces_are_not_checked(scene: str, of_her: bool) -> None:
+    backend, meter, faces = _Recorder(), _Kinds(), _Faces()  # any count asked for would fail: the list is empty
+
+    chunks = await _picture_turn(_checked_service(scene, faces, backend, meter, of_her=of_her))
+
+    assert [c.type.value for c in chunks] == ["image", "done"]
+    assert faces.seen == [] and len(backend.prompts) == 1

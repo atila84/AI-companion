@@ -9,6 +9,7 @@ without touching the route or service code.
 from collections.abc import Awaitable, Callable
 from datetime import timedelta
 from functools import lru_cache
+from pathlib import Path
 
 from uuid import UUID
 
@@ -64,6 +65,7 @@ from src.services.email.mailer import Mailer, shared_mailer
 from src.services.billing.providers import build_billing_provider
 from src.services.billing.service import BillingService
 from src.services.usage.free_tier import FreeTierPolicy
+from src.services.picture_check import PictureCheck, YuNetFaceCounter
 from src.services.usage.fair_use import FairUseService
 from src.repositories.usage_repository import UsageRepository, usage_scope
 from src.services.usage.meter import DbUsageLog, UsageMeter
@@ -223,7 +225,15 @@ def get_chat_service(
         crisis_log=crisis_log,
         usage=usage,
         media_intent=MediaIntentReader(usage) if settings.media_intent_enabled else None,
+        picture_check=get_picture_check(settings.face_detector_model, settings.face_detector_min_score)
+        if settings.picture_check_enabled else None,
     )
+
+
+@lru_cache
+def get_picture_check(model_path: Path, min_score: float) -> PictureCheck:
+    """Return the process-wide picture check (S8.11). Raises at the first request if the detector model is missing."""
+    return PictureCheck(YuNetFaceCounter(model_path, min_score))
 
 
 @lru_cache

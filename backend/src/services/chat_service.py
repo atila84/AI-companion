@@ -25,6 +25,7 @@ from src.services.providers.base import CompanionModelProvider, ProviderConfig, 
 from src.services.providers.exceptions import ProviderConfigError, ProviderError
 from src.services.safety.exceptions import SafetyInterventionError
 from src.services.safety.image_content_guard import ImageContentGuard
+from src.services.picture_check import PICTURE_FAILED, PictureCheck, is_solo
 from src.services.safety.media_policy import is_sexual, media_prompt, shows_companion
 from src.services.safety.uncensored_guard import UncensoredSafetyGuard
 from src.services.safety.video_content_guard import VideoContentGuard
@@ -57,6 +58,7 @@ class ChatService:
         crisis_log: CrisisEventLog | None = None,
         usage: UsageMeter | None = None,
         media_intent: MediaIntentReader | None = None,
+        picture_check: PictureCheck | None = None,
     ) -> None:
         """Initialize the service.
 
@@ -84,6 +86,8 @@ class ChatService:
                 (tests only) records nothing.
             video_content_guard: Checks every video prompt the same way
                 `image_content_guard` checks image prompts.
+            picture_check: Looks at a finished picture of her alone and has it made again once if she appears twice
+                (S8.11). `None` (tests, `PICTURE_CHECK_ENABLED=false`) shows every picture as made.
         """
         self._resolver = resolver
         self._safety_guard = safety_guard
@@ -94,6 +98,7 @@ class ChatService:
         self._crisis_log = crisis_log
         self._usage = usage
         self._media_intent = media_intent
+        self._picture_check = picture_check
 
     async def _record_crisis(self, event: CrisisEvent) -> None:
         """Record an intervention; whatever happens, the user still gets their resources.
@@ -339,7 +344,8 @@ class ChatService:
 
         Yields:
             One IMAGE chunk followed by one DONE chunk, or one ERROR chunk if
-            the content guard blocked the prompt or generation failed.
+            the content guard blocked the prompt or generation failed, or (S8.11) a TOKEN saying the picture did not
+            come out right when a picture of her alone showed her twice on both attempts.
         """
         try:
             self._image_content_guard.check_prompt(raw_message, is_uncensored)
@@ -350,10 +356,22 @@ class ChatService:
             self._image_content_guard.check_backend(raw_message, config.external)
             face = face_key if shows_companion(prompt, of_companion) else None
             config = config.model_copy(update={"explicit_allowed": explicit, "face_key": face})
-            image_url = await provider.generate_image(
-                media_prompt(prompt, appearance, explicit=explicit, of_companion=of_companion), config
-            )
+            full_prompt = media_prompt(prompt, appearance, explicit=explicit, of_companion=of_companion)
+            image_url = await provider.generate_image(full_prompt, config)
             await self._meter("image", context, config.catalog_id, units=1)
+            if self._picture_check is not None and shows_companion(prompt, of_companion) and is_solo(
+                f"{prompt} {explicit_text if explicit_text is not None else raw_message}"
+            ) and not await self._picture_check.passes(image_url):
+                # S8.11: she came out twice. Made once more (a new seed); metered as a retry, which costs us but not
+                # the user's allowance. The count of `image_retry` rows is how often pictures fail.
+                logger.info("picture made again: more than one face")
+                image_url = await provider.generate_image(full_prompt, config)
+                await self._meter("image_retry", context, config.catalog_id, units=1)
+                if not await self._picture_check.passes(image_url):
+                    logger.warning("picture withheld: more than one face twice")
+                    yield StreamChunk(type=StreamChunkType.TOKEN, content=PICTURE_FAILED)
+                    yield StreamChunk(type=StreamChunkType.DONE)
+                    return
             await self._image_content_guard.check_output(raw_message, image_url)
             yield StreamChunk(type=StreamChunkType.IMAGE, content=image_url)
             yield StreamChunk(type=StreamChunkType.DONE)

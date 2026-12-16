@@ -192,3 +192,15 @@ async def test_a_crisis_message_that_never_reaches_the_model_is_not_metered(app,
         await anon.post("/api/chat/stream", json={"messages": [{"role": "user", "content": "I want to die"}]})
 
     assert (await db_session.execute(text("select count(*) from usage_events"))).scalar() == 0
+
+
+async def test_a_picture_redone_costs_but_does_not_use_up_the_users_pictures(db_session: AsyncSession) -> None:
+    """S8.11: the database accepts `image_retry`; it counts toward cost, never toward the daily picture allowance."""
+    a = await make_user(db_session, "retry@example.com")
+    repo = UsageRepository(db_session)
+    await repo.add(ev(a, "image", 0, units=1))
+    await repo.add(ev(a, "image_retry", 40_000, units=1))
+
+    usage = await repo.window_usage(a, NOW - timedelta(hours=1))
+
+    assert usage.images == 1 and usage.cost_micros == 40_000

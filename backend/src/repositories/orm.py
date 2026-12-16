@@ -369,7 +369,7 @@ class UsageEventRow(Base):
 
     __table_args__ = (
         CheckConstraint(
-            "kind IN ('chat','image','video','memory_extraction','session_summary','media_intent')", name="kind_valid"
+            "kind IN ('chat','image','video','memory_extraction','session_summary','media_intent','image_retry')", name="kind_valid"
         ),
         CheckConstraint("input_tokens >= 0 AND output_tokens >= 0 AND units >= 0 AND cost_micros >= 0", name="non_negative"),
         # "Cost per user for a period" is the headline query (S4.2.1), so this index is its whole point.

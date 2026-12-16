@@ -579,6 +579,10 @@ a face reference) with IP-Adapter Plus Face and a close crop of her portrait (`a
 is `services/comfyui_client.py`, shared with video. **Guidance (cfg) must stay above 1**: at exactly 1 (the DMD2 default) the
 sampler skips the negative prompt, so the youth terms were sent and ignored (found 2026-12-16); settings refuse it and a test pins
 the shipped workflows. Model files and licences: `backend/workflows/README.md` (not cleared for commercial use, S8.10).
+**Her twice (S8.11):** `services/picture_check.py` counts faces (OpenCV YuNet, `assets/models/`) in a finished picture of her
+alone (`is_solo`: no partner, mirror or other person asked for); more than one face of comparable size means one retry, metered
+`image_retry` (priced, not counted against the daily picture allowance), and a second failure shows nothing and says so. It is
+quality, not safety: a detector that cannot tell shows the picture. Measured 2026-12-16: 4 of 16 pictures had a second person.
 Every prompt with a person in it goes through `adult_prompt`, and the local generator's `ALWAYS_AVOID` cannot be configured
 away. The default image backend is local and **never falls back to an outside one**; mark any backend that sends text
 elsewhere `external=True`. The UI keeps the model choice (`useModelSelection`) and does not auto-load saved outside media

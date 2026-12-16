@@ -573,6 +573,11 @@ class Settings(BaseSettings):
     comfyui_image_timeout_seconds: int = Field(default=180, gt=0)
     #: S8.7: face crops of the shipped portraits, `<avatar_key>.jpg` (`scripts/make_face_crops.py`).
     companion_faces_dir: Path = Path("assets/faces")
+    #: S8.11: count faces in a finished picture of her alone and make it again once if she appears twice.
+    picture_check_enabled: bool = True
+    #: OpenCV's YuNet face detector (MIT, from opencv/opencv_zoo, sha256 8f2383e4...52fa4).
+    face_detector_model: Path = Path("assets/models/face_detection_yunet_2023mar.onnx")
+    face_detector_min_score: float = Field(default=0.8, gt=0, lt=1)
     default_video_model_id: str = "comfyui/ltx-video"
     video_model_catalog: list[VideoCatalogEntry] = Field(default_factory=_default_video_catalog)
 

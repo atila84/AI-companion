@@ -100,7 +100,7 @@ class UsageMeter:
             logger.error("usage event NOT recorded: %s", type(exc).__name__)
 
     def _price(self, kind: UsageKind, catalog_id: str | None, tin: int, tout: int, units: int) -> Priced:
-        if kind == "image":
+        if kind in ("image", "image_retry"):  # a retry (S8.11) costs a whole picture
             return self._pricing.image(catalog_id, units)
         if kind == "video":
             return self._pricing.video(catalog_id, units)

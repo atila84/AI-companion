@@ -12,3 +12,5 @@ alembic
 argon2-cffi
 email-validator
 cryptography
+opencv-python-headless
+numpy
