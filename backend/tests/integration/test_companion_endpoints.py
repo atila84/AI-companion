@@ -88,13 +88,14 @@ async def starter_id(client: httpx.AsyncClient, slug: str) -> str:
 # --- starters -------------------------------------------------------------------
 
 
-async def test_starters_are_public_and_cover_every_mode(app) -> None:
+async def test_starters_are_public(app) -> None:
+    """S8.15: four characters (companionship and roleplay) plus the hidden default; no intimate starter ships."""
     async with make_client(app) as anonymous:
         response = await anonymous.get("/api/personas/starters")
 
     assert response.status_code == 200
-    assert {p["default_mode"] for p in response.json()} == {"companionship", "roleplay", "intimate"}
-    assert {p["slug"] for p in response.json()} >= {"companion", "storyteller", "romantic-partner"}
+    assert {p["slug"] for p in response.json()} == {"companion", "mara", "nora", "iris", "zara"}
+    assert {p["default_mode"] for p in response.json()} == {"companionship", "roleplay"}
 
 
 # --- companions -----------------------------------------------------------------
@@ -116,17 +117,17 @@ async def test_first_listing_creates_the_default_companion_once(client: httpx.As
 
 async def test_patch_changes_name_persona_and_mode(client: httpx.AsyncClient) -> None:
     companion = (await client.get("/api/companions")).json()[0]
-    storyteller = await starter_id(client, "storyteller")
+    iris = await starter_id(client, "iris")
 
     response = await client.patch(
         f"/api/companions/{companion['id']}",
-        json={"name": "Nova", "persona_id": storyteller, "mode": "roleplay"},
+        json={"name": "Nova", "persona_id": iris, "mode": "roleplay"},
         headers=csrf(client),
     )
 
     assert response.status_code == 200
     body = response.json()
-    assert (body["name"], body["mode"], body["persona"]["slug"]) == ("Nova", "roleplay", "storyteller")
+    assert (body["name"], body["mode"], body["persona"]["slug"]) == ("Nova", "roleplay", "iris")
     assert (await client.get("/api/companions")).json()[0]["name"] == "Nova", "persisted"
 
 
@@ -183,7 +184,7 @@ async def test_anonymous_chat_gets_the_default_persona(app) -> None:
     assert recorder.persona == PersonaConfig()
 
 
-async def test_signed_in_chat_uses_the_companions_persona_and_mode(app, client: httpx.AsyncClient) -> None:
+async def test_signed_in_chat_uses_the_companions_persona_and_mode(app, client: httpx.AsyncClient, intimate_starter: str) -> None:
     from tests.integration.conftest import verify_everyone
 
     verify_everyone(app)
@@ -192,7 +193,7 @@ async def test_signed_in_chat_uses_the_companions_persona_and_mode(app, client: 
     companion = (await client.get("/api/companions")).json()[0]
     await client.patch(
         f"/api/companions/{companion['id']}",
-        json={"persona_id": await starter_id(client, "romantic-partner"), "mode": "intimate", "name": "Nova"},
+        json={"persona_id": await starter_id(client, intimate_starter), "mode": "intimate", "name": "Nova"},
         headers=csrf(client),
     )
 
@@ -228,31 +229,31 @@ async def test_a_garbage_session_cookie_falls_back_to_anonymous_instead_of_faili
     assert recorder.persona == PersonaConfig()
 
 
-async def test_picking_the_storyteller_changes_who_answers_the_next_chat(app, client: httpx.AsyncClient) -> None:
+async def test_picking_a_roleplay_starter_changes_who_answers_the_next_chat(app, client: httpx.AsyncClient) -> None:
     """S2.5.1: one PATCH with only `persona_id` renames, re-tiers and re-voices the companion."""
     recorder = RecordingChat()
     app.dependency_overrides[get_chat_service] = lambda: recorder
     companion = (await client.get("/api/companions")).json()[0]
 
     response = await client.patch(
-        f"/api/companions/{companion['id']}", json={"persona_id": await starter_id(client, "storyteller")}, headers=csrf(client)
+        f"/api/companions/{companion['id']}", json={"persona_id": await starter_id(client, "iris")}, headers=csrf(client)
     )
 
     assert response.status_code == 200
-    assert (response.json()["name"], response.json()["mode"]) == ("Storyteller", "roleplay")
+    assert (response.json()["name"], response.json()["mode"]) == ("Iris", "roleplay")
     await client.post("/api/chat/stream", json={"messages": [{"role": "user", "content": "hi"}]})
     assert recorder.persona is not None and recorder.persona.mode == "roleplay"
-    assert "game master" in compose_system_prompt(recorder.persona) and "Your name is Storyteller." in compose_system_prompt(recorder.persona)
+    assert "interactive mysteries" in compose_system_prompt(recorder.persona) and "Your name is Iris." in compose_system_prompt(recorder.persona)
 
 
-async def test_picking_the_romantic_starter_alone_does_not_enter_the_intimate_tier(app, client: httpx.AsyncClient) -> None:
+async def test_picking_the_romantic_starter_alone_does_not_enter_the_intimate_tier(app, client: httpx.AsyncClient, intimate_starter: str) -> None:
     from tests.integration.conftest import verify_everyone
 
     verify_everyone(app)
     companion = (await client.get("/api/companions")).json()[0]
 
     picked = await client.patch(
-        f"/api/companions/{companion['id']}", json={"persona_id": await starter_id(client, "romantic-partner")}, headers=csrf(client)
+        f"/api/companions/{companion['id']}", json={"persona_id": await starter_id(client, intimate_starter)}, headers=csrf(client)
     )
     confirmed = await client.patch(f"/api/companions/{companion['id']}", json={"mode": "intimate"}, headers=csrf(client))
 

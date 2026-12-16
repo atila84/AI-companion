@@ -31,7 +31,6 @@ import * as sessions from "./api/sessionClient";
 import * as age from "./api/ageClient";
 import * as memory from "./api/memoryClient";
 import { ApiError } from "./api/http";
-import { LOOKS } from "./pages/CreatePage";
 import * as usage from "./api/usageClient";
 
 const persona = (slug: string, vibe: string, extra: Partial<Persona> = {}): Persona => ({
@@ -353,8 +352,8 @@ describe("creating a character", () => {
     }
     await userEvent.type(screen.getByLabelText("Backstory"), "Keeps a lighthouse.");
     await userEvent.click(screen.getByRole("button", { name: "Continue" }));
-    await userEvent.click(screen.getByRole("button", { name: "Face 4" }));
-    await userEvent.click(screen.getByRole("button", { name: "Continue" }));
+    // S8.15: no face step while there are no preset faces.
+    expect(screen.queryByRole("group", { name: "Face" })).toBeNull();
     expect(screen.getByRole("button", { name: "Meet them" })).toBeDisabled();
     await userEvent.type(screen.getByLabelText("Name"), "Vi");
     await userEvent.click(screen.getByRole("button", { name: "Meet Vi" }));
@@ -364,7 +363,7 @@ describe("creating a character", () => {
     await toTheEnd();
     await waitFor(() => expect(sessions.createSession).toHaveBeenCalledWith(undefined, "c-vi"));
     expect(companions.createPersona).toHaveBeenCalledWith({
-      name: "Vi", backstory: "Keeps a lighthouse.", personality: "Playful and mischievous.", tone: "Witty.", system_text: "", avatar_key: LOOKS[3],
+      name: "Vi", backstory: "Keeps a lighthouse.", personality: "Playful and mischievous.", tone: "Witty.", system_text: "", avatar_key: "",
     });
   });
 

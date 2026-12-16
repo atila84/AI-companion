@@ -20,7 +20,7 @@ def _data_uri(image: np.ndarray) -> str:
     return "data:image/png;base64," + base64.b64encode(encoded.tobytes()).decode()
 
 
-def _face(key: str = "birch") -> np.ndarray:
+def _face(key: str = "mara") -> np.ndarray:
     image = cv2.imread(str(FACES / f"{key}.jpg"))
     assert image is not None
     return cv2.resize(image, (384, 384))
@@ -52,7 +52,7 @@ async def test_a_small_face_in_the_background_is_not_her_twice(counter: YuNetFac
     """Found live: a framed picture on a cafe wall (0.21 of her width) was counted, and a good picture redone."""
     canvas = np.full((384, 768, 3), 200, dtype=np.uint8)
     canvas[:, :384] = _face()
-    canvas[40:136, 500:596] = cv2.resize(_face("coral"), (96, 96))
+    canvas[40:136, 500:596] = cv2.resize(_face("nora"), (96, 96))
     assert await counter.count_faces(_data_uri(canvas)) == 1
 
 

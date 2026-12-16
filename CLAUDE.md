@@ -177,7 +177,7 @@ omitted; `CompanionService.resolve` is the only way from a client id to a compan
 Pinned by `tests/integration/test_several_companions.py` and the `nothing_leaks_between_companions` recall scenario.
 The web app never creates a default companion; only callers that omit `companion_id` still do.
 
-**Characters (S7.3).** Eight starters (all women, 26 to 41, fictional) carry `tagline`, `vibe`, `greeting`, `avatar_key`, `age` and
+**Characters (S7.3, S8.15).** Four starters (Mara, Nora, Iris, Zara: women 27 to 34, fictional; owner 2026-12-17: a few done well) carry `tagline`, `vibe`, `greeting`, `avatar_key`, `age` and
 `appearance`. **None of it reaches the system prompt**: the first five are display only, and `appearance` (not public) only goes
 into pictures of the companion (`media_policy.media_prompt`). `avatar_key` names a file in `frontend/public/portraits/`, never a
 URL; the database refuses an age under 21. A visitor tries one with `persona_slug` on a stateless chat: a slug only, never text,
@@ -250,7 +250,8 @@ chunk**, so a reload never loses either. Saved mode needs a session and the CSRF
 
 `MemoryMoments` shows what was just learned by **reading stored facts after the reply** (a few polls, then it stops): never await
 extraction or add it to the stream. Nothing is shown while memory is paused or when the starting point could not be read.
-`CreatePage` writes a persona; its face is a preset (`personas/looks.py`, mirrored in `CreatePage.LOOKS`) and `appearance` is always
+`CreatePage` writes a persona; its face is a preset (`personas/looks.py`, mirrored in `CreatePage.LOOKS`: **none since S8.15**, so the
+face step is hidden and a written character is drawn without a fixed face) and `appearance` is always
 our text, never the user's. The first custom character is free (`FREE_CUSTOM_PERSONAS`). `ChatProblem` turns a refusal code into the
 one useful next step. **Fact extraction is measured, not assumed**: `scripts/extraction_bench.py <model> [rounds]`. Worked examples
 (`ModelCatalogEntry.extraction_examples`) took llama-3.1-8b from 64% to 83% on unseen sentences and made dolphin-llama3 invent facts

@@ -120,3 +120,19 @@ def quiet_usage_meter() -> "InMemoryUsageLog":
     app.dependency_overrides[get_usage_meter] = lambda: UsageMeter(UsagePricing(get_settings()), log)
     yield log
     app.dependency_overrides.pop(get_usage_meter, None)
+
+
+@pytest.fixture
+async def intimate_starter(db_session: AsyncSession) -> str:
+    """A starter whose default mode is intimate, for this test only; returns its slug.
+
+    None ships since S8.15 (four companionship/roleplay starters), but the rules still have to hold for one that comes
+    back: picking it never enters the 18+ tier by itself, and a companion playing it is gated. Written in the test's own
+    transaction, so it is rolled back with everything else (its own connection deadlocked against that transaction).
+    """
+    await db_session.execute(text(
+        "INSERT INTO personas (id, slug, name, backstory, personality, default_mode) VALUES "
+        "(gen_random_uuid(), 'test-intimate', 'Romantic Partner', 'An attentive partner.', 'Affectionate.', 'intimate')"
+    ))
+    await db_session.flush()
+    return "test-intimate"

@@ -8,15 +8,15 @@ import { openChatWith } from "../state/startChat";
 const FEELINGS = ["Warm", "Calm", "Playful", "Adventurous"];
 const TRAITS = ["Curious", "Protective", "Mischievous", "Thoughtful"];
 const VOICES = ["Gentle", "Witty", "Direct", "Poetic"];
-/** Must match `backend/src/personas/looks.py`. */
-export const LOOKS = ["amber", "birch", "coral", "dusk", "dune"];
+/** Must match `backend/src/personas/looks.py`: none for now (S8.15), so written characters have no fixed face. */
+export const LOOKS: string[] = [];
 
 const QUESTIONS = [
   "What should it feel like to talk to them?",
   "Who are they underneath?",
   "How do they speak?",
   "Where do they come from?",
-  "How do you picture them?",
+  ...(LOOKS.length ? ["How do you picture them?"] : []),
   "What are they called?",
 ];
 const LAST = QUESTIONS.length - 1;
@@ -48,7 +48,7 @@ export function CreatePage(): React.JSX.Element {
   const [trait, setTrait] = useState(TRAITS[0]);
   const [voice, setVoice] = useState(VOICES[0]);
   const [story, setStory] = useState("");
-  const [look, setLook] = useState(LOOKS[0]);
+  const [look, setLook] = useState(LOOKS[0] ?? "");
   const [name, setName] = useState("");
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<{ text: string; upgrade: boolean } | null>(null);
@@ -107,7 +107,7 @@ export function CreatePage(): React.JSX.Element {
             <textarea aria-label="Backstory" rows={5} maxLength={4000} value={story} onChange={(e) => setStory(e.target.value)}
               placeholder="A lighthouse keeper who collects lost letters. (Optional)" />
           )}
-          {step === 4 && (
+          {LOOKS.length > 0 && step === 4 && (
             <div className="looks" role="group" aria-label="Face">
               {LOOKS.map((key, i) => (
                 <button key={key} type="button" aria-pressed={key === look} aria-label={`Face ${i + 1}`} onClick={() => setLook(key)}>

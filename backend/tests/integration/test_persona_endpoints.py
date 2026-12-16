@@ -236,7 +236,7 @@ async def anon(app) -> AsyncIterator[httpx.AsyncClient]:
 
 
 async def test_a_shared_character_is_seen_by_anyone_with_the_link_and_nothing_more(ada, anon) -> None:
-    persona = (await create(ada, backstory="A retired starship captain.", system_text="Hums sea shanties.", avatar_key="dusk")).json()
+    persona = (await create(ada, backstory="A retired starship captain.", system_text="Hums sea shanties.")).json()
     assert persona["share_token"] is None
 
     shared = await share(ada, persona["id"])
@@ -248,7 +248,7 @@ async def test_a_shared_character_is_seen_by_anyone_with_the_link_and_nothing_mo
     assert seen.status_code == 200
     assert seen.json() == {
         "name": "Captain Vega", "backstory": "A retired starship captain.", "personality": "", "tone": "",
-        "system_text": "Hums sea shanties.", "default_mode": "companionship", "avatar_key": "dusk",
+        "system_text": "Hums sea shanties.", "default_mode": "companionship", "avatar_key": "",
     }, "exactly what a copy contains: no id, no author, no appearance"
 
 
@@ -327,7 +327,7 @@ async def test_a_link_is_judged_again_on_every_read(app, ada, anon, db_session: 
 
 async def test_a_visitor_makes_a_shared_character_their_own(app, ada) -> None:
     """AC (S5.2): signed up from the link, the visitor gets an independent copy and can talk to it."""
-    original = (await create(ada, backstory="A retired starship captain.", default_mode="roleplay", avatar_key="amber")).json()
+    original = (await create(ada, backstory="A retired starship captain.", default_mode="roleplay")).json()
     token = (await share(ada, original["id"])).json()["share_token"]
 
     bea = await signed_in(app, "bea@example.com")
@@ -337,7 +337,7 @@ async def test_a_visitor_makes_a_shared_character_their_own(app, ada) -> None:
         copy = copied.json()
         assert copy["id"] != original["id"] and copy["share_token"] is None
         assert (copy["name"], copy["backstory"], copy["default_mode"], copy["avatar_key"]) == (
-            "Captain Vega", "A retired starship captain.", "roleplay", "amber")
+            "Captain Vega", "A retired starship captain.", "roleplay", "")
         assert [p["id"] for p in (await bea.get("/api/personas/mine")).json()] == [copy["id"]]
 
         companion = await bea.post("/api/companions", json={"persona_id": copy["id"]}, headers=csrf(bea))
@@ -512,14 +512,14 @@ def site(app, tmp_path):
 
 
 async def test_a_shared_link_unfurls_with_its_character(site, ada, anon) -> None:
-    _, token = await shared_token(ada, backstory='A retired "starship" captain <b>.', avatar_key="dusk")
+    _, token = await shared_token(ada, backstory='A retired "starship" captain <b>.')
     for path in (f"/shared/{token}", f"/shared/{token}/try"):
         response = await anon.get(path)
         assert response.status_code == 200 and response.headers["cache-control"] == "no-cache"
         html = response.text
         assert "<title>Captain Vega | Ember</title>" in html
         assert '<meta property="og:description" content="A retired &quot;starship&quot; captain &lt;b&gt;.">' in html
-        assert '<meta property="og:image" content="https://example.com/portraits/dusk.jpg">' in html
+        assert "og:image" not in html and 'name="twitter:card" content="summary"' in html, "no face, no picture (S8.15)"
         assert 'content="noindex"' in html, "previews, yes; search, no"
         assert '<script type="module" src="/assets/app.js"></script>' in html and '<div id="root"></div>' in html
 

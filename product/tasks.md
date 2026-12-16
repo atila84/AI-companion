@@ -420,6 +420,10 @@ every finished image; defaults split by verification.*
 | S8.12 | As a verified adult, an explicit or hardcore picture shows what I asked for, measured on a labelled set | `DONE` |
 | S8.13 | Production: a picture with bad anatomy or the wrong scene is caught and redone, not sent | `TODO` |
 | S8.14 | As a user, a picture of her with a partner never shows her twice | `TODO` |
+| S8.15 | As a user, I meet four characters done well instead of many done thinly | `TODO` |
+| S8.16 | As a user, every picture of my character shows her own face, trained for her, not copied from a photo | `TODO` |
+| S8.17 | As a user, my character looks and dresses like a companion, not a profile photo | `TODO` |
+| S8.18 | As a verified adult, a hardcore picture shows the position I asked for | `TODO` |
 
 - **S8.1 AC**: "i want a sexy pic from you", "can I have a selfie", "could you take a photo of yourself" are image requests;
   "I get the picture" and "take a look at this picture" are not; no reply ever contains a bracketed fake image
@@ -457,6 +461,20 @@ every finished image; defaults split by verification.*
 - **S8.14 AC** (found by S8.12's live run: her twice in 3 of 9 partner pictures; S8.11's face count skips them because a
   second face belongs there): faces are matched against her portrait (S8.8's tool), more than one match means one retry,
   as in S8.11; the partner's face never counts as her
+- **S8.15 AC** (owner, 2026-12-17: "only [a few] characters, delete the rest"; picked Mara, Zara, Iris, Nora): a migration
+  deletes the other starters (Jun, Lena, Sol, Thea, Storyteller, Romantic Partner) and the companions playing them; the
+  hidden `companion` default stays; the five preset faces are removed and a written character that used one keeps
+  everything but its face; the face step is hidden while there are none; tests that needed an intimate starter write one
+  in their own transaction
+- **S8.16 AC** (owner, 2026-12-17; "make sure training pics are good quality"): per kept starter, about 24 training pictures
+  at full quality (no speed add-on), her face from a clean face-only reference started late (an early reference copied
+  the portrait's hand-on-chin pose and top into every picture: found by eye on the first 7), varied outfits, lingerie and
+  nudes, reviewed by eye; one LoRA each; pictures of her use it instead of the photo copy; measured live by eye
+- **S8.17 AC** (owner: "this is an AI companion, not LinkedIn or Tinder"): sexier everyday outfits in each appearance text
+  and new alluring portraits made with her trained face; portraits stay non-nude (the public pages have no age gate)
+- **S8.18 AC** (S8.12 live: the act only suggested in 2 of 7 hardcore pictures): a pose template per common act (missionary,
+  doggy, cowgirl, blowjob, anal, deepthroat, threesome) applied with OpenPose ControlNet (commercially licensed) when the
+  request names the act; measured by eye on 8+ hardcore requests per character, before and after
 - **S8.13 AC** (production; split from S8.11): bad anatomy (hands, limbs) and a scene that is not what was asked are caught
   by an automatic check with one retry; failures counted, never shown; a commercially licensed model, measured on a
   labelled set of generated pictures

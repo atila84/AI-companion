@@ -15,7 +15,7 @@ from src.services.safety.media_policy import is_sexual, is_youth_coded
 from tests.integration.test_several_companions import RecordingChat, ada, app, chat  # noqa: F401 (fixtures)
 
 PORTRAITS = Path(__file__).resolve().parents[3] / "frontend" / "public" / "portraits"
-CAST = {"mara", "nora", "iris", "thea", "zara", "jun", "lena", "sol"}
+CAST = {"mara", "nora", "iris", "zara"}  # S8.15: four, done well
 
 
 @pytest.fixture
@@ -84,7 +84,7 @@ async def test_presentation_text_never_reaches_the_model(guest, chat) -> None:
     assert "keeping you company" not in prompt and "soft spot" not in prompt and "auburn" not in prompt
 
 
-@pytest.mark.parametrize("slug", sorted(CAST | {"romantic-partner", "storyteller"}))
+@pytest.mark.parametrize("slug", sorted(CAST | {"companion"}))
 async def test_a_tried_character_is_always_played_in_companionship(guest, chat, slug) -> None:
     await try_out(guest, slug)
 
@@ -129,16 +129,15 @@ def test_every_preset_face_exists_and_describes_an_adult() -> None:
         assert not is_youth_coded(words) and not is_sexual(words)
 
 
-async def test_a_written_character_gets_the_chosen_face_and_pictures_match_it(ada, chat) -> None:  # noqa: F811
-    made = (await ada.post("/api/personas", json={"name": "Vi", "avatar_key": "dusk"})).json()
+async def test_a_written_character_has_no_face_and_the_old_presets_are_refused(ada, chat) -> None:  # noqa: F811
+    """S8.15: the preset faces went with the starters they resembled; a written character is drawn without one."""
+    assert (await ada.post("/api/personas", json={"name": "Vi", "avatar_key": "dusk"})).status_code == 422
+    made = (await ada.post("/api/personas", json={"name": "Vi"})).json()
     companion = (await ada.post("/api/companions", json={"persona_id": made["id"]})).json()
     session = (await ada.post("/api/sessions", json={"companion_id": companion["id"]})).json()["id"]
     await try_out(ada, "mara", session_id=session)
-    await ada.patch(f"/api/personas/{made['id']}", json={"avatar_key": "amber"})
-    await try_out(ada, "mara", session_id=session)
 
-    assert made["avatar_key"] == "dusk" and "appearance" not in made
-    assert [p.appearance for p in chat.personas] == [APPEARANCE["dusk"], APPEARANCE["amber"]]
+    assert made["avatar_key"] == "" and not chat.personas[0].appearance and chat.personas[0].face_key is None
 
 
 @pytest.mark.parametrize("bad", [

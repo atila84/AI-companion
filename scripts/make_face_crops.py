@@ -25,18 +25,9 @@ class FaceBox(NamedTuple):
 
 #: Every portrait in `frontend/public/portraits/`; `test_every_portrait_has_a_face_crop` keeps this in step.
 BOXES: Final[dict[str, FaceBox]] = {
-    "amber": FaceBox(0.55, 0.54, 0.46),
-    "birch": FaceBox(0.455, 0.375, 0.30),
-    "coral": FaceBox(0.47, 0.25, 0.33),
-    "dune": FaceBox(0.72, 0.50, 0.38),
-    "dusk": FaceBox(0.18, 0.48, 0.32),
     "iris": FaceBox(0.52, 0.55, 0.50),
-    "jun": FaceBox(0.55, 0.50, 0.45),
-    "lena": FaceBox(0.52, 0.58, 0.48),
     "mara": FaceBox(0.75, 0.38, 0.36),
     "nora": FaceBox(0.52, 0.51, 0.50),
-    "sol": FaceBox(0.35, 0.37, 0.30),
-    "thea": FaceBox(0.35, 0.31, 0.33),
     "zara": FaceBox(0.55, 0.55, 0.55),
 }
 SIZE: Final[int] = 512

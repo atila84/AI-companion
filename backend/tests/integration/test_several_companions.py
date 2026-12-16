@@ -108,11 +108,11 @@ async def bob(app) -> AsyncIterator[httpx.AsyncClient]:
     await client.aclose()
 
 
-async def starter(client: httpx.AsyncClient, slug: str = "storyteller") -> str:
+async def starter(client: httpx.AsyncClient, slug: str = "iris") -> str:
     return next(p["id"] for p in (await client.get("/api/personas/starters")).json() if p["slug"] == slug)
 
 
-async def make(client: httpx.AsyncClient, slug: str = "storyteller", **body: object) -> httpx.Response:
+async def make(client: httpx.AsyncClient, slug: str = "iris", **body: object) -> httpx.Response:
     return await client.post("/api/companions", json={"persona_id": await starter(client, slug), **body})
 
 
@@ -133,7 +133,7 @@ async def pair(app, ada) -> tuple[str, str]:
     """Ada's first (companionship) and second (intimate) companion, with Ada verified."""
     verify_everyone(app)
     first = (await ada.get("/api/companions")).json()[0]["id"]
-    second = await make(ada, "romantic-partner", name="Mara", mode="intimate")
+    second = await make(ada, "mara", name="Mara", mode="intimate")
     assert second.status_code == 201, second.text
     return first, second.json()["id"]
 
@@ -273,16 +273,16 @@ async def test_someone_elses_companion_is_a_404_everywhere(bob, ada, pair, chat)
 async def test_creating_takes_the_personas_name_and_mode_unless_told_otherwise(ada) -> None:
     default, named = (await make(ada)).json(), (await make(ada, name="  Iris  Vale ", mode="companionship")).json()
 
-    assert (default["name"], default["mode"]) == ("Storyteller", "roleplay")
+    assert (default["name"], default["mode"]) == ("Iris", "roleplay")
     assert (named["name"], named["mode"]) == ("Iris Vale", "companionship")
 
 
-async def test_an_intimate_persona_never_enters_the_tier_by_itself(ada) -> None:
-    assert (await make(ada, "romantic-partner")).json()["mode"] == "companionship"
+async def test_an_intimate_persona_never_enters_the_tier_by_itself(ada, intimate_starter) -> None:
+    assert (await make(ada, intimate_starter)).json()["mode"] == "companionship"
 
 
 async def test_the_intimate_mode_needs_a_verified_adult(ada) -> None:
-    refused = await make(ada, "romantic-partner", mode="intimate")
+    refused = await make(ada, "mara", mode="intimate")
 
     assert refused.status_code == 403 and refused.json()["detail"] == "age_verification_required"
     assert (await ada.get("/api/sessions")).json() == []
