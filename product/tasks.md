@@ -420,7 +420,7 @@ every finished image; defaults split by verification.*
 | S8.12 | As a verified adult, an explicit or hardcore picture shows what I asked for, measured on a labelled set | `DONE` |
 | S8.13 | Production: a picture with bad anatomy or the wrong scene is caught and redone, not sent | `TODO` |
 | S8.14 | As a user, a picture of her with a partner never shows her twice | `TODO` |
-| S8.15 | As a user, I meet four characters done well instead of many done thinly | `TODO` |
+| S8.15 | As a user, I meet four characters done well instead of many done thinly | `DONE` |
 | S8.16 | As a user, every picture of my character shows her own face, trained for her, not copied from a photo | `TODO` |
 | S8.17 | As a user, my character looks and dresses like a companion, not a profile photo | `TODO` |
 | S8.18 | As a verified adult, a hardcore picture shows the position I asked for | `TODO` |
