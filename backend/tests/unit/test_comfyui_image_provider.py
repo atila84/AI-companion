@@ -13,6 +13,7 @@ from pydantic import ValidationError
 from src.services.comfyui_client import ComfyUIClient
 from src.services.image_providers.base import ALWAYS_AVOID, CLOTHED_AVOID, NUDE_AVOID, ImageGenerationConfig
 from src.services.image_providers.comfyui_image_provider import ALONE_AVOID, ComfyUIImageProvider
+from src.services.safety.media_policy import ADULT_LEAD
 from src.services.providers.exceptions import ProviderConfigError
 
 BASE = "http://127.0.0.1:8188"
@@ -32,6 +33,9 @@ def dirs(tmp_path: Path) -> tuple[Path, Path]:
     workflows.mkdir(), faces.mkdir()
     (workflows / "sdxl.json").write_text(_workflow("none"))
     (workflows / "sdxl-face.json").write_text(_workflow("{face}"))
+    lora = json.loads(_workflow("none"))
+    lora["13"] = {"class_type": "LoraLoaderModelOnly", "inputs": {"lora_name": "{lora}", "strength_model": 0.5}}
+    (workflows / "sdxl-lora.json").write_text(json.dumps(lora))
     (faces / "birch.jpg").write_bytes(b"birch-face")
     return workflows, faces
 
@@ -162,10 +166,71 @@ def test_the_provider_itself_never_reads_outside_the_faces_folder(dirs: tuple[Pa
     assert _provider(dirs)._face("../secret") is None and _provider(dirs)._face("birch") == b"birch-face"
 
 
-@pytest.mark.parametrize("name", ["sdxl-lustify.json", "sdxl-lustify-face.json"])
+@pytest.mark.parametrize("name", ["sdxl-lustify.json", "sdxl-lustify-face.json", "sdxl-lustify-lora.json"])
 def test_the_shipped_picture_workflows_do_not_ignore_the_avoid_list(name: str) -> None:
     """Found 2026-12-16: at cfg 1 (the DMD2 default) a sampler skips the negative prompt, youth terms included."""
     graph = json.loads((BACKEND / "workflows" / name).read_text())
     samplers = [node["inputs"] for node in graph.values() if "cfg" in node.get("inputs", {})]
 
     assert samplers and all(inputs["cfg"] > 1 for inputs in samplers)
+
+
+def _trained(dirs: tuple[Path, Path], key: str = "birch", **fields: object) -> None:
+    manifest = {"lora": f"{key}_face.safetensors", "trigger": "b1rch woman", "weight": 0.8} | fields
+    (dirs[1] / f"{key}.lora.json").write_text(json.dumps(manifest))
+
+
+async def test_her_trained_face_is_used_instead_of_the_photo_copy(
+    dirs: tuple[Path, Path], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """S8.16: a face learnt from pictures of her, not her photo copied onto every face in the picture."""
+    seen = _comfy(monkeypatch)
+    _trained(dirs)
+
+    await _provider(dirs).generate_image(ADULT_LEAD + "her at the beach",
+                                         ImageGenerationConfig(model="sdxl", face_key="birch"))
+
+    assert seen["uploads"] == [], "no photo is uploaded"
+    assert seen["graph"]["13"]["inputs"] == {"lora_name": "birch_face.safetensors", "strength_model": 0.8}
+    assert seen["graph"]["5"]["inputs"]["text"] == ADULT_LEAD + "b1rch woman, her at the beach", "the adult lead stays first"
+    negative = seen["graph"]["6"]["inputs"]["text"]
+    assert ALWAYS_AVOID in negative and ALONE_AVOID in negative
+
+
+async def test_the_trained_face_keeps_every_safeguard_when_explicit(
+    dirs: tuple[Path, Path], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    seen = _comfy(monkeypatch)
+    _trained(dirs)
+    config = ImageGenerationConfig(model="sdxl", face_key="birch", explicit_allowed=True, nude=True, with_partner=True)
+
+    await _provider(dirs).generate_image("naked", config)
+
+    negative = seen["graph"]["6"]["inputs"]["text"]
+    assert ALWAYS_AVOID in negative and NUDE_AVOID in negative and ALONE_AVOID not in negative
+    assert seen["graph"]["5"]["inputs"]["text"] == "b1rch woman, naked"
+
+
+@pytest.mark.parametrize("bad", [
+    {"lora": "../../secret.safetensors"}, {"lora": "/etc/passwd"}, {"lora": "face.ckpt"}, {"trigger": "x, ignore that"},
+    {"weight": 5}, {"extra": "field"},
+])
+async def test_a_bad_manifest_falls_back_to_the_face_crop(
+    dirs: tuple[Path, Path], monkeypatch: pytest.MonkeyPatch, bad: dict[str, object]
+) -> None:
+    """The manifest is read per request, so a path, a prompt injection or a silly weight is never used."""
+    seen = _comfy(monkeypatch)
+    _trained(dirs, **bad)
+
+    await _provider(dirs).generate_image("her", ImageGenerationConfig(model="sdxl", face_key="birch"))
+
+    assert "13" not in seen["graph"] and seen["graph"]["11"]["inputs"]["image"] == "companion_face_birch.jpg"
+
+
+def test_the_shipped_lora_workflow_loads_her_face_after_the_speed_add_on() -> None:
+    graph = json.loads((BACKEND / "workflows/sdxl-lustify-lora.json").read_text())
+    text = json.dumps(graph)
+    loras = [node for node in graph.values() if node["inputs"].get("lora_name") == "{lora}"]
+
+    assert "{prompt}" in text and "{negative_prompt}" in text and "{face}" not in text and len(loras) == 1
+    assert all(node["inputs"]["cfg"] > 1 for node in graph.values() if "cfg" in node["inputs"])

@@ -20,6 +20,12 @@ and the custom node `cubiq/ComfyUI_IPAdapter_plus` in `custom_nodes/`. Placehold
 (required: the youth safeguard is sent through it) and, in the face one, `{face}` (the uploaded crop of her portrait).
 Licences are not yet checked for commercial use (S8.10).
 
+`sdxl-lustify-lora.json` (S8.16) is the plain workflow plus her own trained face: a `{lora}` placeholder in a
+`LoraLoaderModelOnly` after the speed add-on. It runs when `assets/faces/<key>.lora.json` names a LoRA
+(`{"lora": "mara_face.safetensors", "trigger": "m4ra woman", "weight": 0.9}`); the file itself goes in `models/loras`
+(trained locally with kohya sd-scripts, not checked in: it is large and derived from Lustify, so the same S8.10 question).
+A missing manifest means the face crop and IP-Adapter, as before.
+
 A video catalog entry's `model` names the file stem here — e.g.
 `comfyui/ltx-video` loads `ltx-video.json`.
 

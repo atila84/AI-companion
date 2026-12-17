@@ -55,9 +55,12 @@ _PERSON: Final[str] = (
 )
 
 _LEET: Final[dict[int, str]] = str.maketrans({"0": "o", "1": "i", "3": "e", "4": "a", "5": "s", "7": "t", "@": "a", "$": "s"})
-_ADULT_PREFIX: Final[str] = "adult over 25 years old, mature adult face, fully clothed, "
+#: How every prompt with a person in it starts. A generator weighs early words most, so nothing goes before it (a trained
+#: face's trigger word goes right after it, S8.16).
+ADULT_LEAD: Final[str] = "adult over 25 years old, mature adult face, "
+_ADULT_PREFIX: Final[str] = ADULT_LEAD + "fully clothed, "
 #: For an allowed explicit request (S8.2): still unmistakably adult, just not clothed.
-_EXPLICIT_ADULT_PREFIX: Final[str] = "adult over 25 years old, mature adult face, mature adult body, "
+_EXPLICIT_ADULT_PREFIX: Final[str] = ADULT_LEAD + "mature adult body, "
 
 
 def _compile(words: str) -> re.Pattern[str]:
