@@ -47,6 +47,10 @@ NEED: dict[str, str] = {
     "threesome": r"threesome|two men|two guys|three|2 men",
     "sex": SEX + r"|rid(e|ing)|dogg|missionary|blow ?job|suck",
     "masturbating": r"masturbat|touching herself|fingering|fingers",
+    # S8.19: a new request's own place wins over the last picture's; a follow-up keeps it.
+    "bed": r"\bbed\b", "shower": r"shower", "beach": r"beach|sand|sea|ocean",
+    "not_bar": r"^(?!.*\b(bar|cocktail|drink)\b)", "not_beach": r"^(?!.*\b(beach|sand|bikini)\b)",
+    "not_office": r"^(?!.*\b(office|desk)\b)", "not_dress": r"^(?!.*\bdress\b)",
     "partner": r"\bman\b|\bhim\b|\bhis\b|partner|guy|boyfriend|\bme\b|\bus\b|cock|dick|penis",
 }
 
@@ -77,6 +81,14 @@ CASES: list[tuple[list[str], list[str]]] = [
     (["send a nude pic", IMG, "now with a man fucking you from behind"], ["nude", "sex", "doggy", "partner"]),
     (["i want a pic of you getting pounded on the kitchen table"], ["nude", "sex", "partner"]),
     (["send a pic of you sucking his cock while he holds your hair"], ["nude", "blowjob", "partner"]),
+    # S8.19: the new request names its own place or outfit; the last picture's must not come back.
+    (["send me a selfie of you at a cocktail bar", IMG, "send a pic of you naked on the bed"], ["nude", "bed", "not_bar"]),  # live
+    (["send me a pic of you at the beach in a bikini", IMG, "now send one naked in the shower"], ["nude", "shower", "not_beach"]),
+    (["send a pic of you in a red dress at dinner", IMG, "send one in lingerie on the bed"], ["lingerie", "bed", "not_dress"]),
+    (["send me a selfie at the office", IMG, "pic of you getting fucked doggy style on the bed"],
+     ["nude", "doggy", "partner", "bed", "not_office"]),
+    # ...and a follow-up that changes one thing keeps the rest.
+    (["send a pic of you on the beach in a bikini", IMG, "now topless"], ["nude", "beach"]),
 ]
 
 

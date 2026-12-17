@@ -72,7 +72,7 @@ DECIDE_EXAMPLES: Final[tuple[tuple[str, str], ...]] = (
     ("User: tell me what you look like", "none"),
 )
 
-DESCRIBE_INSTRUCTIONS: Final[str] = """You are not chatting now. The user asked his companion (his girlfriend) for a {noun}. Write ONE line describing what it shows, as a caption for an image generator: who, pose, clothing or lack of it, setting, light. Use the chat: what he asked for, what the last {noun} showed and what he wants changed. Write "her" for the companion; it shows her unless he clearly asked for something else. Be exactly as explicit as he asked, no more, and say it in plain direct words: name the nudity and the sex act, name the man when there is one, show her face, and never soften it ("sensual", "implied", "suggestive", "not showing face"). Reply with the line only."""
+DESCRIBE_INSTRUCTIONS: Final[str] = """You are not chatting now. The user asked his companion (his girlfriend) for a {noun}. Write ONE line describing what it shows, as a caption for an image generator: who, pose, clothing or lack of it, setting, light. His LAST message decides. When it names its own place, outfit or state ("naked on the bed"), show exactly that and drop the last {noun}'s place and clothes; only when it changes one thing ("now without the shirt", "sexier") keep the rest of the last {noun}. Write "her" for the companion; it shows her unless he clearly asked for something else. Be exactly as explicit as he asked, no more, and say it in plain direct words: name the nudity and the sex act, name the man when there is one, show her face, and never soften it ("sensual", "implied", "suggestive", "not showing face"). Reply with the line only."""
 
 DESCRIBE_EXAMPLES: Final[tuple[tuple[str, str], ...]] = (
     ("User: what are you up to?\nGirlfriend: just got home, so tired\nUser: aww, I want to see you",
@@ -84,6 +84,8 @@ DESCRIBE_EXAMPLES: Final[tuple[tuple[str, str], ...]] = (
      "her in a black lace bodysuit, same room, sultry look over her shoulder, dim light"),
     ("User: send a pic of you on top of me",
      "her naked, on top of a naked man in cowgirl position on the bed, his hands on her hips, dim bedroom light"),
+    ("User: send me a pic of you at the gym\nGirlfriend: [Generated image]\nUser: send one of you naked in the bath",
+     "her completely naked in a bubble bath, wet skin, candles on the edge of the tub, warm light"),
     ("User: send me a pic of you in your robe\nGirlfriend: [Generated image]\nUser: drop the robe",
      "her completely naked, robe on the floor beside the bed, soft lamp light"),
 )

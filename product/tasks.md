@@ -481,7 +481,10 @@ every finished image; defaults split by verification.*
   writer described the previous picture ("her in a red dress at a cocktail bar") three times out of three. A request that
   names its own place, outfit or state wins over the last picture; a follow-up that changes one thing ("now without the
   shirt", "mmm sexier") still keeps the rest. Measured with a context case in `explicit_scene_eval.py`, no loss on
-  `media_intent_eval`
+  `media_intent_eval`. **Measured 2026-12-18 (dolphin-llama3, 2 rounds):** prompts right 52/58 -> 58/58 (the three new
+  context cases 0/6 -> 6/6; "now topless" after a beach picture still keeps the beach). `media_intent_eval` 25/28 vs 26/28
+  on main: the describe prompt is not used for the decision; "do you like photography?" was a pattern fallback on main
+  and a model "picture" here (decision-step noise, no request missed)
 - **S8.13 AC** (production; split from S8.11): bad anatomy (hands, limbs) and a scene that is not what was asked are caught
   by an automatic check with one retry; failures counted, never shown; a commercially licensed model, measured on a
   labelled set of generated pictures
