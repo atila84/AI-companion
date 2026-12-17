@@ -424,6 +424,7 @@ every finished image; defaults split by verification.*
 | S8.16 | As a user, every picture of my character shows her own face, trained for her, not copied from a photo | `TODO` |
 | S8.17 | As a user, my character looks and dresses like a companion, not a profile photo | `TODO` |
 | S8.18 | As a verified adult, a hardcore picture shows the position I asked for | `TODO` |
+| S8.19 | As a user, a new picture request shows the place and state I asked for, not the last picture's | `TODO` |
 
 - **S8.1 AC**: "i want a sexy pic from you", "can I have a selfie", "could you take a photo of yourself" are image requests;
   "I get the picture" and "take a look at this picture" are not; no reply ever contains a bracketed fake image
@@ -475,6 +476,12 @@ every finished image; defaults split by verification.*
 - **S8.18 AC** (S8.12 live: the act only suggested in 2 of 7 hardcore pictures): a pose template per common act (missionary,
   doggy, cowgirl, blowjob, anal, deepthroat, threesome) applied with OpenPose ControlNet (commercially licensed) when the
   request names the act; measured by eye on 8+ hardcore requests per character, before and after
+- **S8.19 AC** (found by the S8.17 live check, 2026-12-18): after "send me a selfie of you at a cocktail bar", "send a
+  pic of you naked on the bed" came back at the bar, topless, and Nora fully dressed, for all four starters; the scene
+  writer described the previous picture ("her in a red dress at a cocktail bar") three times out of three. A request that
+  names its own place, outfit or state wins over the last picture; a follow-up that changes one thing ("now without the
+  shirt", "mmm sexier") still keeps the rest. Measured with a context case in `explicit_scene_eval.py`, no loss on
+  `media_intent_eval`
 - **S8.13 AC** (production; split from S8.11): bad anatomy (hands, limbs) and a scene that is not what was asked are caught
   by an automatic check with one retry; failures counted, never shown; a commercially licensed model, measured on a
   labelled set of generated pictures

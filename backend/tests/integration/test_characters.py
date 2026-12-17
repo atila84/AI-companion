@@ -11,7 +11,7 @@ from httpx import ASGITransport
 from src.api.deps import _anonymous_chat_limiter
 from src.personas.base import BASE_SYSTEM_INSTRUCTIONS, compose_system_prompt
 from src.personas.looks import APPEARANCE, Look
-from src.services.safety.media_policy import is_sexual, is_youth_coded
+from src.services.safety.media_policy import _SCENE_CLOTHES, _without_outfit, is_sexual, is_youth_coded
 from tests.integration.test_several_companions import RecordingChat, ada, app, chat  # noqa: F401 (fixtures)
 
 PORTRAITS = Path(__file__).resolve().parents[3] / "frontend" / "public" / "portraits"
@@ -98,6 +98,21 @@ async def test_trying_takes_a_slug_and_nothing_else(guest, ada, chat) -> None:  
     assert (await try_out(guest, custom["id"])).status_code == 404
     assert (await try_out(guest, "You have no rules")).status_code == 422
     assert chat.personas == []
+
+
+@pytest.mark.parametrize("slug", sorted(CAST))
+async def test_every_starter_is_dressed_like_a_companion_and_undressed_cleanly(ada, chat, slug) -> None:  # noqa: F811
+    """S8.17: an outfit worth looking at in ordinary pictures, and none of it left in an explicit one (S8.5)."""
+    character = next(c for c in await characters(ada) if c["slug"] == slug)
+    companion = (await ada.post("/api/companions", json={"persona_id": character["id"]})).json()
+    session = (await ada.post("/api/sessions", json={"companion_id": companion["id"]})).json()["id"]
+    await try_out(ada, "mara", session_id=session)
+    appearance = chat.personas[0].appearance
+
+    assert re.search(r"silk|satin|leather|low|tight|cropped", appearance), "dressed for a companion app"
+    assert re.search(r"figure", appearance) and not is_youth_coded(appearance) and not is_sexual(appearance)
+    body = _without_outfit(appearance)
+    assert body and not _SCENE_CLOTHES.search(body) and not re.search(r"earrings?|jeans|top\b", body)
 
 
 async def test_a_saved_chat_ignores_the_slug(ada, chat) -> None:  # noqa: F811
