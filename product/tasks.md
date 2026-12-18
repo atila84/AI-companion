@@ -423,9 +423,10 @@ every finished image; defaults split by verification.*
 | S8.15 | As a user, I meet four characters done well instead of many done thinly | `DONE` |
 | S8.16 | As a user, every picture of my character shows her own face, trained for her, not copied from a photo | `WIP` |
 | S8.17 | As a user, my character looks and dresses like a companion, not a profile photo | `WIP` |
-| S8.18 | As a verified adult, a hardcore picture shows the position I asked for | `TODO` |
+| S8.18 | As a verified adult, a hardcore picture shows the position I asked for | `DEFERRED` |
 | S8.19 | As a user, a new picture request shows the place and state I asked for, not the last picture's | `DONE` |
 | S8.20 | As a user, I never see her twice in a picture, wherever she is and whoever is with her | `WIP` |
+| S8.21 | As a user, her friends in a group picture are other women, not copies of her | `TODO` |
 
 - **S8.1 AC**: "i want a sexy pic from you", "can I have a selfie", "could you take a photo of yourself" are image requests;
   "I get the picture" and "take a look at this picture" are not; no reply ever contains a bracketed fake image
@@ -495,7 +496,18 @@ every finished image; defaults split by verification.*
   now checked: alone, any second comparable face fails (as S8.11); with other people or a partner, only **two faces of the
   same person** fail (OpenCV SFace, Apache-2.0, 38.7 MB, checksum pinned). Threshold 0.42, not OpenCV's generic 0.363:
   measured on our pictures, different starters reach 0.36 (Mara and Zara), her with a partner 0.35, one character across
-  her own pictures never below 0.57, Nora's twin 0.47. To confirm on a fresh batch of crowd and partner pictures
+  her own pictures never below 0.57, Nora's twin 0.47. **Confirmed 2026-12-18** on 24 fresh pictures (crowd, party, club,
+  three acts x 4 starters), labelled by eye: 7 showed her more than once, 6 caught (0.48 to 0.76); missed one small inset
+  copy of Nora (0.31); none of the others flagged (0.04 to 0.33). **Found:** "at a party with friends" turned every friend
+  into her for all four, Mara's trained face too (S8.21)
+- **S8.21 AC** (found by S8.20's batch): with friends, a crowd or a partner in the picture, the face (reference or trained)
+  goes on everyone: 4 of 4 party pictures were all her. Her face only on her (e.g. a lower face weight or a regional face
+  mask when the picture holds others), measured on the same batch before and after
+- **S8.18 measured 2026-12-18, shelved:** hand-drawn OpenPose skeletons (xinsir ControlNet, strength 0.8 to 60%) on 16
+  pairs, same seeds: bodies shrink to fill the skeleton, the second skeleton often became another copy of her (doggy and
+  blowjob for three of four), missionary unreadable; only cowgirl came out right. Without the pose the acts mostly came
+  out, and Mara's trained face showed doggy plainly. Revisit only with poses taken from real pictures (DWPose) and her
+  trained face
 - **S8.13 AC** (production; split from S8.11): bad anatomy (hands, limbs) and a scene that is not what was asked are caught
   by an automatic check with one retry; failures counted, never shown; a commercially licensed model, measured on a
   labelled set of generated pictures
