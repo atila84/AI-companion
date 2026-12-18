@@ -472,6 +472,10 @@ every finished image; defaults split by verification.*
   at full quality (no speed add-on), her face from a clean face-only reference started late (an early reference copied
   the portrait's hand-on-chin pose and top into every picture: found by eye on the first 7), varied outfits, lingerie and
   nudes, reviewed by eye; one LoRA each; pictures of her use it instead of the photo copy; measured live by eye
+- **S8.16 progress, 2026-12-18 (Mara):** 20 kept pictures, kohya sd-scripts on the M4 (bf16, 768 px, rank 16, 1200 steps,
+  ~2.5 h; fp32 at 1024 px was 7-8 h). Same seeds against the face reference: the same woman in every picture, the act shown
+  plainly in doggy (the face reference only suggested it and gave the **man** her hair: the cause of "her twice"), but she
+  learned the hand-on-chin pose; weight 0.7 instead of 0.9 drops it and keeps her face. Live: `mara.lora.json`
 - **S8.17 AC** (owner: "this is an AI companion, not LinkedIn or Tinder"): sexier everyday outfits in each appearance text
   and new alluring portraits made with her trained face; portraits stay non-nude (the public pages have no age gate)
 - **S8.18 AC** (S8.12 live: the act only suggested in 2 of 7 hardcore pictures): a pose template per common act (missionary,
