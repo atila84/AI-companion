@@ -425,7 +425,7 @@ every finished image; defaults split by verification.*
 | S8.17 | As a user, my character looks and dresses like a companion, not a profile photo | `WIP` |
 | S8.18 | As a verified adult, a hardcore picture shows the position I asked for | `DEFERRED` |
 | S8.19 | As a user, a new picture request shows the place and state I asked for, not the last picture's | `DONE` |
-| S8.20 | As a user, I never see her twice in a picture, wherever she is and whoever is with her | `WIP` |
+| S8.20 | As a user, I never see her twice in a picture, wherever she is and whoever is with her | `DONE` |
 | S8.21 | As a user, her friends in a group picture are other women, not copies of her | `WIP` |
 
 - **S8.1 AC**: "i want a sexy pic from you", "can I have a selfie", "could you take a photo of yourself" are image requests;
