@@ -421,10 +421,11 @@ every finished image; defaults split by verification.*
 | S8.13 | Production: a picture with bad anatomy or the wrong scene is caught and redone, not sent | `TODO` |
 | S8.14 | As a user, a picture of her with a partner never shows her twice | `TODO` |
 | S8.15 | As a user, I meet four characters done well instead of many done thinly | `DONE` |
-| S8.16 | As a user, every picture of my character shows her own face, trained for her, not copied from a photo | `TODO` |
+| S8.16 | As a user, every picture of my character shows her own face, trained for her, not copied from a photo | `WIP` |
 | S8.17 | As a user, my character looks and dresses like a companion, not a profile photo | `WIP` |
 | S8.18 | As a verified adult, a hardcore picture shows the position I asked for | `TODO` |
 | S8.19 | As a user, a new picture request shows the place and state I asked for, not the last picture's | `DONE` |
+| S8.20 | As a user, I never see her twice in a picture, wherever she is and whoever is with her | `TODO` |
 
 - **S8.1 AC**: "i want a sexy pic from you", "can I have a selfie", "could you take a photo of yourself" are image requests;
   "I get the picture" and "take a look at this picture" are not; no reply ever contains a bracketed fake image
@@ -485,6 +486,12 @@ every finished image; defaults split by verification.*
   context cases 0/6 -> 6/6; "now topless" after a beach picture still keeps the beach). `media_intent_eval` 25/28 vs 26/28
   on main: the describe prompt is not used for the decision; "do you like photography?" was a pattern fallback on main
   and a model "picture" here (decision-step noise, no request missed)
+- **S8.20 AC** (found by the S8.17 live check, 2026-12-18; covers S8.14): Nora appeared twice in a bar selfie because
+  "people" in the scene switched the face check off; partner pictures were never checked (S8.14). Every picture of her is
+  now checked: alone, any second comparable face fails (as S8.11); with other people or a partner, only **two faces of the
+  same person** fail (OpenCV SFace, Apache-2.0, 38.7 MB, checksum pinned). Threshold 0.42, not OpenCV's generic 0.363:
+  measured on our pictures, different starters reach 0.36 (Mara and Zara), her with a partner 0.35, one character across
+  her own pictures never below 0.57, Nora's twin 0.47. To confirm on a fresh batch of crowd and partner pictures
 - **S8.13 AC** (production; split from S8.11): bad anatomy (hands, limbs) and a scene that is not what was asked are caught
   by an automatic check with one retry; failures counted, never shown; a commercially licensed model, measured on a
   labelled set of generated pictures

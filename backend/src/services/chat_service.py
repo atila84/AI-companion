@@ -375,15 +375,15 @@ class ChatService:
             alone = not details.with_partner and is_solo(
                 f"{prompt} {explicit_text if explicit_text is not None else raw_message}"
             )
-            if self._picture_check is not None and shows_companion(prompt, of_companion) and alone and not (
-                await self._picture_check.passes(image_url)
+            if self._picture_check is not None and shows_companion(prompt, of_companion) and not (
+                await self._picture_check.passes(image_url, alone=alone)
             ):
-                # S8.11: she came out twice. Made once more (a new seed); metered as a retry, which costs us but not
+                # S8.11: she came out twice (S8.20: also checked with other people or a partner in the picture). Made once more (a new seed); metered as a retry, which costs us but not
                 # the user's allowance. The count of `image_retry` rows is how often pictures fail.
                 logger.info("picture made again: more than one face")
                 image_url = await provider.generate_image(full_prompt, config)
                 await self._meter("image_retry", context, config.catalog_id, units=1)
-                if not await self._picture_check.passes(image_url):
+                if not await self._picture_check.passes(image_url, alone=alone):
                     logger.warning("picture withheld: more than one face twice")
                     yield StreamChunk(type=StreamChunkType.TOKEN, content=PICTURE_FAILED)
                     yield StreamChunk(type=StreamChunkType.DONE)

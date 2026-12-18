@@ -1071,15 +1071,20 @@ async def test_a_picture_the_plan_or_allowance_does_not_cover_is_answered_not_ma
 
 
 class _Faces:
-    """A face counter that answers from a script, one answer per picture."""
+    """A face counter that answers from a script, one answer per picture: a count, or "twice" (two faces, both her)."""
 
-    def __init__(self, *counts: int | None) -> None:
+    def __init__(self, *counts: int | str | None) -> None:
         self.counts = list(counts)
         self.seen: list[str] = []
 
-    async def count_faces(self, image_url: str) -> int | None:
+    async def look(self, image_url: str):  # noqa: ANN201
+        from src.services.picture_check import FaceReport
+
         self.seen.append(image_url)
-        return self.counts.pop(0)
+        answer = self.counts.pop(0)
+        if answer is None:
+            return None
+        return FaceReport(faces=2, same_person_twice=True) if answer == "twice" else FaceReport(faces=answer)
 
 
 class _Kinds:
@@ -1150,13 +1155,25 @@ async def test_one_face_no_face_or_cannot_tell_is_shown_first_time(count: int | 
                                                ("her giving a blowjob", True), ("her riding him", True),
                                                ("her having sex on the bed", True), ("two women kissing, naked", True),
                                                ("a sunset over the sea", False)])
-async def test_pictures_that_may_hold_more_faces_are_not_checked(scene: str, of_her: bool) -> None:
-    backend, meter, faces = _Recorder(), _Kinds(), _Faces()  # any count asked for would fail: the list is empty
+async def test_pictures_that_may_hold_more_faces_are_shown_with_other_people_in_them(scene: str, of_her: bool) -> None:
+    backend, meter, faces = _Recorder(), _Kinds(), _Faces(3)
 
     chunks = await _picture_turn(_checked_service(scene, faces, backend, meter, of_her=of_her))
 
     assert [c.type.value for c in chunks] == ["image", "done"]
-    assert faces.seen == [] and len(backend.prompts) == 1
+    assert len(backend.prompts) == 1 and len(faces.seen) == (1 if of_her else 0), "a sunset is not a picture of her"
+
+
+@pytest.mark.parametrize("scene", ["her at a crowded bar, people around", "her riding him", "her and her friends at a party"])
+async def test_her_twice_among_other_people_is_made_again(scene: str) -> None:
+    """S8.20: Nora showed up twice in a bar selfie ("people" switched the check off), and twice in partner pictures
+    (S8.14). Two faces of the same person fail wherever she is; other people never do."""
+    backend, meter, faces = _Recorder(), _Kinds(), _Faces("twice", 2)
+
+    chunks = await _picture_turn(_checked_service(scene, faces, backend, meter))
+
+    assert [c.type.value for c in chunks] == ["image", "done"]
+    assert len(backend.prompts) == 2 and meter.kinds == ["image", "image_retry"]
 
 
 @pytest.mark.parametrize(("asked", "scene", "nude", "partner", "lead"), [
@@ -1193,14 +1210,14 @@ async def test_an_ordinary_picture_is_not_told_to_avoid_clothes() -> None:
 
 async def test_a_partner_act_is_never_redone_for_having_two_faces() -> None:
     """S8.12 with S8.11: "her being penetrated from behind" names nobody, but a man is in it by request."""
-    backend, meter, faces = _Recorder(), _Kinds(), _Faces()  # any count asked for would fail: the list is empty
+    backend, meter, faces = _Recorder(), _Kinds(), _Faces(2)  # her and him: two faces, two people
 
     service = _checked_service("her on the kitchen table, being penetrated from behind", faces, backend, meter)
     persona = PersonaConfig(mode="intimate", appearance="woman, 36 years old", face_key="birch")
     chunks = [c async for c in service.stream_chunks(_say("pic of you getting pounded on the table"), persona, intimate_allowed=True)]
 
     assert [c.type.value for c in chunks] == ["image", "done"]
-    assert faces.seen == [] and backend.configs[0].with_partner
+    assert len(backend.prompts) == 1 and backend.configs[0].with_partner
 
 
 def _intent_of(scene: str):  # noqa: ANN202

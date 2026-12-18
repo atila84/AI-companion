@@ -591,6 +591,8 @@ the shipped workflows. Model files and licences: `backend/workflows/README.md` (
 alone (`is_solo`: no partner, mirror or other person asked for); more than one face of comparable size means one retry, metered
 `image_retry` (priced, not counted against the daily picture allowance), and a second failure shows nothing and says so. It is
 quality, not safety: a detector that cannot tell shows the picture. Measured 2026-12-16: 4 of 16 pictures had a second person.
+**Never her twice (S8.20):** every picture of her is checked; with other people or a partner in it, only two faces that OpenCV
+SFace (`assets/models/`) calls the same person fail (`SAME_PERSON_THRESHOLD` 0.42, measured: different starters reach 0.36).
 Every prompt with a person in it goes through `adult_prompt`, and the local generator's `ALWAYS_AVOID` cannot be configured
 away. The default image backend is local and **never falls back to an outside one**; mark any backend that sends text
 elsewhere `external=True`. The UI keeps the model choice (`useModelSelection`) and does not auto-load saved outside media

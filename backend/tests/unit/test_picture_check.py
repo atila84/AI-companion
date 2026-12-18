@@ -8,9 +8,10 @@ import numpy as np
 import pytest
 
 from src.config import Settings
-from src.services.picture_check import PictureCheck, YuNetFaceCounter, image_bytes, is_solo
+from src.services.picture_check import FaceReport, PictureCheck, YuNetFaceCounter, image_bytes, is_solo
 
 MODEL = Path(Settings.model_fields["face_detector_model"].default)
+RECOGNIZER = Path(Settings.model_fields["face_recognizer_model"].default)
 FACES = Path("assets/faces")
 
 
@@ -28,7 +29,7 @@ def _face(key: str = "mara") -> np.ndarray:
 
 @pytest.fixture(scope="module")
 def counter() -> YuNetFaceCounter:
-    return YuNetFaceCounter(MODEL)
+    return YuNetFaceCounter(MODEL, recognizer_path=RECOGNIZER)
 
 
 async def test_one_portrait_is_one_face(counter: YuNetFaceCounter) -> None:
@@ -102,13 +103,52 @@ def test_pictures_that_may_rightly_have_more_faces(text: str) -> None:
 
 
 class _Count:
-    def __init__(self, n: int | None) -> None:
-        self.n = n
+    def __init__(self, report: FaceReport | None) -> None:
+        self.report = report
 
-    async def count_faces(self, image_url: str) -> int | None:
-        return self.n
+    async def look(self, image_url: str) -> FaceReport | None:
+        return self.report
 
 
 @pytest.mark.parametrize(("n", "ok"), [(0, True), (1, True), (2, False), (5, False), (None, True)])
-async def test_passes_at_most_one_face(n: int | None, ok: bool) -> None:
-    assert await PictureCheck(_Count(n)).passes("data:image/png;base64,QUJD") is ok
+async def test_alone_passes_at_most_one_face(n: int | None, ok: bool) -> None:
+    report = None if n is None else FaceReport(faces=n)
+    assert await PictureCheck(_Count(report)).passes("data:image/png;base64,QUJD") is ok
+
+
+@pytest.mark.parametrize(("report", "ok"), [
+    (FaceReport(faces=3), True), (FaceReport(faces=2, same_person_twice=True), False), (None, True),
+])
+async def test_with_others_only_her_twice_fails(report: FaceReport | None, ok: bool) -> None:
+    """S8.20: other people are fine in a bar or with a partner; she is never there twice."""
+    assert await PictureCheck(_Count(report)).passes("data:image/png;base64,QUJD", alone=False) is ok
+
+
+def _another_take(face: np.ndarray) -> np.ndarray:
+    """Her again, not a pixel copy: mirrored, re-lit and softened, as a second copy in a generated picture is."""
+    take = cv2.convertScaleAbs(cv2.flip(face, 1), alpha=0.8, beta=25)
+    return cv2.resize(cv2.GaussianBlur(cv2.resize(take, (300, 300)), (5, 5), 0), face.shape[1::-1])
+
+
+@pytest.mark.parametrize("key", ["mara", "nora", "iris", "zara"])
+async def test_her_twice_is_the_same_person(counter: YuNetFaceCounter, key: str) -> None:
+    report = await counter.look(_data_uri(np.hstack([_face(key), _another_take(_face(key))])))
+    assert report == FaceReport(faces=2, same_person_twice=True)
+
+
+@pytest.mark.parametrize("other", ["nora", "iris", "zara"])
+async def test_her_with_someone_else_is_two_people(counter: YuNetFaceCounter, other: str) -> None:
+    report = await counter.look(_data_uri(np.hstack([_face(), _face(other)])))
+    assert report == FaceReport(faces=2, same_person_twice=False)
+
+
+async def test_without_a_recognizer_nobody_is_twice() -> None:
+    report = await YuNetFaceCounter(MODEL).look(_data_uri(np.hstack([_face(), _face()])))
+    assert report == FaceReport(faces=2, same_person_twice=False)
+
+
+def test_the_shipped_recognizer_is_the_one_checked_at_download() -> None:
+    import hashlib
+
+    digest = hashlib.sha256(RECOGNIZER.read_bytes()).hexdigest()
+    assert digest == "0ba9fbfa01b5270c96627c4ef784da859931e02f04419c829e83484087c34e79"

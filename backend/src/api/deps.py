@@ -225,15 +225,16 @@ def get_chat_service(
         crisis_log=crisis_log,
         usage=usage,
         media_intent=MediaIntentReader(usage) if settings.media_intent_enabled else None,
-        picture_check=get_picture_check(settings.face_detector_model, settings.face_detector_min_score)
+        picture_check=get_picture_check(settings.face_detector_model, settings.face_detector_min_score,
+                                        settings.face_recognizer_model, settings.same_person_threshold)
         if settings.picture_check_enabled else None,
     )
 
 
 @lru_cache
-def get_picture_check(model_path: Path, min_score: float) -> PictureCheck:
-    """Return the process-wide picture check (S8.11). Raises at the first request if the detector model is missing."""
-    return PictureCheck(YuNetFaceCounter(model_path, min_score))
+def get_picture_check(model_path: Path, min_score: float, recognizer_path: Path, threshold: float) -> PictureCheck:
+    """Return the process-wide picture check (S8.11, S8.20). Raises at the first request if a face model is missing."""
+    return PictureCheck(YuNetFaceCounter(model_path, min_score, recognizer_path, threshold))
 
 
 @lru_cache

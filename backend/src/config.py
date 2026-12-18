@@ -578,6 +578,9 @@ class Settings(BaseSettings):
     #: OpenCV's YuNet face detector (MIT, from opencv/opencv_zoo, sha256 8f2383e4...52fa4).
     face_detector_model: Path = Path("assets/models/face_detection_yunet_2023mar.onnx")
     face_detector_min_score: float = Field(default=0.8, gt=0, lt=1)
+    #: S8.20: compares the faces in a picture of her, so she is never shown twice even among other people.
+    face_recognizer_model: Path = Path("assets/models/face_recognition_sface_2021dec.onnx")
+    same_person_threshold: float = Field(default=0.42, gt=0, lt=1)  # measured: picture_check.py
     default_video_model_id: str = "comfyui/ltx-video"
     video_model_catalog: list[VideoCatalogEntry] = Field(default_factory=_default_video_catalog)
 
