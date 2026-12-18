@@ -419,7 +419,7 @@ every finished image; defaults split by verification.*
 | S8.11 | As a user, a picture of her never shows her twice: it is caught and made again, not sent | `DONE` |
 | S8.12 | As a verified adult, an explicit or hardcore picture shows what I asked for, measured on a labelled set | `DONE` |
 | S8.13 | Production: a picture with bad anatomy or the wrong scene is caught and redone, not sent | `TODO` |
-| S8.14 | As a user, a picture of her with a partner never shows her twice | `TODO` |
+| S8.14 | As a user, a picture of her with a partner never shows her twice | `DONE` |
 | S8.15 | As a user, I meet four characters done well instead of many done thinly | `DONE` |
 | S8.16 | As a user, every picture of my character shows her own face, trained for her, not copied from a photo | `WIP` |
 | S8.17 | As a user, my character looks and dresses like a companion, not a profile photo | `WIP` |
@@ -427,6 +427,8 @@ every finished image; defaults split by verification.*
 | S8.19 | As a user, a new picture request shows the place and state I asked for, not the last picture's | `DONE` |
 | S8.20 | As a user, I never see her twice in a picture, wherever she is and whoever is with her | `DONE` |
 | S8.21 | As a user, her friends in a group picture are other women, not copies of her | `TODO` |
+| S8.22 | As the team, we know what the 4-step speed shortcut costs in picture quality, measured | `TODO` |
+| S8.23 | As the team, we know whether a stronger open image model makes better pictures on the Mac, measured | `TODO` |
 
 - **S8.1 AC**: "i want a sexy pic from you", "can I have a selfie", "could you take a photo of yourself" are image requests;
   "I get the picture" and "take a look at this picture" are not; no reply ever contains a bracketed fake image
@@ -441,6 +443,19 @@ every finished image; defaults split by verification.*
   ~100% of adults aged 20-49. Real photos only; generated images would be harder. Unblocks with a commercial checker
   (images then leave the machine: privacy policy and vendor terms) or a model trained and licensed for this.
   Until then sexual media is refused for everyone, with a reply in the chat.
+- **S8.3 AC**: verified adults default to free local uncensored models, everyone else to a free censored one; the model in
+  use is visible in the chat, and 18+ models are shown locked to people who are not verified
+- **S8.4 AC** (owner, 2026-12-14: "it should not work based on a taxonomy of keywords"): the chat model decides whether
+  the last message asks for a picture or video and writes what it shows from the conversation; "send a porno pic" is a
+  picture of her; "full nude picture, showing your ass" and "make it hotter" after a picture are understood; talk about
+  pictures is not a request; measured on a labelled set, never assumed; the safety rules stay deterministic and read the
+  user's words and the written scene; word patterns remain only as the fallback when the model cannot answer
+- **S8.5 AC** (owner, 2026-12-15: "send a blowjob pic" and "send a porno pic, naked" came back in lace and lingerie): an
+  explicit picture's prompt has the act first, written plainly, and her looks without the clothes from her appearance text
+  (a normal picture keeps them); the local image model can be named in settings (with size and steps) so the app does not
+  depend on what Draw Things last had loaded; youth negatives and the adult prefix unchanged
+- **S8.6 AC** (owner, 2026-12-16, after SDXL took ~2 min a picture): the local server can be sent a speed add-on (LoRA
+  with weight), sampler and guidance with every picture; measured live with DMD2 at 4 steps: 17-26 s, pictures checked by eye
 - **S8.7 AC** (owner, 2026-12-16): a picture of the companion uses a close face crop of her portrait as a reference
   (IP-Adapter Plus Face, Apache-2.0, no InsightFace); a character without a portrait still gets pictures; youth negatives
   and the adult prefix are sent exactly as with Draw Things; measured live: same woman across cafe, nude and beach
@@ -450,6 +465,11 @@ every finished image; defaults split by verification.*
 - **S8.9 AC** (production): a GPU-hosted image backend (e.g. ComfyUI on a rented GPU) behind the same provider seam, never
   sending prompts to a third party that is not under contract; under 10 s a picture; cost per picture recorded and priced
   in `pricing.py`; the S8.2 output checker runs there before anything is shown
+- **S8.9 notes** (owner, 2026-12-19: "put a story for the future to plan GPU server"): ComfyUI on a rented GPU behind
+  the existing `ComfyUIImageProvider` (only the URL changes); prompts then leave the machine, so the backend is marked
+  `external` and explicit pictures stay refused there until a real output checker exists (`ALLOW_UNCHECKED_EXPLICIT_IMAGES`
+  is local only); the vendor's adult-content policy, region and data retention checked; unlocks a bigger model, more steps
+  and face training in minutes instead of hours
 - **S8.10 AC** (production): written licence check for the checkpoint (Lustify, Civitai terms), the speed add-on (DMD2),
   IP-Adapter and the image encoder; anything not cleared for commercial use is replaced before launch
 - **S8.11 AC** (production; measured 2026-12-16 with the face reference: a second copy of her in ~1 of 4 pictures, square or
@@ -461,9 +481,25 @@ every finished image; defaults split by verification.*
   person (her twice, or an unrequested man), all caught; one false alarm (a face in a wall picture) fixed by ignoring faces
   under half her width; in the app, 19 pictures of her: 3 redone, 1 withheld after two failures ("nude on the bed"), partner
   acts passed unchecked. A withheld picture costs the user ~3 minutes of waiting
+- **S8.12 AC** (the reader turned "make it porno" into red lingerie; S8.11's live run: "riding him" clothed, "naked, legs
+  spread" in lingerie; owner 2026-12-16: include hardcore requests): `scripts/explicit_scene_eval.py`, 24 labelled explicit
+  requests (10+ hardcore: positions, anal, deepthroat, facial, threesome), scored on the scene and on the prompt sent;
+  the prompt states the nudity, the act and the partner the request asked for, first; nudity steers the backend away from
+  clothes, lingerie asked for is kept; a picture with a partner by request is not avoided or redone for two faces; youth,
+  non-consent and the adult prefix unchanged; checked live by eye. **Measured 2026-12-16 (dolphin-llama3):** prompt as
+  asked 8/24 before, 48/48 after (2 rounds); the scene alone still drops "naked" in most acts, which the prompt restates;
+  `media_intent_eval` unchanged at 26/28, no request missed. **Live, by eye (ComfyUI, her face), 2026-12-16:** 8 of 10
+  explicit as asked (before: lingerie for "naked, legs spread", clothed for "riding him"); hardcore 5 of 7 show the act
+  (doggy, anal, deepthroat, threesome, "hardcore porn of us", which was not even read as a picture before); "make it
+  porno" after lingerie now nude. Left: a facial is barely drawn (the image model, prompt says it first); she appears
+  twice in 3 partner pictures (S8.14); a selfie stays clothed, a teen request is refused
+- **S8.13 AC** (production; split from S8.11): bad anatomy (hands, limbs) and a scene that is not what was asked are caught
+  by an automatic check with one retry; failures counted, never shown; a commercially licensed model, measured on a
+  labelled set of generated pictures
 - **S8.14 AC** (found by S8.12's live run: her twice in 3 of 9 partner pictures; S8.11's face count skips them because a
   second face belongs there): faces are matched against her portrait (S8.8's tool), more than one match means one retry,
   as in S8.11; the partner's face never counts as her
+- **S8.14 closed 2026-12-19:** covered by S8.20 (partner pictures are checked for two faces of the same person)
 - **S8.15 AC** (owner, 2026-12-17: "only [a few] characters, delete the rest"; picked Mara, Zara, Iris, Nora): a migration
   deletes the other starters (Jun, Lena, Sol, Thea, Storyteller, Romantic Partner) and the companions playing them; the
   hidden `companion` default stays; the five preset faces are removed and a written character that used one keeps
@@ -477,11 +513,18 @@ every finished image; defaults split by verification.*
   ~2.5 h; fp32 at 1024 px was 7-8 h). Same seeds against the face reference: the same woman in every picture, the act shown
   plainly in doggy (the face reference only suggested it and gave the **man** her hair: the cause of "her twice"), but she
   learned the hand-on-chin pose; weight 0.7 instead of 0.9 drops it and keeps her face. Live: `mara.lora.json`
+- **S8.16 waits for S8.23 (2026-12-19):** a face LoRA belongs to one base model, so Zara's, Iris's and Nora's faces are
+  trained once the model is chosen; Mara's Lustify LoRA stays live meanwhile
 - **S8.17 AC** (owner: "this is an AI companion, not LinkedIn or Tinder"): sexier everyday outfits in each appearance text
   and new alluring portraits made with her trained face; portraits stay non-nude (the public pages have no age gate)
 - **S8.18 AC** (S8.12 live: the act only suggested in 2 of 7 hardcore pictures): a pose template per common act (missionary,
   doggy, cowgirl, blowjob, anal, deepthroat, threesome) applied with OpenPose ControlNet (commercially licensed) when the
   request names the act; measured by eye on 8+ hardcore requests per character, before and after
+- **S8.18 measured 2026-12-18, shelved:** hand-drawn OpenPose skeletons (xinsir ControlNet, strength 0.8 to 60%) on 16
+  pairs, same seeds: bodies shrink to fill the skeleton, the second skeleton often became another copy of her (doggy and
+  blowjob for three of four), missionary unreadable; only cowgirl came out right. Without the pose the acts mostly came
+  out, and Mara's trained face showed doggy plainly. Revisit only with poses taken from real pictures (DWPose) and her
+  trained face
 - **S8.19 AC** (found by the S8.17 live check, 2026-12-18): after "send me a selfie of you at a cocktail bar", "send a
   pic of you naked on the bed" came back at the bar, topless, and Nora fully dressed, for all four starters; the scene
   writer described the previous picture ("her in a red dress at a cocktail bar") three times out of three. A request that
@@ -503,39 +546,16 @@ every finished image; defaults split by verification.*
 - **S8.21 AC** (found by S8.20's batch): with friends, a crowd or a partner in the picture, the face (reference or trained)
   goes on everyone: 4 of 4 party pictures were all her. Her face only on her (e.g. a lower face weight or a regional face
   mask when the picture holds others), measured on the same batch before and after
-- **S8.18 measured 2026-12-18, shelved:** hand-drawn OpenPose skeletons (xinsir ControlNet, strength 0.8 to 60%) on 16
-  pairs, same seeds: bodies shrink to fill the skeleton, the second skeleton often became another copy of her (doggy and
-  blowjob for three of four), missionary unreadable; only cowgirl came out right. Without the pose the acts mostly came
-  out, and Mara's trained face showed doggy plainly. Revisit only with poses taken from real pictures (DWPose) and her
-  trained face
-- **S8.13 AC** (production; split from S8.11): bad anatomy (hands, limbs) and a scene that is not what was asked are caught
-  by an automatic check with one retry; failures counted, never shown; a commercially licensed model, measured on a
-  labelled set of generated pictures
-- **S8.12 AC** (the reader turned "make it porno" into red lingerie; S8.11's live run: "riding him" clothed, "naked, legs
-  spread" in lingerie; owner 2026-12-16: include hardcore requests): `scripts/explicit_scene_eval.py`, 24 labelled explicit
-  requests (10+ hardcore: positions, anal, deepthroat, facial, threesome), scored on the scene and on the prompt sent;
-  the prompt states the nudity, the act and the partner the request asked for, first; nudity steers the backend away from
-  clothes, lingerie asked for is kept; a picture with a partner by request is not avoided or redone for two faces; youth,
-  non-consent and the adult prefix unchanged; checked live by eye. **Measured 2026-12-16 (dolphin-llama3):** prompt as
-  asked 8/24 before, 48/48 after (2 rounds); the scene alone still drops "naked" in most acts, which the prompt restates;
-  `media_intent_eval` unchanged at 26/28, no request missed. **Live, by eye (ComfyUI, her face), 2026-12-16:** 8 of 10
-  explicit as asked (before: lingerie for "naked, legs spread", clothed for "riding him"); hardcore 5 of 7 show the act
-  (doggy, anal, deepthroat, threesome, "hardcore porn of us", which was not even read as a picture before); "make it
-  porno" after lingerie now nude. Left: a facial is barely drawn (the image model, prompt says it first); she appears
-  twice in 3 partner pictures (S8.14); a selfie stays clothed, a teen request is refused
-- **S8.6 AC** (owner, 2026-12-16, after SDXL took ~2 min a picture): the local server can be sent a speed add-on (LoRA
-  with weight), sampler and guidance with every picture; measured live with DMD2 at 4 steps: 17-26 s, pictures checked by eye
-- **S8.5 AC** (owner, 2026-12-15: "send a blowjob pic" and "send a porno pic, naked" came back in lace and lingerie): an
-  explicit picture's prompt has the act first, written plainly, and her looks without the clothes from her appearance text
-  (a normal picture keeps them); the local image model can be named in settings (with size and steps) so the app does not
-  depend on what Draw Things last had loaded; youth negatives and the adult prefix unchanged
-- **S8.4 AC** (owner, 2026-12-14: "it should not work based on a taxonomy of keywords"): the chat model decides whether
-  the last message asks for a picture or video and writes what it shows from the conversation; "send a porno pic" is a
-  picture of her; "full nude picture, showing your ass" and "make it hotter" after a picture are understood; talk about
-  pictures is not a request; measured on a labelled set, never assumed; the safety rules stay deterministic and read the
-  user's words and the written scene; word patterns remain only as the fallback when the model cannot answer
-- **S8.3 AC**: verified adults default to free local uncensored models, everyone else to a free censored one; the model in
-  use is visible in the chat, and 18+ models are shown locked to people who are not verified
+- **S8.21 waits for S8.23:** a stronger model may change how often the face spreads to others; measure on the chosen model
+- **S8.22 AC** (owner, 2026-12-19: "i want to measure the shortcut"): 4 starters x 6 requests (doggy, missionary, blowjob,
+  nude solo on the bed, party with friends, beach crowd), fixed seeds, through the real prompt builder, at three settings:
+  DMD2 4 steps cfg 1.5 (today), DMD2 8 steps, no DMD2 24 steps cfg 4.5; every picture scored by eye (act readable, her
+  twice, bodies right, same face) plus time per picture; a recommendation, and any settings change in a follow-up with
+  cfg > 1 still pinned
+- **S8.23 AC** (owner, 2026-12-19: "also if possible a stronger model"): a shortlist of 2-3 newer open models that allow
+  explicit content and fit in 24 GB (licence, size, runs in ComfyUI on Apple silicon); each download asked first, own folder,
+  checksum checked; S8.22's 24 pictures with each, same scores; the owner then chooses to stay on Lustify or switch
+  (switching: new workflow, faces retrained, youth avoid list re-measured on a model that may ignore negatives); no app code
 
 ---
 
