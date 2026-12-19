@@ -552,6 +552,15 @@ every finished image; defaults split by verification.*
   DMD2 4 steps cfg 1.5 (today), DMD2 8 steps, no DMD2 24 steps cfg 4.5; every picture scored by eye (act readable, her
   twice, bodies right, same face) plus time per picture; a recommendation, and any settings change in a follow-up with
   cfg > 1 still pinned
+- **S8.22 measured 2026-12-19** (24 pictures per setting, same seeds, each looked at; Mara on her trained face, the others on
+  the face reference): A today (DMD2, 4 steps, cfg 1.5) ~37 s, her twice in 12 of 24, acts readable ~5 of 12;
+  B (DMD2, 8 steps) ~66 s, the same pictures as A (11 twins): **steps are not the problem**; C (no DMD2, 24 steps, cfg 4.5)
+  ~185 s, her twice ~4 of 24 (only party and beach crowd), doggy 4/4 and blowjob 4/4 plain, no twin in any sex picture
+  (Iris and Zara: 5 to 0): **guidance is**, the low cfg the shortcut needs makes the negatives ("two women") nearly
+  ignored; D (DMD2 at 0.5, 10 steps, cfg 3, lcm) ~92 s, colours burnt in every picture: unusable. Left at every setting:
+  missionary drawn as her on top 4 of 4 (model/prompt), party pictures still clone her (S8.21). **Recommendation:** keep A in
+  the app (C is 5x slower on the Mac); C-quality is the target for S8.23 and for a GPU server (S8.9). Tool:
+  `~/companion-training/shortcut_eval.py`
 - **S8.23 AC** (owner, 2026-12-19: "also if possible a stronger model"): a shortlist of 2-3 newer open models that allow
   explicit content and fit in 24 GB (licence, size, runs in ComfyUI on Apple silicon); each download asked first, own folder,
   checksum checked; S8.22's 24 pictures with each, same scores; the owner then chooses to stay on Lustify or switch
