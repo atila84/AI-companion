@@ -427,7 +427,7 @@ every finished image; defaults split by verification.*
 | S8.19 | As a user, a new picture request shows the place and state I asked for, not the last picture's | `DONE` |
 | S8.20 | As a user, I never see her twice in a picture, wherever she is and whoever is with her | `DONE` |
 | S8.21 | As a user, her friends in a group picture are other women, not copies of her | `TODO` |
-| S8.22 | As the team, we know what the 4-step speed shortcut costs in picture quality, measured | `TODO` |
+| S8.22 | As the team, we know what the 4-step speed shortcut costs in picture quality, measured | `DONE` |
 | S8.23 | As the team, we know whether a stronger open image model makes better pictures on the Mac, measured | `TODO` |
 
 - **S8.1 AC**: "i want a sexy pic from you", "can I have a selfie", "could you take a photo of yourself" are image requests;
