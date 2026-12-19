@@ -565,6 +565,14 @@ every finished image; defaults split by verification.*
   explicit content and fit in 24 GB (licence, size, runs in ComfyUI on Apple silicon); each download asked first, own folder,
   checksum checked; S8.22's 24 pictures with each, same scores; the owner then chooses to stay on Lustify or switch
   (switching: new workflow, faces retrained, youth avoid list re-measured on a model that may ignore negatives); no app code
+- **S8.23 partial, 2026-12-19:** Z-Image Turbo (Apache-2.0, 6B, Comfy-Org bf16 + Qwen3-4B encoder + Flux VAE, checksums
+  checked, in `~/companion-training/downloads/`) and Chroma1-HD (17.8 GB) downloaded. Z-Image at its own setting (8 steps,
+  cfg 1) ran 16 of S8.22's 24 pictures before macOS ran out of memory and the run was stopped: 4.5 to 12 min a picture
+  (swap full). By eye: far more photographic than SDXL; **nobody twice in 16**, and party and beach crowds are different
+  people (no face reference, which helps); doggy plain; missionary drawn as her on top again; **blowjob not drawn in 3 of
+  3** (fingers or tongue instead: the base model does not know genitals); at cfg 1 the youth avoid list is ignored and
+  Iris looked young: not usable in the app as is. Chroma not run (memory). **Verdict so far: neither fits on this Mac**;
+  the realistic comparison belongs on a GPU (S8.9). Tools: `~/companion-training/model_eval.py`, `workflows/`
 
 ---
 
