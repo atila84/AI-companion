@@ -513,8 +513,12 @@ every finished image; defaults split by verification.*
   ~2.5 h; fp32 at 1024 px was 7-8 h). Same seeds against the face reference: the same woman in every picture, the act shown
   plainly in doggy (the face reference only suggested it and gave the **man** her hair: the cause of "her twice"), but she
   learned the hand-on-chin pose; weight 0.7 instead of 0.9 drops it and keeps her face. Live: `mara.lora.json`
-- **S8.16 waits for S8.23 (2026-12-19):** a face LoRA belongs to one base model, so Zara's, Iris's and Nora's faces are
-  trained once the model is chosen; Mara's Lustify LoRA stays live meanwhile
+- **S8.16 done 2026-12-20 (Zara, Iris, Nora):** S8.23 found no stronger model that fits the Mac, so they were trained on
+  Lustify like Mara (22, 23, 24 kept pictures, 1200 steps, ~2.5 h each when nothing else holds memory; Draw Things open
+  made it 20x slower). Same seeds against the face reference (cafe, lingerie, shower nude, doggy): her twice 3 of 12 with
+  the reference, 1 of 12 with the trained face at 0.7 (a second Nora in the cafe background, which S8.20 catches); doggy
+  plain for all three; at 0.9 the face spread (Zara's partner got her hair, a second Iris in the background), so 0.7.
+  The LoRA files stay outside the repo (`~/ComfyUI/models/loras/<key>_face.safetensors`); a test pins the four manifests
 - **S8.17 AC** (owner: "this is an AI companion, not LinkedIn or Tinder"): sexier everyday outfits in each appearance text
   and new alluring portraits made with her trained face; portraits stay non-nude (the public pages have no age gate)
 - **S8.18 AC** (S8.12 live: the act only suggested in 2 of 7 hardcore pictures): a pose template per common act (missionary,

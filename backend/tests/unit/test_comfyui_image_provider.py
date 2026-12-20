@@ -12,7 +12,7 @@ from pydantic import ValidationError
 
 from src.services.comfyui_client import ComfyUIClient
 from src.services.image_providers.base import ALWAYS_AVOID, CLOTHED_AVOID, NUDE_AVOID, ImageGenerationConfig
-from src.services.image_providers.comfyui_image_provider import ALONE_AVOID, ComfyUIImageProvider
+from src.services.image_providers.comfyui_image_provider import ALONE_AVOID, ComfyUIImageProvider, TrainedFace
 from src.services.safety.media_policy import ADULT_LEAD
 from src.services.providers.exceptions import ProviderConfigError
 
@@ -234,3 +234,11 @@ def test_the_shipped_lora_workflow_loads_her_face_after_the_speed_add_on() -> No
 
     assert "{prompt}" in text and "{negative_prompt}" in text and "{face}" not in text and len(loras) == 1
     assert all(node["inputs"]["cfg"] > 1 for node in graph.values() if "cfg" in node["inputs"])
+
+
+@pytest.mark.parametrize("key", ["mara", "zara", "iris", "nora"])
+def test_every_starter_ships_a_valid_trained_face(key: str) -> None:
+    """S8.16: each starter's face manifest exists and parses; a broken one would silently fall back to the photo copy."""
+    face = TrainedFace.model_validate_json((BACKEND / "assets/faces" / f"{key}.lora.json").read_text())
+    assert face.lora == f"{key}_face.safetensors"
+    assert face.weight == 0.7  # 0.9 spread her face and pose to others (measured 2026-12-18 and 2026-12-20)
