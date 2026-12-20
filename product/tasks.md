@@ -556,6 +556,14 @@ every finished image; defaults split by verification.*
   goes on everyone: 4 of 4 party pictures were all her. Her face only on her (e.g. a lower face weight or a regional face
   mask when the picture holds others), measured on the same batch before and after
 - **S8.21 waits for S8.23:** a stronger model may change how often the face spreads to others; measure on the chosen model
+- **S8.21 measured 2026-12-21 on Lustify with all four trained faces** (fixed seeds, 8 pictures per scene and variant, by eye):
+  today, a party with friends is her on every woman 8 of 8, a beach crowd 2 of 8, doggy with a man 1 of 8, a crowded bar
+  0 of 8 (no crowd drawn). Face weight 0.4 instead of 0.7: party still 8 of 8. Naming the friends' looks: party 8 of 8,
+  beach worse (5 of 8). A scene rewritten as "close-up of her ..., friends out of focus in the background": party 4 of 8,
+  and only faint, smaller copies. The same focus words wrapped around the app's own scene ("her and her friends"): about 6
+  of 8, so not shipped. Her looks text and trained face bind to every woman in the picture: prompt words do not fix it.
+  **Next:** paint her face onto her alone after the picture is made (draw the scene without her face, then inpaint the
+  main face with her trained face), or a stronger model (S8.23 found Z-Image draws crowds as different people)
 - **S8.22 AC** (owner, 2026-12-19: "i want to measure the shortcut"): 4 starters x 6 requests (doggy, missionary, blowjob,
   nude solo on the bed, party with friends, beach crowd), fixed seeds, through the real prompt builder, at three settings:
   DMD2 4 steps cfg 1.5 (today), DMD2 8 steps, no DMD2 24 steps cfg 4.5; every picture scored by eye (act readable, her
