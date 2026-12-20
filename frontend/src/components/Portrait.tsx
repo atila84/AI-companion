@@ -7,7 +7,7 @@ interface PortraitProps {
 
 /** Where the face is in each picture, so a round avatar shows the face and not the scenery. */
 const FACE: Record<string, string> = {
-  mara: "76% 27%", nora: "55% 50%", iris: "56% 56%", zara: "50% 50%",
+  mara: "60% 33%", nora: "53% 24%", iris: "66% 28%", zara: "55% 23%",
 };
 
 /** A character's face, or their initial when they have none. Decorative: the name is always beside it. */

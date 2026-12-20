@@ -521,6 +521,11 @@ every finished image; defaults split by verification.*
   The LoRA files stay outside the repo (`~/ComfyUI/models/loras/<key>_face.safetensors`); a test pins the four manifests
 - **S8.17 AC** (owner: "this is an AI companion, not LinkedIn or Tinder"): sexier everyday outfits in each appearance text
   and new alluring portraits made with her trained face; portraits stay non-nude (the public pages have no age gate)
+- **S8.17 done 2026-12-20:** portraits made with her trained face at 0.7, full quality (no DMD2, 24 steps, cfg 4.5), nudity
+  in the negative prompt; 4 seeds each, picked by eye. **Found:** Lustify plus the LoRAs pulls the four towards one glam face.
+  SFace scores between starters rose from at most 0.34 (old portraits) to 0.51 for the first picks, above the 0.42 twin
+  threshold, and each new face is only 0.35 to 0.54 from her old one. The set was re-picked so no pair exceeds 0.38. This is
+  model quality (S8.23), and it matters for S8.21: a stranger in her picture is drawn close to her face
 - **S8.18 AC** (S8.12 live: the act only suggested in 2 of 7 hardcore pictures): a pose template per common act (missionary,
   doggy, cowgirl, blowjob, anal, deepthroat, threesome) applied with OpenPose ControlNet (commercially licensed) when the
   request names the act; measured by eye on 8+ hardcore requests per character, before and after

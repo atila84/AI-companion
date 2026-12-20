@@ -1,7 +1,7 @@
 """Cut a close face crop out of each shipped portrait, for pictures that keep her face (S8.7).
 
 The face-reference model (IP-Adapter Plus Face) wants the face alone: given a whole portrait it also copied the clothes and
-the background into every picture (measured 2026-12-16). Boxes are set by eye and checked on a contact sheet; the portraits
+the background into every picture (measured 2026-12-16). Boxes are centred on the face OpenCV YuNet finds (about twice its width) and checked on a contact sheet; the portraits
 are fixed files, so this runs once per new portrait, not per request.
 
 Needs Pillow (not a backend dependency). Run from the repo root with any Python that has it, e.g.
@@ -25,10 +25,10 @@ class FaceBox(NamedTuple):
 
 #: Every portrait in `frontend/public/portraits/`; `test_every_portrait_has_a_face_crop` keeps this in step.
 BOXES: Final[dict[str, FaceBox]] = {
-    "iris": FaceBox(0.52, 0.55, 0.50),
-    "mara": FaceBox(0.75, 0.38, 0.36),
-    "nora": FaceBox(0.52, 0.51, 0.50),
-    "zara": FaceBox(0.55, 0.55, 0.55),
+    "iris": FaceBox(0.66, 0.28, 0.48),
+    "mara": FaceBox(0.60, 0.33, 0.48),
+    "nora": FaceBox(0.53, 0.24, 0.46),
+    "zara": FaceBox(0.55, 0.23, 0.42),
 }
 SIZE: Final[int] = 512
 
