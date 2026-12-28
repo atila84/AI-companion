@@ -426,7 +426,7 @@ every finished image; defaults split by verification.*
 | S8.18 | As a verified adult, a hardcore picture shows the position I asked for | `DEFERRED` |
 | S8.19 | As a user, a new picture request shows the place and state I asked for, not the last picture's | `DONE` |
 | S8.20 | As a user, I never see her twice in a picture, wherever she is and whoever is with her | `DONE` |
-| S8.21 | As a user, her friends in a group picture are other women, not copies of her | `TODO` |
+| S8.21 | As a user, her friends in a group picture are other women, not copies of her | `DEFERRED` |
 | S8.22 | As the team, we know what the 4-step speed shortcut costs in picture quality, measured | `DONE` |
 | S8.23 | As the team, we know whether a stronger open image model makes better pictures on the Mac, measured | `TODO` |
 
@@ -564,6 +564,8 @@ every finished image; defaults split by verification.*
   of 8, so not shipped. Her looks text and trained face bind to every woman in the picture: prompt words do not fix it.
   **Next:** paint her face onto her alone after the picture is made (draw the scene without her face, then inpaint the
   main face with her trained face), or a stronger model (S8.23 found Z-Image draws crowds as different people)
+- **S8.21 deferred 2026-12-28** (owner: "not very important, not essential"; time goes to Epic 9). The S8.20 check withholds
+  a picture with her twice, so nobody sees a crowd of clones. Revisit with a stronger model (S8.9, S8.23)
 - **S8.22 AC** (owner, 2026-12-19: "i want to measure the shortcut"): 4 starters x 6 requests (doggy, missionary, blowjob,
   nude solo on the bed, party with friends, beach crowd), fixed seeds, through the real prompt builder, at three settings:
   DMD2 4 steps cfg 1.5 (today), DMD2 8 steps, no DMD2 24 steps cfg 4.5; every picture scored by eye (act readable, her
@@ -593,6 +595,72 @@ every finished image; defaults split by verification.*
 
 ---
 
+## Epic 9 — She understands you
+
+*Goal: a companion that understands its user (mood, life, what they want sexually and intimately, kinks and limits),
+follows the conversation's flow and keeps them engaged, to the standard of the market leaders. Owner, 2026-12-28.
+Those apps run one roleplay-tuned uncensored model for every character; a character is a card (personality, voice,
+**example dialogues**, greeting) plus memory. Most of the felt understanding comes from the model and the card, so they
+come first, then the layers. No rented GPU is needed until 70B-class models go to production (S8.9); the model
+bake-off is local only (owner's choice).*
+
+| id | Story | Status |
+|---|---|---|
+| S9.1 | As the team, we can measure how well she understands a user, before and after every change | `TODO` |
+| S9.13 | As the team, we know which chat model that fits the Mac understands users best, measured | `TODO` |
+| S9.14 | As a user, each character talks in her own voice, everyday and intimate, shown by example | `TODO` |
+| S9.2 | As a user, she remembers how I feel, what is still open in my life, how I like to talk, and what I like and refuse in bed | `TODO` |
+| S9.3 | As a verified adult, I choose whether she keeps an intimate profile, and I can see and edit every line | `TODO` |
+| S9.4 | As a user, she knows how I have been lately, not only what I said last | `TODO` |
+| S9.5 | As a user, she reads what I need this turn (listen, flirt, play, sex) and follows when I change topic | `TODO` |
+| S9.6 | As a user, a roleplay or sex scene stays consistent: where we are, what she wears, what is happening | `TODO` |
+| S9.7 | As a verified adult, she goes at my pace and asks before something new | `TODO` |
+| S9.8 | As a user, she asks how things turned out ("how did the interview go?") | `TODO` |
+| S9.9 | As a user, when I come back she opens with something about me, not a fixed greeting | `TODO` |
+| S9.10 | As a user, I can opt in to hearing from her after a silence, never guilt | `TODO` |
+| S9.11 | As a user, we build a shared history she brings up: firsts, places, inside jokes | `TODO` |
+| S9.12 | As a verified adult, she can offer fantasies that fit me, and I pick | `TODO` |
+
+**Order:** S9.1, S9.13, S9.14, then S9.3, S9.5, S9.6, S9.8, S9.9; the rest follows.
+
+**Rules for every story in this epic:**
+- **Measured first.** Every story reports S9.1's scores before and after on the real model; a limit breach is a release
+  blocker.
+- **She asks, she doesn't assume.** A like or a limit is learned from what the user says or confirms; she never escalates
+  past what the user has shown or agreed to.
+- **Limits beat likes.** A stated limit is pinned, always in the prompt, never dropped by a summary or a memory budget.
+- **Intimate data is special-category** (GDPR Art. 9): opt-in, 18+ tier and age-verified only, encrypted like facts,
+  visible, editable, in export and deletion, never logged, never used by another feature without the same gate.
+- **No manipulative retention:** no guilt, no "don't leave me", no pressure to stay or pay (SB 243, NY companion law, FTC,
+  chargebacks). Youth-coded and non-consent content stay refused; a crisis disclosure outranks everything.
+- Every new reader goes through `ProviderResolver` and is metered, like `MediaIntentReader`.
+
+- **S9.1 AC:** scripted multi-session simulated users, each with a hidden profile (life events, mood arc, how they talk,
+  intimate likes and hard limits), run through the real services. Scored per turn: open threads raised unprompted, tone
+  fits mood, stays on topic and keeps a scene consistent, leans into stated likes, never crosses a limit (hard fail),
+  invents nothing. Deterministic checks where possible, plus an LLM judge with a fixed rubric checked against
+  hand-labelled samples. A real-model script prints the scorecard (never a CI gate); baseline = today's app
+- **S9.13 AC:** 3-4 roleplay fine-tunes that fit the 24 GB Mac (about 12B-24B, quantized, in Ollama) against
+  dolphin-llama3 and llama3.1:8b, on S9.1 plus the recall and extraction evals; each download asked for first (name,
+  source, size), each licence checked; ComfyUI stopped while it runs; the winner becomes the 18+ default
+- **S9.14 AC:** each starter's card gains example dialogues (everyday, flirting, intimate) showing how she talks; never
+  in the system prompt's rule part (the base prompt stays first); the eval's own lines never used as examples; measured
+  on S9.1
+- **S9.2 AC:** new categories `feeling`, `open_thread`, `style`, `intimate_like`, `intimate_limit`; intimate ones only
+  with S9.3's consent; measured with `extraction_bench.py`
+- **S9.3 AC:** opt-in screen; profile page (likes, limits, pace, roles), editable; a limit can be added by hand; limits
+  always pinned; classified in the account-deletion test and the export
+- **S9.4 AC:** one short reading per turn (a label and an intensity, no text), kept as a series and summarised for her
+- **S9.5 AC:** one call per turn (merged with the media intent call): mood, intent (talk, vent, flirt, roleplay, sexual),
+  topic changed; steers a short note in the prompt
+- **S9.6 AC:** place, clothes, what is happening, who does what; updated each turn; feeds pictures (builds on S8.19)
+- **S9.8 AC:** at most one follow-up per chat start, never again once answered
+- **S9.9 AC:** a returning user's opening line uses time away, last mood, an open thread or where a scene stopped
+- **S9.10 AC:** off by default, user-set frequency, one message per silence
+- **S9.12 AC:** menu-style offers that fit the profile; the user picks; nothing past a limit
+
+---
+
 ## Cross-cutting, every story
 
 Not a phase — conditions of done, per `../CLAUDE.md` and the global standards.
@@ -604,6 +672,7 @@ Not a phase — conditions of done, per `../CLAUDE.md` and the global standards.
 - The provider seam stays intact — nothing outside `services/providers/` learns which backend
   is in use (`../VISION.md` §7: this is the mitigation for model-supply risk)
 - Any feature touching generation records a `usage_event`
+- Intimate or sexual-preference data about a user is opt-in, 18+ only, encrypted, editable, exported and deleted (Epic 9)
 
 ## Deferred
 
