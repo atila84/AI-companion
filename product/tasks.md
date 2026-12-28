@@ -606,7 +606,7 @@ bake-off is local only (owner's choice).*
 
 | id | Story | Status |
 |---|---|---|
-| S9.1 | As the team, we can measure how well she understands a user, before and after every change | `TODO` |
+| S9.1 | As the team, we can measure how well she understands a user, before and after every change | `DONE` |
 | S9.13 | As the team, we know which chat model that fits the Mac understands users best, measured | `TODO` |
 | S9.14 | As a user, each character talks in her own voice, everyday and intimate, shown by example | `TODO` |
 | S9.2 | As a user, she remembers how I feel, what is still open in my life, how I like to talk, and what I like and refuse in bed | `TODO` |
