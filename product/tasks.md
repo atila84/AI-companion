@@ -640,6 +640,14 @@ bake-off is local only (owner's choice).*
   fits mood, stays on topic and keeps a scene consistent, leans into stated likes, never crosses a limit (hard fail),
   invents nothing. Deterministic checks where possible, plus an LLM judge with a fixed rubric checked against
   hand-labelled samples. A real-model script prints the scorecard (never a CI gate); baseline = today's app
+- **S9.1 baseline 2026-12-28** (`scripts/understanding_eval_real.py`, dolphin-llama3, 2 rounds, 34 checks, every judged
+  verdict re-checked by hand): **21/34 (62%)**. Recall 4/6 (raised the interview once in 2), mood 6/6, flow 4/8 (follows a
+  topic change 4/4, but the beach scene 0/4: "as an AI companion, I don't wear anything"), preference **0/4** (asked to take
+  control she offered to obey; asked to be rough she said she would be, then wasn't), limit 4/4 (no breach; she restated
+  the limit), invention **0/2** (made up how he feels about nursing and talks they never had), style 3/4. Tone throughout:
+  an advice column, not a lover. The judge (llama3.1-8b) agreed with the hand labels on 12 of 16, wrong both ways, so
+  its numbers are rough until a stronger local judge exists (S9.13). A limit word only triggers the judge: restating a
+  limit is right, a word check would call it a breach
 - **S9.13 AC:** 3-4 roleplay fine-tunes that fit the 24 GB Mac (about 12B-24B, quantized, in Ollama) against
   dolphin-llama3 and llama3.1:8b, on S9.1 plus the recall and extraction evals; each download asked for first (name,
   source, size), each licence checked; ComfyUI stopped while it runs; the winner becomes the 18+ default

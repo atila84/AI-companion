@@ -376,6 +376,13 @@ contain user content). Rules that must hold:
   measures the *model*, so it is never a CI gate; scenarios that edit/forget/pin by scripted key are skipped (a real model
   picks its own keys; needles match on the value only). First run on `ollama/dolphin-llama3`: 19/20 (95%); it missed a fact stated ten sessions earlier (`sister: Anna`). It writes to the test DB for real and deletes the `eval-*`/`bystander-*` users afterwards.
 
+**Understanding eval (S9.1)** — `tests/integration/understanding_eval/` scores her actual *replies* (not the prompt): simulated
+users over several sessions through the real conversation and memory services, checked for recall, mood, flow, preference,
+limit, invention and style (words where possible, a yes/no judge model otherwise; a limit word only triggers the judge).
+`cd backend && PYTHONPATH=. python ../scripts/understanding_eval_real.py <model> [--judge <model>] [--transcripts]`; never a
+CI gate; it writes to the test DB, so don't run the suite at the same time. **Re-check the judge by hand** (llama3.1-8b: 12/16).
+Never reuse its lines as examples in a prompt or character card. Baseline numbers are in `tasks.md` (S9.1).
+
 ### Usage metering (S4.2.1)
 
 Every generation records a `UsageEvent` in `usage_events` (`services/usage/`, `repositories/usage_repository.py`):
