@@ -880,8 +880,11 @@ def test_the_worked_examples_are_valid_and_half_of_them_teach_nothing() -> None:
 def test_only_the_model_we_measured_gets_them() -> None:
     from src.config import _default_catalog
 
-    # Each one measured with scripts/extraction_bench.py (local llama3.1: recall 34/48 -> 41/48, 2026-12-14).
-    assert [e.id for e in _default_catalog() if e.extraction_examples] == ["openrouter/llama-3.1-8b-instruct", "ollama/llama3.1-8b"]
+    # Each one measured with scripts/extraction_bench.py (local llama3.1: recall 34/48 -> 41/48, 2026-12-14;
+    # Mag-Mell: 38/48 -> 47/48, 2026-12-29).
+    assert [e.id for e in _default_catalog() if e.extraction_examples] == [
+        "openrouter/llama-3.1-8b-instruct", "ollama/llama3.1-8b", "ollama/mag-mell-12b",
+    ]
 
 
 def test_the_catalog_setting_reaches_the_extractor() -> None:

@@ -382,6 +382,8 @@ limit, invention and style (words where possible, a yes/no judge model otherwise
 `cd backend && PYTHONPATH=. python ../scripts/understanding_eval_real.py <model> [--judge <model>] [--transcripts]`; never a
 CI gate; it writes to the test DB, so don't run the suite at the same time. **Re-check the judge by hand** (llama3.1-8b: 12/16).
 Never reuse its lines as examples in a prompt or character card. Baseline numbers are in `tasks.md` (S9.1).
+**Chat model (S9.13, local only):** Mag-Mell 12B scored 29/34 by hand (dolphin-llama3 21/34, two 24B fine-tunes 25-26/34)
+and is the 18+ default; memory stays on dolphin-llama3 (recall 25/25 vs 22/25). Its licence is not cleared for production.
 
 ### Usage metering (S4.2.1)
 

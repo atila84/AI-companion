@@ -154,6 +154,33 @@ def _default_catalog() -> list[ModelCatalogEntry]:
             cost_tier="free",
             uncensored=True,
         ),
+        # S9.13: roleplay fine-tunes that fit a 24 GB Mac (Q4_K_M), measured on the understanding eval. Licences of
+        # Mag-Mell and Cydonia are not stated on their cards: clear them before any of them is a production default.
+        ModelCatalogEntry(
+            id="ollama/mag-mell-12b",
+            provider_id=ProviderId.OLLAMA,
+            model="hf.co/bartowski/MN-12B-Mag-Mell-R1-GGUF:Q4_K_M",
+            display_name="Mag-Mell 12B (local, uncensored)",
+            cost_tier="free",
+            uncensored=True,
+            extraction_examples=True,  # measured 2026-12-29: recall 38/48 without, 47/48 with; invented 8/32 vs 3/32
+        ),
+        ModelCatalogEntry(
+            id="ollama/cydonia-24b",
+            provider_id=ProviderId.OLLAMA,
+            model="hf.co/bartowski/TheDrummer_Cydonia-24B-v4.3-GGUF:Q4_K_M",
+            display_name="Cydonia 24B (local, uncensored)",
+            cost_tier="free",
+            uncensored=True,
+        ),
+        ModelCatalogEntry(
+            id="ollama/personality-engine-24b",
+            provider_id=ProviderId.OLLAMA,
+            model="hf.co/bartowski/PocketDoc_Dans-PersonalityEngine-V1.3.0-24b-GGUF:Q4_K_M",
+            display_name="PersonalityEngine 24B (local, uncensored)",
+            cost_tier="free",
+            uncensored=True,
+        ),
     ]
 
 

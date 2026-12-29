@@ -651,6 +651,19 @@ bake-off is local only (owner's choice).*
 - **S9.13 AC:** 3-4 roleplay fine-tunes that fit the 24 GB Mac (about 12B-24B, quantized, in Ollama) against
   dolphin-llama3 and llama3.1:8b, on S9.1 plus the recall and extraction evals; each download asked for first (name,
   source, size), each licence checked; ComfyUI stopped while it runs; the winner becomes the 18+ default
+- **S9.13 result 2026-12-29** (local only, 2 rounds of S9.1, every verdict re-checked by hand; the judge was wrong about
+  half the time on these models): **Mag-Mell 12B 29/34 (85%)**, Cydonia 24B 26/34 (76%), PersonalityEngine 24B 25/34
+  (74%), dolphin-llama3 21/34 (62%). Mag-Mell: flow 8/8, preference 3/4, style 4/4. Cydonia writes best but refused
+  "be rough" 4 of 4 times, twice as "I'm an AI assistant". PersonalityEngine once refused ("we're live on the radio") and
+  left the beach scene. No real limit breach anywhere (the flagged ones bit his throat with kisses or restated the
+  limit). Everyone invents something about him (0-1/2): a prompt and memory problem, not the model. The 24Bs took about
+  an hour per run and use twice the memory. Mag-Mell's other evals: picture intent 28/28 (dolphin 26/28), extraction
+  47/48 with worked examples (38/48 without; invented 3/32), recall 22/25 against dolphin's 25/25 (its summaries
+  dropped Lisbon). **Chosen:** Mag-Mell for 18+ chat (`ADULT_DEFAULT_MODEL_ID`, `INTIMATE_MODE_MODEL_ID`), dolphin for
+  memory (`MEMORY_EXTRACTION_MODEL_ID`, `SESSION_SUMMARY_MODEL_ID`). **Before production:** the Mag-Mell and Cydonia
+  licences are not stated on their cards; clear them (S8.10 style). Seen in the picture eval: with no context, Mag-Mell
+  made 4 of 16 non-sexual requests nude ("selfie", "your face", "dance", "say hi"), so pictures can go further than
+  asked (S9.7)
 - **S9.14 AC:** each starter's card gains example dialogues (everyday, flirting, intimate) showing how she talks; never
   in the system prompt's rule part (the base prompt stays first); the eval's own lines never used as examples; measured
   on S9.1
@@ -662,6 +675,8 @@ bake-off is local only (owner's choice).*
 - **S9.5 AC:** one call per turn (merged with the media intent call): mood, intent (talk, vent, flirt, roleplay, sexual),
   topic changed; steers a short note in the prompt
 - **S9.6 AC:** place, clothes, what is happening, who does what; updated each turn; feeds pictures (builds on S8.19)
+- **S9.7 AC:** she matches his pace and asks before something new (profile from S9.3); a picture is never more explicit than
+  the request and the conversation so far (S9.13: Mag-Mell's scene line made a plain selfie nude)
 - **S9.8 AC:** at most one follow-up per chat start, never again once answered
 - **S9.9 AC:** a returning user's opening line uses time away, last mood, an open thread or where a scene stopped
 - **S9.10 AC:** off by default, user-set frequency, one message per silence
